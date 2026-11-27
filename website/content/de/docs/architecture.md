@@ -116,10 +116,13 @@ WireGuard im Kernel schneller.
 Jeder WireGuard-Handshake mischt einen Preshared Key ein, den ein künftiger
 Quantencomputer nicht herausfinden kann. Heute mitgeschnittener Verkehr bleibt
 also geheim. Zwei Geräte beginnen mit einem Schlüssel, der aus dem
-[Gruppengeheimnis](#log) abgeleitet ist. Beim Log-Abgleich kapselt dann jedes
-ein Geheimnis an den ML-KEM-768-Schlüssel des anderen, und sie wechseln zu
-einem Schlüssel, den nur die beiden haben. Dieser Schlüssel wird mit jeder
-Änderung der Mitglieder erneuert.
+[Gruppengeheimnis](#log) abgeleitet ist. Beim Log-Abgleich kapselt dann eines
+ein Geheimnis an den ML-KEM-768-Schlüssel des anderen, das andere an einen
+ML-KEM-768-Schlüssel, der nur für diesen Austausch gezogen und danach
+vergessen wird, und sie wechseln zu einem Schlüssel, den nur die beiden haben.
+Dieser Schlüssel wird mit jeder Änderung der Mitglieder erneuert, und ein
+später gestohlenes Gerät gibt nur seinen aktuellen und seinen vorigen
+Schlüssel preis.
 
 ## Was juist von Tailscale übernimmt {#tailscale}
 
@@ -182,9 +185,11 @@ Entstehen Änderungen gleichzeitig auf verschiedenen Geräten, bringt jedes
 Gerät sie auf dieselbe Weise in eine Reihenfolge. Widersprechen sich zwei
 Änderungen, löst juist das nie stillschweigend auf, mit einer Ausnahme: Eine
 Änderung, die Befugnisse entzieht, etwa das Entfernen eines Geräts, hat
-Vorrang. Gibt es einen echten Fork, also zwei Verläufe, die sich
-nicht einig sind, wer Mitglied ist, schlägt juist Alarm, und ein Admin muss
-ihn auflösen.
+Vorrang, es sei denn, die andere Änderung hat die Stimmen entzogen, mit denen
+sie signiert wurde, oder der anderen Änderung folgten zwei Checkpoints und
+sie braucht nichts von dem, was das Entfernen entzieht. Gibt
+es einen echten Fork, also zwei Verläufe, die sich nicht einig sind, wer
+Mitglied ist, schlägt juist Alarm, und ein Admin muss ihn auflösen.
 
 Jede Änderung an den Mitgliedern ersetzt das Gruppengeheimnis des Netzes. Das
 neue Geheimnis wird für jedes Mitglied einzeln mit

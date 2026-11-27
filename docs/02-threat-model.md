@@ -19,7 +19,7 @@
 | Compromised admin, below quorum | One admin key (or few, < k) | k-of-n quorum for membership changes; attributable multi-signatures make the malicious signer identifiable in the log |
 | Member holding an exit / route grant (M6) | Full plaintext view of everything routed through it, plus drop/redirect | Grant is a quorum-signed log record separate from membership and separately revocable; routes may never overlap the overlay space; route state read only from the log, never from peer advertisements, which can only withhold a grant (an operator's consent); a subnet reaches clients without asking them, but never over what a client reaches by routes of its own inside it (which a hostile LAN can claim by numbering itself so, or by DHCP routes a client does not mark as pushed), and a grant of public space says so; once the network has an access policy (M14), only members it passes use one, enforced at the exit node or router |
 | Log-transport attacker | Controls how AUMs reach some nodes | Hash chain prevents forgery/reorder; monotonic epochs prevent rollback; log-head cross-gossip detects split views |
-| Supply chain (our updates) | Compromise of release pipeline | Reproducible builds (M7; the app's APK in M35, after v1.0); each release's SHA256SUMS signed by a key `packaging/release-signers` names, and its APKs by the certificate `packaging/android-release.sha256` names; distro repositories (M35, after v1.0); update transparency (roadmap item, not v1) |
+| Supply chain (our updates) | Compromise of release pipeline | Reproducible builds (M7; the app's APK in M36, after v1.0); each release's SHA256SUMS signed by a key `packaging/release-signers` names, and its APKs by the certificate `packaging/android-release.sha256` names; distro repositories (M36, after v1.0); update transparency (roadmap item, not v1) |
 
 ## Out of scope / consciously accepted
 
@@ -206,11 +206,18 @@ them by number.
    forbids it).
 10. **Admin devices see what waits for the admins (M5b).** A change waiting
    for votes is sealed to the admin keys, but the juistd of every admin device
-   that carries it sees its outside: which admin key handed it on, when it
-   expires, how large it is, and which devices it is about. A change whose
-   record carries no epoch record, as removing an admin key or setting the
-   quorum, the vouchers or a holder's votes, it can tell by trying each
-   candidate against the change's ID, which hashes the record. A compromised
+   that carries it sees its outside: which admin key handed it on and which
+   proposed it, the record it builds on, when it was handed on and when it
+   expires, how large it is, and which devices it is about; size and devices
+   narrow which kind of change it is. Its ID hashes the record with a salt
+   sealed beside it, which the key handing it on derives from its seed, so
+   trying a candidate record against the ID tells nothing
+   (`models/waiting.pv`'s weak secret), and a key's copies of one change
+   share their ID, showing they are one. A copy a build before M33 sealed
+   names its record by its hash alone: one whose record carries no epoch
+   record, as removing an admin key or setting the quorum, the vouchers or a
+   holder's votes, can be told by trying each candidate, and an admin key on
+   such a build lists no change a newer one sealed. A compromised
    admin device can tell a device that its removal waits. A compromised admin
    key can put changes in front of the other admins, within the bounds of 16
    changes and 8 MiB per signing key. Neither makes a change
@@ -246,16 +253,26 @@ them by number.
    up, and while one of the two is behind. A device stolen later opens
    every epoch secret sealed to the keys it still holds, in its log or
    recorded off the wire, until `juist rotate` replaces them, and with them
-   those epochs' group keys. A pair's own key is held by the two alone,
-   derived from both sides' static ML-KEM-768 keys with no ephemeral part,
-   and a device stolen later gives its pair keys and, recorded, what was
-   sealed under them: no forward secrecy beyond WireGuard's own, which a
-   quantum computer breaks. ProVerif finds that trace, and finds none where
-   the follower encapsulates to a key the leader draws per generation and
-   then forgets (`models/pairkey-fs*.pv`). A pair moving from one preshared key to another
-   keeps its running WireGuard session until the next handshake, at most
-   two minutes. A
-   member's announcement says whether it sets preshared keys; one that says
+   those epochs' group keys. A pair's own key is held by the two alone: the
+   follower encapsulates to an ML-KEM-768 key the leader draws for the
+   generation and forgets once it has the answer, so a device stolen later
+   opens no generation it no longer holds (`models/pairkey-fs.pv`). It
+   holds two, the one in use and the one before, and a generation starts
+   only when the pair's epoch rises, so a thief with a quantum computer
+   reads what the pair sent since the change to the members before last.
+   A pair one of whose builds is older than schema 26 keeps the older
+   exchange, in which the follower encapsulates to the leader's own key and
+   a device stolen later opens every generation recorded
+   (`models/pairkey-fs-older.pv`); once both announce schema 26 the leader
+   starts a generation anew. A member in the path of the pair's log sync
+   that withholds each one's newer announcement from the other keeps them
+   on the older exchange as long; a network raised to schema 26 makes no
+   generation without the drawn key. A leader restarted between its offer
+   and the answer has lost the drawn key, never kept, and starts the
+   generation again, the pair staying on the key it had. A pair moving from
+   one preshared key to another keeps its running WireGuard session until
+   the next handshake, at most two minutes. A member's announcement says
+   whether it sets preshared keys; one that says
    not, an older build or one behind the upgrade, is kept to juist's own
    traffic, which seals itself. A pairs file restored from an older copy can
    leave its device on a key its peer has moved past, cutting that tunnel
@@ -304,10 +321,13 @@ them by number.
    keyring's window, that lies about the others makes devices drop what lies
    below that checkpoint before a member behind has it. That member catches
    up from the chain each compaction keeps, and one further behind is invited
-   again. A change made below the anchor, as a removal of the liar from an
-   admin device that slept through two checkpoints, is refused where devices
-   compacted and taken by fork choice where they did not: the two hold
-   different members, and neither alarms. A lying member that has devices on
+   again. A change made below two checkpoints in a row, as a removal of the
+   liar from an admin device that slept through them, is refused where
+   devices compacted, and where they did not it loses to the checkpoints and
+   is named to be redone. One that withdraws authority the chain past it
+   stood on, removing an admin key that signed there or raising the quorum
+   past those records' votes, still wins where devices did not compact: the
+   two sides hold different members, and neither alarms. A lying member that has devices on
    both sides of a long partition compact on their own side splits them for
    good, each refusing the other's records. No record is ever accepted on
    that word.
@@ -388,6 +408,17 @@ them by number.
     refuses that by its own clock, and an approval says what a record takes.
     Mitigation: take an old address once `juist status` names no device
     "not told yet" of the move.
+20. **A fork alarm clears only by what the chain holds (M33).** A rollback
+    clears by `juist rotate group-secret`, keys removing each other by the
+    lost removal redone, a revocation the head cannot take by the changes
+    that let it take it and then it. Two changes made at once that
+    disagree, as rotating a device's keys beside its removal, clear only
+    once the chain has held the lost one in effect at some point, and no
+    record says that an alarm was seen and the chain's side chosen. Where
+    that takes an admission, as readmitting the device with its new keys,
+    nothing the CLI signs clears it, since it admits nothing under an
+    alarm: every device that holds both records refuses membership for
+    good.
 
 ## Security design rules derived from the above
 

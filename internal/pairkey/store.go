@@ -274,23 +274,42 @@ func (s *Store) Encode() ([]byte, error) {
 // Restore puts the store back to what b, its encoding, holds: what was last
 // kept, where keeping a change failed.
 func (s *Store) Restore(b []byte) error {
-	kept, err := DecodeStore(b)
+	kept, err := decodeStore(b)
 	if err != nil {
 		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for k, p := range kept.pairs {
-		if held := s.pairs[k]; held != nil && held.Self == p.Self && held.PeerStore == p.PeerStore {
+		held := s.pairs[k]
+		if held != nil && held.Self == p.Self && held.PeerStore == p.PeerStore {
 			p.paced, p.redo, p.putOff, p.Flip = held.paced, held.redo, held.putOff, held.Flip
+		}
+		if o := p.Pend; o != nil {
+			p.Pend = nil
+			if held != nil && held.Pend != nil && held.Pend.N == o.N && bytes.Equal(held.Pend.CT, o.CT) {
+				p.Pend = held.Pend
+			}
 		}
 	}
 	s.id, s.pairs, s.seeds, s.last = kept.id, kept.pairs, kept.seeds, kept.last
 	return nil
 }
 
-// DecodeStore reads a persisted store.
+// DecodeStore reads a persisted store, as a restart does: it drops every
+// offer, since the key drawn for one is never kept.
 func DecodeStore(b []byte) (*Store, error) {
+	s, err := decodeStore(b)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range s.pairs {
+		p.Pend = nil
+	}
+	return s, nil
+}
+
+func decodeStore(b []byte) (*Store, error) {
 	dec, err := types.StrictDecOptions(6, types.MaxNodes, 16).DecMode()
 	if err != nil {
 		return nil, err

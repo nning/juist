@@ -35,6 +35,11 @@ type Env struct {
 	// one both hold.
 	Epoch uint64
 
+	// PeerSchema is the newest schema the peer's build announces, Schema
+	// the network's: see [types.SchemaPairFS].
+	PeerSchema types.SchemaVersion
+	Schema     types.SchemaVersion
+
 	// Decap opens a ciphertext sealed to this node's ML-KEM key.
 	Decap func(ct []byte) ([]byte, error)
 
@@ -51,22 +56,41 @@ const mlkemCTSize = mlkem.CiphertextSize768
 
 func (e *Env) leads() bool { return Leads(e.Self.WG, e.Peer.WG) }
 
+// ephemeral reports whether a generation draws a key the leader forgets,
+// and legacy whether one without is still made.
+func (e *Env) ephemeral() bool { return e.PeerSchema >= types.SchemaPairFS }
+func (e *Env) legacy() bool    { return !e.ephemeral() && e.Schema < types.SchemaPairFS }
+
 // A Gen is a generation of a pair key: its number, the epoch whose group key
 // it mixes in, and the key. N zero is the group key. A follower's carries its
-// ciphertext and confirmation until the leader commits to it.
+// ciphertext and confirmation until the leader commits to it. Ephemeral says
+// the follower encapsulated to a key the leader drew for the generation.
 type Gen struct {
-	N     uint64 `cbor:"1,keyasint,omitempty"`
-	Epoch uint64 `cbor:"2,keyasint,omitempty"`
-	Key   Key    `cbor:"3,keyasint"`
-	CT    []byte `cbor:"4,keyasint,omitempty"`
+	N         uint64 `cbor:"1,keyasint,omitempty"`
+	Epoch     uint64 `cbor:"2,keyasint,omitempty"`
+	Key       Key    `cbor:"3,keyasint"`
+	CT        []byte `cbor:"4,keyasint,omitempty"`
+	Ephemeral bool   `cbor:"5,keyasint,omitempty"`
 }
 
 // An offer is a leader's generation waiting for the follower's ciphertext.
+// EK is the key drawn for it, nil in the older exchange; dk opens what is
+// sealed to EK and is never kept, so a restart drops the offer.
 type offer struct {
 	N      uint64 `cbor:"1,keyasint"`
 	Epoch  uint64 `cbor:"2,keyasint"`
 	CT     []byte `cbor:"3,keyasint"`
 	Shared []byte `cbor:"4,keyasint"`
+	EK     []byte `cbor:"5,keyasint,omitempty"`
+	dk     *mlkem.DecapsulationKey768
+}
+
+// fits reports whether o is of the exchange env takes, and can be taken.
+func (o *offer) fits(env *Env) bool {
+	if o.EK != nil {
+		return env.ephemeral() && o.dk != nil
+	}
+	return env.legacy()
 }
 
 // A Pair is this node's side of the exchange with one peer, bound to both
@@ -74,14 +98,15 @@ type offer struct {
 // over. An identity rotation keeps it, so a member that slept through one
 // still reaches the rotated device.
 //
-// The leader offers a generation, the follower answers it, the leader
-// commits to it and the follower takes it up; each moves only on the other's
-// confirmation that it derived the same key. The follower uses one key, the
-// last it took up, so a lost message leaves the leader alone unsure, and it
-// tries the key it had while its commit is unconfirmed and the session gone
-// ([Pair.probe]), until the follower's message says it took the commit up:
-// every key either side may use is a pair key or the group key, never
-// none.
+// The leader offers a generation, with a key drawn for it where both builds
+// have the exchange with one ([types.SchemaPairFS]), the follower answers
+// it, the leader commits to it and the follower takes it up; each moves
+// only on the other's confirmation that it derived the same key. The
+// follower uses one key, the last it took up, so a lost message leaves the
+// leader alone unsure, and it tries the key it had while its commit is
+// unconfirmed and the session gone ([Pair.probe]), until the follower's
+// message says it took the commit up: every key either side may use is a
+// pair key or the group key, never none.
 type Pair struct {
 	Self      types.WGKey `cbor:"1,keyasint"`
 	Peer      types.WGKey `cbor:"2,keyasint"`
@@ -152,24 +177,43 @@ func (p *Pair) key(env *Env, seed func(uint64) ([32]byte, bool)) (Key, Stage) {
 // advance starts a generation where the leader has none in the pair's
 // epoch, reporting whether it did.
 func (p *Pair) advance(env *Env, seed func(uint64) ([32]byte, bool)) (bool, error) {
+	dropped := p.dropUnfit(env)
 	switch {
-	case !env.leads() || p.Next != nil:
-		return false, nil
+	case !env.leads() || p.Next != nil || !env.ephemeral() && !env.legacy():
+		return dropped, nil
 	case p.Pend != nil && p.Pend.Epoch >= env.Epoch:
-		return false, nil
-	case p.Pend == nil && p.Cur.N != 0 && p.Cur.Epoch >= env.Epoch && !p.redo:
-		return false, nil
+		return dropped, nil
+	case p.Pend == nil && p.Cur.N != 0 && p.Cur.Epoch >= env.Epoch && !p.redo && (p.Cur.Ephemeral || !env.ephemeral()):
+		return dropped, nil
 	}
 	if _, ok := seed(env.Epoch); !ok || p.pacing(env.Now) || max(p.Last, p.Cur.N) == math.MaxUint64 {
-		return false, nil
+		return dropped, nil
 	}
-	shared, ct, err := encapsulate(env.PeerMLKEM)
+	shared, ct, err := encapsulate(env.PeerMLKEM[:])
 	if err != nil {
-		return false, err
+		return dropped, err
+	}
+	o := &offer{Epoch: env.Epoch, CT: ct, Shared: shared}
+	if env.ephemeral() {
+		if o.dk, err = mlkem.GenerateKey768(); err != nil {
+			return dropped, fmt.Errorf("pairkey: drawing a key: %w", err)
+		}
+		o.EK = o.dk.EncapsulationKey().Bytes()
 	}
 	p.Last = max(p.Last, p.Cur.N) + 1
-	p.Pend, p.paced, p.redo = &offer{N: p.Last, Epoch: env.Epoch, CT: ct, Shared: shared}, env.Now, false
+	o.N = p.Last
+	p.Pend, p.paced, p.redo = o, env.Now, false
 	return true, nil
+}
+
+// dropUnfit drops an offer of an exchange env no longer takes, as where the
+// peer's announcement changed, reporting whether it did.
+func (p *Pair) dropUnfit(env *Env) bool {
+	if p.Pend == nil || p.Pend.fits(env) {
+		return false
+	}
+	p.Pend = nil
+	return true
 }
 
 // outgoing is this side's message to the peer, unsigned.
@@ -179,8 +223,8 @@ func (p *Pair) outgoing(env *Env, store uint64) Msg {
 	switch {
 	case env.leads() && p.Next != nil:
 		m.Gen, m.Epoch, m.Use, m.Check = p.Next.N, p.Next.Epoch, p.Next.N, check(p.Next.Key, roleLeader)
-	case env.leads() && p.Pend != nil:
-		m.Gen, m.Epoch, m.CT = p.Pend.N, p.Pend.Epoch, slices.Clone(p.Pend.CT)
+	case env.leads() && p.Pend != nil && p.Pend.fits(env):
+		m.Gen, m.Epoch, m.CT, m.EK = p.Pend.N, p.Pend.Epoch, slices.Clone(p.Pend.CT), slices.Clone(p.Pend.EK)
 	case !env.leads() && p.Offered != nil:
 		m.Gen, m.Epoch, m.CT, m.Check = p.Offered.N, p.Offered.Epoch, slices.Clone(p.Offered.CT),
 			check(p.Offered.Key, roleFollower)
@@ -198,7 +242,7 @@ func (p *Pair) take(env *Env, m *Msg, seed func(uint64) ([32]byte, bool)) (bool,
 }
 
 func (p *Pair) takeAsLeader(env *Env, m *Msg, seed func(uint64) ([32]byte, bool)) (bool, error) {
-	changed := false
+	changed := p.dropUnfit(env)
 	// A follower on a generation this side did not commit to, as after
 	// either side started the pair over, has the next one start past it.
 	if last := max(p.Last, m.Gen, m.Use); last != p.Last {
@@ -214,16 +258,20 @@ func (p *Pair) takeAsLeader(env *Env, m *Msg, seed func(uint64) ([32]byte, bool)
 		if !ok {
 			return true, fmt.Errorf("pairkey: no longer holding epoch %d, which generation %d mixes in", o.Epoch, o.N)
 		}
-		shared, err := env.Decap(m.CT)
+		open := env.Decap
+		if o.EK != nil {
+			open = o.dk.Decapsulate
+		}
+		shared, err := open(m.CT)
 		if err != nil {
 			return true, fmt.Errorf("pairkey: opening the peer's ciphertext: %w", err)
 		}
 		k := derive(env.Network, env.Self.WG, env.Peer.WG, o.N, o.Epoch, Group(s, o.Epoch, env.Self.WG, env.Peer.WG),
-			o.Shared, o.CT, shared, m.CT)
+			o.Shared, o.CT, o.EK, shared, m.CT)
 		if !hmac.Equal(m.Check, check(k, roleFollower)) {
 			return true, fmt.Errorf("pairkey: the peer derived another key for generation %d", o.N)
 		}
-		p.Next, p.Flip = &Gen{N: o.N, Epoch: o.Epoch, Key: k}, false
+		p.Next, p.Flip = &Gen{N: o.N, Epoch: o.Epoch, Key: k, Ephemeral: o.EK != nil}, false
 	}
 	if p.Next != nil && m.Use == p.Next.N {
 		p.use(*p.Next)
@@ -234,7 +282,9 @@ func (p *Pair) takeAsLeader(env *Env, m *Msg, seed func(uint64) ([32]byte, bool)
 
 func (p *Pair) takeAsFollower(env *Env, m *Msg, seed func(uint64) ([32]byte, bool)) (bool, error) {
 	changed := false
-	offer := m.CT != nil && m.Gen > p.Cur.N && (p.Offered == nil || m.Gen > p.Offered.N)
+	// Without a key drawn for it, an offer is taken only where the older
+	// exchange still is: a downgrade is refused.
+	offer := m.CT != nil && m.Gen > p.Cur.N && (p.Offered == nil || m.Gen > p.Offered.N) && (m.EK != nil || env.legacy())
 	if offer && p.pacing(env.Now) {
 		p.putOff = true
 	}
@@ -250,13 +300,18 @@ func (p *Pair) takeAsFollower(env *Env, m *Msg, seed func(uint64) ([32]byte, boo
 		if err != nil {
 			return false, fmt.Errorf("pairkey: opening the peer's ciphertext: %w", err)
 		}
-		sharedF, ct, err := encapsulate(env.PeerMLKEM)
+		to := env.PeerMLKEM[:]
+		if m.EK != nil {
+			to = m.EK
+		}
+		sharedF, ct, err := encapsulate(to)
 		if err != nil {
 			return false, err
 		}
 		k := derive(env.Network, env.Peer.WG, env.Self.WG, m.Gen, m.Epoch, Group(s, m.Epoch, env.Self.WG, env.Peer.WG),
-			sharedL, m.CT, sharedF, ct)
-		p.Offered, p.paced, p.putOff, changed = &Gen{N: m.Gen, Epoch: m.Epoch, Key: k, CT: ct}, env.Now, false, true
+			sharedL, m.CT, m.EK, sharedF, ct)
+		p.Offered, p.paced, p.putOff, changed = &Gen{N: m.Gen, Epoch: m.Epoch, Key: k, CT: ct, Ephemeral: m.EK != nil},
+			env.Now, false, true
 	}
 	if o := p.Offered; o != nil && m.Use == o.N && hmac.Equal(m.Check, check(o.Key, roleLeader)) {
 		p.use(*o)
@@ -331,7 +386,8 @@ func (p *Pair) validate() error {
 			return fmt.Errorf("pairkey: a malformed generation with %v", p.Peer)
 		}
 	}
-	if o := p.Pend; o != nil && (len(o.CT) != mlkemCTSize || len(o.Shared) != 32 || o.N == 0) {
+	if o := p.Pend; o != nil && (len(o.CT) != mlkemCTSize || len(o.Shared) != 32 || o.N == 0 ||
+		o.EK != nil && len(o.EK) != mlkem.EncapsulationKeySize768) {
 		return fmt.Errorf("pairkey: a malformed offer to %v", p.Peer)
 	}
 	return nil

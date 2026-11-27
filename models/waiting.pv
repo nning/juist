@@ -10,10 +10,14 @@
    Abstractions: HPKE (ML-KEM-768 and X25519) is one public-key encryption
    with its info bound in, the body's AEAD one symmetric seal with its
    associated data bound in; Ed25519 and ML-DSA are one signature; a
-   change's record is named by its SigHash, which its content fixes. A
-   record with an epoch record holds a fresh secret, so its content is a
-   fresh name; one without, as removing an admin key, is a guess away,
-   which the weak secret below shows (residual weakness 10).
+   record's SigHash is fixed by its content, and the record is signed over
+   it. A change's ID hashes the SigHash with a salt the signer derives from
+   its seed and seals beside the record. A record with an epoch record
+   holds a fresh secret, so its content is a fresh name; one without, as
+   removing an admin key, is a guess away, and the weak secret below says
+   the ID does not confirm the guess. A build before salts named the record
+   by its SigHash alone; readers still open such a copy, which this model's
+   honest admin keys seal too, with content of their own.
 
    Comments opening with an @ name the labels the code must use and the
    fields each value is made of, in order; internal/waiting's and
@@ -39,12 +43,22 @@ reduc forall k: bitstring, ad: bitstring, m: bitstring; openAD(k, ad, sealAD(k, 
 const LabelWaitingChange: bitstring [data].
 (*@ label LabelWaitingKey "juist/waiting-key/v1" *)
 const LabelWaitingKey: bitstring [data].
+(*@ label LabelWaitingSalted "juist/waiting-body/v2" *)
+const LabelWaitingSalted: bitstring [data].
 (*@ label LabelWaitingBody "juist/waiting-body/v1" *)
 const LabelWaitingBody: bitstring [data].
+(*@ label LabelWaitingSalt "juist/waiting-salt/v1" *)
+const LabelWaitingSalt: bitstring [data].
+(*@ label LabelWaitingID "juist/waiting-id/v1" *)
+const LabelWaitingID: bitstring [data].
 (*@ label LabelAdminX25519 "juist/admin-recipient-x25519/v1" *)
 const LabelAdminX25519: bitstring [data].
 
-(*@ fields context: LabelWaitingBody network id *)
+(*@ fields saltInfo: LabelWaitingSalt sighash *)
+(*@ fields id: LabelWaitingID salt sighash *)
+(*@ fields plaintext: salt record *)
+(*@ fields context: LabelWaitingSalted network id *)
+(*@ fields unsaltedContext: LabelWaitingBody network id *)
 (*@ fields keyInfo: LabelWaitingKey context reader *)
 (*@ fields signed: LabelWaitingChange change *)
 
@@ -60,47 +74,67 @@ letfun recipientSecret(seed: bitstring) = hkdf(seed, LabelAdminX25519).
 (* A record's SigHash, from its content. *)
 fun sigHash(bitstring): bitstring.
 
+letfun saltOf(seed: bitstring, h: bitstring) = hkdf(seed, (LabelWaitingSalt, h)).
+letfun changeID(salt: bitstring, h: bitstring) = hash((LabelWaitingID, salt, h)).
+
 event Proposes(bitstring, bitstring, bitstring).   (* proposer, id, content *)
 event Opens(bitstring, bitstring, bitstring, bitstring).      (* reader, signer, id, content *)
 
-(* An admin proposing content, readable by the admin keys seedA and seedB
+(* An admin handing on content, readable by the admin keys seedA and seedB
    (both honest). The proposer signs the record; the change carries it
-   sealed. *)
-let Propose(seedP: bitstring, seedA: bitstring, seedB: bitstring) =
-  new content: bitstring;
-  let id = sigHash(content) in
-  let record = (content, sign(seedP, id)) in
-  let context = (LabelWaitingBody, network, id) in
+   sealed, beside the salt its ID hashes it with. *)
+let Hand(seedP: bitstring, seedA: bitstring, seedB: bitstring, content: bitstring) =
+  let h = sigHash(content) in
+  let salt = saltOf(seedP, h) in
+  let id = changeID(salt, h) in
+  let context = (LabelWaitingSalted, network, id) in
   new key: bitstring;
-  let body = sealAD(key, context, record) in
+  let body = sealAD(key, context, (salt, (content, sign(seedP, h)))) in
   let readers = ((pk(seedA), hpke(recipient(seedA), (LabelWaitingKey, context, pk(seedA)), key)),
                  (pk(seedB), hpke(recipient(seedB), (LabelWaitingKey, context, pk(seedB)), key))) in
   let change = (network, id, body, readers, pk(seedP)) in
   event Proposes(pk(seedP), id, content);
   out(c, (change, sign(seedP, hash((LabelWaitingChange, change))))).
 
+let Propose(seedP: bitstring, seedA: bitstring, seedB: bitstring) =
+  new content: bitstring;
+  Hand(seedP, seedA, seedB, content).
+
 (* The same, for a record without an epoch record: its content guessable. *)
 let ProposeGuessable(seedP: bitstring, seedA: bitstring, seedB: bitstring) =
-  let id = sigHash(guessable) in
+  Hand(seedP, seedA, seedB, guessable).
+
+(* A copy a build before salts hands on: the record named by its SigHash. *)
+let ProposeUnsalted(seedP: bitstring, seedA: bitstring, seedB: bitstring) =
+  new content: bitstring;
+  let id = sigHash(content) in
   let context = (LabelWaitingBody, network, id) in
   new key: bitstring;
-  let body = sealAD(key, context, (guessable, sign(seedP, id))) in
+  let body = sealAD(key, context, (content, sign(seedP, id))) in
   let readers = ((pk(seedA), hpke(recipient(seedA), (LabelWaitingKey, context, pk(seedA)), key)),
                  (pk(seedB), hpke(recipient(seedB), (LabelWaitingKey, context, pk(seedB)), key))) in
   let change = (network, id, body, readers, pk(seedP)) in
-  event Proposes(pk(seedP), id, guessable);
+  event Proposes(pk(seedP), id, content);
   out(c, (change, sign(seedP, hash((LabelWaitingChange, change))))).
 
 (* The admin with seedR opening a change it is a reader of (Open): the
-   record must be the one the change names, signed by its signer, a current
+   record must be the one the change's ID names, with the salt beside it or,
+   sealed before salts, by its SigHash, and signed by its signer, a current
    admin key. *)
 let OpenKey(seedR: bitstring, id: bitstring, body: bitstring, signer: bitstring, sealedKey: bitstring) =
-  let context = (LabelWaitingBody, network, id) in
-  let key = hpkeOpen(recipientSecret(seedR), (LabelWaitingKey, context, pk(seedR)), sealedKey) in
-  let (content: bitstring, sigP: bitstring) = openAD(key, context, body) in
-  if sigHash(content) = id then
-  if verify(signer, id, sigP) then
-  event Opens(pk(seedR), signer, id, content).
+  (let context = (LabelWaitingSalted, network, id) in
+   let key = hpkeOpen(recipientSecret(seedR), (LabelWaitingKey, context, pk(seedR)), sealedKey) in
+   let (salt: bitstring, (content: bitstring, sigP: bitstring)) = openAD(key, context, body) in
+   let h = sigHash(content) in
+   if changeID(salt, h) = id then
+   if verify(signer, h, sigP) then
+   event Opens(pk(seedR), signer, id, content))
+  | (let context = (LabelWaitingBody, network, id) in
+   let key = hpkeOpen(recipientSecret(seedR), (LabelWaitingKey, context, pk(seedR)), sealedKey) in
+   let (content: bitstring, sigP: bitstring) = openAD(key, context, body) in
+   if sigHash(content) = id then
+   if verify(signer, id, sigP) then
+   event Opens(pk(seedR), signer, id, content)).
 
 let Open(seedR: bitstring, admins: bitstring) =
   in(c, ((=network, id: bitstring, body: bitstring, readers: bitstring, signer: bitstring), sig: bitstring));
@@ -119,9 +153,9 @@ free seedX: bitstring.
    record holds an epoch record's fresh secret. *)
 query p: bitstring, id: bitstring, x: bitstring; event(Proposes(p, id, x)) && attacker(x).
 
-(* One without, a guess away, does not: a daemon tries it against the
-   change's ID. ProVerif finds the guess and says false. *)
+(* One without stays too: a daemon cannot try a guess against the ID. *)
 weaksecret guessable.
+
 (* A reader opens only what the change's signer proposed, as proposed. *)
 query r: bitstring, id: bitstring, x: bitstring;
   event(Opens(r, pk(seedP), id, x)) ==> event(Proposes(pk(seedP), id, x)).
@@ -132,5 +166,6 @@ query r: bitstring, id: bitstring, x: bitstring; event(Opens(r, pk(seedP), id, x
 process
   out(c, (pk(seedP), pk(seedA), pk(seedB), recipient(seedA), recipient(seedB)));
   let admins = (pk(seedP), pk(seedA), pk(seedB), pk(seedX)) in
-  (!Propose(seedP, seedA, seedB)) | (!Open(seedA, admins)) | (!Open(seedB, admins))
+  (!Propose(seedP, seedA, seedB)) | (!ProposeUnsalted(seedP, seedA, seedB))
+  | (!Open(seedA, admins)) | (!Open(seedB, admins))
   | ProposeGuessable(seedP, seedA, seedB)

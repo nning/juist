@@ -80,6 +80,12 @@ func newReconcileFixtureOn(t *testing.T, nw *network, mutate func(*Options)) *re
 // discovery or a gossip session would have delivered.
 func (f *reconcileFixture) learn(t *testing.T, dev *device, port uint16) gossip.Endpoint {
 	t.Helper()
+	return f.learnAt(t, dev, port, types.CurrentSchema)
+}
+
+// learnAt is [reconcileFixture.learn] from a build at schema.
+func (f *reconcileFixture) learnAt(t *testing.T, dev *device, port uint16, schema types.SchemaVersion) gossip.Endpoint {
+	t.Helper()
 	_, discoPub, err := conn.NewDiscoKey()
 	if err != nil {
 		t.Fatal(err)
@@ -92,7 +98,7 @@ func (f *reconcileFixture) learn(t *testing.T, dev *device, port uint16) gossip.
 		Seq:        1,
 		Epoch:      f.auth.State().Epoch(),
 		PairStore:  1,
-		Schema:     types.CurrentSchema,
+		Schema:     schema,
 	}
 	if err := e.SignPQ(dev.identity); err != nil {
 		t.Fatal(err)
@@ -1271,6 +1277,98 @@ func TestALostAdmissionIsNamed(t *testing.T) {
 	lost := f.d.Status().Lost
 	if len(lost) != 1 || !strings.HasPrefix(lost[0], "the admission of ") {
 		t.Fatalf("status names %v as lost, want one admission", lost)
+	}
+}
+
+// A lost admission redone is no longer named lost.
+func TestARedoneAdmissionIsNotNamedLost(t *testing.T) {
+	f := newReconcileFixture(t, 2)
+	b := f.auth.Builder()
+	var records []types.AUM
+	var devices []*device
+	for i, name := range []string{"one", "two"} {
+		dev := newDevice(t, name, netip.AddrFrom4([4]byte{198, 18, 0, byte(50 + i)}))
+		rec, err := b.AddNode(dev.record, f.nw.sealer())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := rec.Sign(f.nw.admin); err != nil {
+			t.Fatal(err)
+		}
+		records, devices = append(records, rec), append(devices, dev)
+	}
+	if err := f.d.Inform(records); err != nil {
+		t.Fatal(err)
+	}
+	left := devices[0]
+	if _, ok := f.auth.State().Node(left.record.Identity); ok {
+		left = devices[1]
+	}
+	redo, err := f.auth.Builder().AddNode(left.record, f.nw.sealer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := redo.Sign(f.nw.admin); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.d.Inform([]types.AUM{redo}); err != nil {
+		t.Fatal(err)
+	}
+	if lost := f.d.Status().Lost; len(lost) != 0 {
+		t.Fatalf("status names %v as lost after it was redone", lost)
+	}
+}
+
+// A removal signed by an admin key a concurrent change removed is lost, and
+// named in words, not as a record kind.
+func TestALostRemovalIsSaid(t *testing.T) {
+	f := newReconcileFixture(t, 2)
+	victim := f.nw.devices[1]
+	admins := []types.PrivateIdentity{f.nw.admin}
+	for _, name := range []string{"second", "third"} {
+		k, err := types.GenerateIdentity()
+		if err != nil {
+			t.Fatal(err)
+		}
+		add, err := f.auth.Builder().AddAdminKey(types.AdminKey{Public: k.Public(), Votes: 1, Name: name,
+			Signing: new(k.SigningKey()), Endorsement: k.Endorsement()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := add.Sign(f.nw.admin); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.d.Inform([]types.AUM{add}); err != nil {
+			t.Fatal(err)
+		}
+		admins = append(admins, k)
+	}
+	b := f.auth.Builder()
+	removal, err := b.RemoveAdminKey(admins[2].Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	beside, err := b.RemoveNode(victim.record.Identity, f.nw.sealer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := removal.Sign(admins[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err := beside.Sign(admins[2]); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.d.Inform([]types.AUM{removal, beside}); err != nil {
+		t.Fatal(err)
+	}
+	if f.auth.Head() != removal.Hash() {
+		t.Fatal("a removed key undid its removal")
+	}
+	f.d.authMu.Lock()
+	unrevoked, lost := f.d.orphansLocked()
+	f.d.authMu.Unlock()
+	if len(unrevoked) != 0 || len(lost) != 1 || lost[0] != "the removal of "+victim.record.Name {
+		t.Fatalf("unrevoked %q, lost %q, want the removal of %s lost", unrevoked, lost, victim.record.Name)
 	}
 }
 

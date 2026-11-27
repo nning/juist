@@ -3,8 +3,10 @@
 // confidential against a quantum computer later.
 //
 // A pair starts on a group key, which every member holding the epoch's group
-// secret can derive ([Group]), and moves to a pair key once the two have each
-// encapsulated to the other's ML-KEM key ([Pair]), which no third member can.
+// secret can derive ([Group]), and moves to a pair key ([Pair]), which no
+// third member can: the leader encapsulates to the follower's ML-KEM key, the
+// follower to one the leader draws for the generation and forgets, so a
+// device stolen later opens no generation it no longer holds.
 // docs/07-embedding-notes.md, "The preshared-key path", says why the exchange
 // runs as it does.
 package pairkey
@@ -85,16 +87,22 @@ type Side struct {
 }
 
 // derive is a generation's pair key. sharedL is what the leader
-// encapsulated, ctL its ciphertext, sharedF and ctF the follower's; group is
-// the pair's group key in the generation's epoch, so the result needs both an
-// ML-KEM secret and the group secret.
+// encapsulated, ctL its ciphertext, ek the key it drew for the generation,
+// nil in the older exchange, and sharedF and ctF the follower's; group is
+// the pair's group key in the generation's epoch, so the result needs both
+// ML-KEM secrets and the group secret.
 func derive(network types.Hash, leader, follower types.WGKey, gen, epoch uint64, group Key,
-	sharedL, ctL, sharedF, ctF []byte) Key {
+	sharedL, ctL, ek, sharedF, ctF []byte) Key {
+	label := types.LabelPSKPairFS
+	if ek == nil {
+		label = types.LabelPSKPair
+	}
 	ikm := append(append([]byte(nil), sharedL...), sharedF...)
 	transcript := sha256.New()
 	transcript.Write(ctL)
+	transcript.Write(ek)
 	transcript.Write(ctF)
-	info := append([]byte(types.LabelPSKPair+"\x00"), network[:]...)
+	info := append([]byte(label+"\x00"), network[:]...)
 	info = append(info, leader[:]...)
 	info = append(info, follower[:]...)
 	info = binary.BigEndian.AppendUint64(info, gen)
@@ -130,8 +138,8 @@ func expand(secret, salt, info []byte) []byte {
 }
 
 // encapsulate draws a secret for the holder of the ML-KEM key pub.
-func encapsulate(pub types.MLKEMKey) (shared, ct []byte, err error) {
-	ek, err := mlkem.NewEncapsulationKey768(pub[:])
+func encapsulate(pub []byte) (shared, ct []byte, err error) {
+	ek, err := mlkem.NewEncapsulationKey768(pub)
 	if err != nil {
 		return nil, nil, fmt.Errorf("pairkey: the peer's ML-KEM key: %w", err)
 	}

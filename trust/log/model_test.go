@@ -61,6 +61,9 @@ func TestTheCodeFollowsTheModelsTraces(t *testing.T) {
 	}
 }
 
+// replaySecret is the break-glass secret a trace's disable record reveals.
+var replaySecret = types.DisablementSecret{1}
+
 // errOrder is a record that cannot sort among its siblings as the model's.
 var errOrder = errors.New("the model's hash order cannot be drawn")
 
@@ -132,8 +135,11 @@ func newReplayKeys(t *testing.T, setup tlaValue) *replayKeys {
 			k.adminKeys = append(k.adminKeys, key)
 		}
 	}
+	// Every member is an admin device, which a vouching threshold counts.
 	for _, name := range names(field(setup, "nodes")) {
-		k.members[name] = k.h.newNode(name)
+		n := k.h.newNode(name)
+		n.Roles = []types.Role{types.RoleAdmin}
+		k.members[name] = n
 		if slices.Contains(names(field(setup, "members")), name) {
 			k.genesis = append(k.genesis, k.members[name])
 		}
@@ -154,7 +160,7 @@ type replay struct {
 
 func replayTrace(t *testing.T, keys *replayKeys, network string, states []map[string]tlaValue) error {
 	r := &replay{replayKeys: keys, auths: map[string]*Authority{}, stores: map[string]*MemStorage{}}
-	commit := types.DisablementCommit(make([]byte, types.DisablementSecretSize))
+	commit := types.DisablementCommit(replaySecret[:])
 	quorum := r.h.quorum
 	genesis, err := Genesis(network, quorum, r.adminKeys, []types.Hash{commit}, r.genesis, r.h.sealer())
 	if err != nil {
@@ -230,8 +236,9 @@ func (r *replay) step(prev, st map[string]tlaValue) error {
 // record: one content, which an epoch record's fresh secret never shares.
 func sameContent(a, b tlaValue) bool {
 	kind := field(a, "kind").(string)
-	return kind != "AddNode" && kind != "RemoveNode" && kind != "EpochBump" && kind == field(b, "kind") &&
-		field(a, "parent") == field(b, "parent") && field(a, "subj") == field(b, "subj") && field(a, "q") == field(b, "q")
+	return kind != "AddNode" && kind != "RemoveNode" && kind != "EpochBump" && kind != "RotateIdentity" &&
+		kind == field(b, "kind") && field(a, "parent") == field(b, "parent") && field(a, "subj") == field(b, "subj") &&
+		field(a, "q") == field(b, "q") && field(a, "to") == field(b, "to")
 }
 
 // write builds model record id, a copy of an earlier one where the model's
@@ -275,7 +282,11 @@ func (r *replay) write(id int) error {
 		}
 		if ordered {
 			next, err := st.apply(&aum, aum.Hash(), applyChain)
-			if err != nil {
+			switch {
+			case aum.Kind == types.KindDisable || errors.As(err, new(*SchemaTooNewError)):
+				// Nothing is built on it.
+				next = st
+			case err != nil:
 				return err
 			}
 			r.recs, r.after = append(r.recs, aum), append(r.after, next)
@@ -305,6 +316,21 @@ func (r *replay) build(b *Builder, m tlaValue) (types.AUM, error) {
 		aum, err = b.EpochBump(r.h.sealer())
 	case "Checkpoint":
 		aum, err = b.Checkpoint()
+	case "SetHolder":
+		aum, err = b.SetHolder(types.HolderPolicy{Name: "pair", Votes: 1, Needed: uint32(field(m, "q").(int64))})
+	case "SetVouchers":
+		aum, err = b.SetVouchers(uint32(field(m, "q").(int64)))
+	case "RotateIdentity":
+		old, to := r.members[string(subj.(modelValue))], r.members[string(field(m, "to").(modelValue))]
+		if aum, err = b.RotateIdentity(old.Identity, to.Identity, *to.Signing, r.h.sealer()); err == nil {
+			err = SignAsDevice(&aum, r.h.nodeIDs[old.Identity], r.h.nodeIDs[to.Identity])
+		}
+	case "SchemaUpgrade":
+		// A schema past this build's, as a newer build writes it.
+		head, v := b.State().Head(), types.CurrentSchema+1
+		aum = types.AUM{Kind: types.KindSchemaUpgrade, Prev: &head, Schema: &v}
+	case "Disable":
+		return b.Disable(replaySecret)
 	default:
 		return aum, fmt.Errorf("a record of kind %s", kind)
 	}
@@ -328,16 +354,22 @@ func (r *replay) sign(aum *types.AUM, m tlaValue) error {
 func (r *replay) refuse(id int) error {
 	m := r.model[id-1]
 	parent := int(field(m, "parent").(int64))
-	at := tlaValue(map[string]tlaValue{"admins": field(r.setup, "admins"), "quorum": field(r.setup, "quorum")})
+	at := tlaValue(map[string]tlaValue{"admins": field(r.setup, "admins"), "quorum": field(r.setup, "quorum"),
+		"need": field(r.setup, "pairNeeded"), "schema": int64(0)})
 	if parent != 0 {
 		at = field(r.model[parent-1], "after")
+	}
+	// A disable record needs no signature; what hangs past a schema stop is
+	// dropped unread.
+	if field(m, "kind") == "Disable" || field(at, "schema").(int64) > 0 {
+		return nil
 	}
 	signers, admins := names(field(m, "signers")), names(field(at, "admins"))
 	signed, needed := map[string]int{}, map[string]int{}
 	for _, k := range signers {
 		h, n := k, 1
 		if slices.Contains(names(field(r.setup, "paired")), k) {
-			h, n = "pair", int(field(r.setup, "pairNeeded").(int64))
+			h, n = "pair", int(field(at, "need").(int64))
 		}
 		if slices.Contains(admins, k) {
 			signed[h]++
@@ -401,6 +433,8 @@ func (r *replay) check(step int, st map[string]tlaValue) error {
 			{"epoch floor", int64(floor) - 1, field(st["floor"], v).(int64)},
 			{"anchor", id[a.Anchor()], int(field(st["anchor"], v).(int64))},
 			{"revocations to redo", fmt.Sprint(unrevoked), fmt.Sprint(ints(field(res, "unrevoked")))},
+			{"disabled", a.Disabled() != nil, field(res, "disabled").(bool)},
+			{"schema stop", a.SchemaAlarm() != nil, field(res, "stop").(bool)},
 		} {
 			if fmt.Sprint(c.code) != fmt.Sprint(c.want) {
 				return fmt.Errorf("after step %d, %s: the code has %s %v, the model %v", step, v, c.what, c.code, c.want)

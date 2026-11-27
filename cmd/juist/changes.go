@@ -214,19 +214,19 @@ func (a *app) signLocally(aum *types.AUM, auth *log.Authority) ([]types.Identity
 }
 
 // warnStaleRevocation warns where aum withdraws authority on a view juistd
-// says is stale or refused: revoked wins fork choice, so it undoes whatever
-// later change that view lacks.
+// says is stale or refused: it may win fork choice over the later changes
+// that view lacks.
 func (a *app) warnStaleRevocation(state *log.State, aum *types.AUM) {
 	st := liveStatus(a.node)
 	if st == nil || !st.Stale && !st.Refused || !state.Revokes(aum) {
 		return
 	}
+	const outcome = "it may undo later changes missing here"
 	if st.FreshSince > 0 {
-		a.warn("this change builds on juistd's view of the log, last vouched for %s; it undoes any later change "+
-			"missing here", ago(a.now().Sub(time.Unix(st.FreshSince, 0))))
+		a.warn("this change builds on juistd's view of the log, last vouched for %s; %s",
+			ago(a.now().Sub(time.Unix(st.FreshSince, 0))), outcome)
 	} else {
-		a.warn("this change builds on juistd's view of the log, which no admin device vouches for; " +
-			"it undoes any later change missing here")
+		a.warn("this change builds on juistd's view of the log, which no admin device vouches for; %s", outcome)
 	}
 	a.hint("if it can wait, let this device catch up first")
 }

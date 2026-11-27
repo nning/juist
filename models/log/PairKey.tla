@@ -10,10 +10,14 @@
 
    Abstractions: a key is named by its generation, epoch and the two
    ciphertexts that made it, so two sides derived alike exactly when their
-   names agree; both sides read one epoch, the lower they announce; pacing
-   is left out. A store reset is a fresh store ID, which the peer learns from
-   an announcement; a restore puts a side back to what it last kept. The
-   names say which function each operator stands for. *)
+   names agree; the leader's ciphertext also names the ML-KEM key it drew
+   for the offer, whose secret it holds in memory alone (eph), so a restart
+   loses it with the offer; both sides read one epoch, the lower they
+   announce; both builds take the exchange with that key, the older one
+   being the same machine without it; pacing is left out. A store reset is
+   a fresh store ID, which the peer learns from an announcement; a restore
+   puts a side back to what it last kept. The names say which function each
+   operator stands for. *)
 EXTENDS Naturals, FiniteSets, TLC
 
 CONSTANTS
@@ -21,7 +25,8 @@ CONSTANTS
   MaxEpoch,      \* the epochs, from 1
   MaxIds,        \* ciphertexts and store IDs drawn, at most
   Resets,        \* whether a side gives its pairs up under a new store
-  Restores       \* whether a side is put back to what it last kept
+  Restores,      \* whether a side is put back to what it last kept
+  Restarts       \* whether the leader restarts, losing what it holds in memory
 
 None == [n |-> 0, e |-> 0, l |-> 0, f |-> 0]
 IsNone(g) == g.n = 0
@@ -39,7 +44,7 @@ Group(e) == [n |-> 0, e |-> e, l |-> 0, f |-> 0]
 
 FreshPairL(store, peer, last) ==
   [cur |-> None, next |-> None, pend |-> None, last |-> last, flip |-> FALSE, redo |-> FALSE,
-   prev |-> None, store |-> store, peer |-> peer, slast |-> last]
+   prev |-> None, store |-> store, peer |-> peer, slast |-> last, eph |-> 0]
 FreshPairF(store, peer) ==
   [cur |-> None, offered |-> None, prev |-> None, store |-> store, peer |-> peer]
 
@@ -76,7 +81,8 @@ SendF == /\ net' = net \cup {OutF} /\ UNCHANGED <<L, F, epoch, ids, keptF>>
 Max(a, b) == IF a >= b THEN a ELSE b
 
 (* Pair.advance: the leader starts a generation where it has none in the
-   pair's epoch. *)
+   pair's epoch, drawing an ML-KEM key for it, named by the offer's
+   ciphertext. *)
 Advance ==
   /\ IsNone(L.next)
   /\ ~(~IsNone(L.pend) /\ L.pend.e >= epoch)
@@ -84,7 +90,7 @@ Advance ==
   /\ Max(L.last, L.cur.n) < MaxGen
   /\ ids < MaxIds
   /\ LET n == Max(L.last, L.cur.n) + 1
-     IN L' = [L EXCEPT !.last = n, !.slast = Max(@, n), !.redo = FALSE,
+     IN L' = [L EXCEPT !.last = n, !.slast = Max(@, n), !.redo = FALSE, !.eph = ids + 1,
                        !.pend = [n |-> n, e |-> epoch, l |-> ids + 1, f |-> 0]]
   /\ ids' = ids + 1
   /\ UNCHANGED <<F, net, epoch, keptF>>
@@ -98,10 +104,10 @@ TakeL(m) ==
   /\ Max(m.gen, m.use) <= L.slast
   /\ LET last  == Max(L.last, Max(m.gen, m.use))
          redo  == L.redo \/ (IsNone(L.next) /\ IsNone(L.pend) /\ (m.use > L.cur.n \/ (m.use = 0 /\ ~IsNone(L.cur))))
-         taken == ~IsNone(L.pend) /\ m.gen = L.pend.n /\ m.ct # 0
+         taken == ~IsNone(L.pend) /\ m.gen = L.pend.n /\ m.ct # 0 /\ L.eph = L.pend.l
          key   == [n |-> L.pend.n, e |-> L.pend.e, l |-> L.pend.l, f |-> m.ct]
          p1    == IF taken
-                  THEN [L EXCEPT !.last = last, !.redo = redo, !.pend = None,
+                  THEN [L EXCEPT !.last = last, !.redo = redo, !.pend = None, !.eph = 0,
                                  !.next = IF m.check = key THEN key ELSE @,
                                  !.flip = IF m.check = key THEN FALSE ELSE @]
                   ELSE [L EXCEPT !.last = last, !.redo = redo]
@@ -169,11 +175,18 @@ AnnounceToF ==
 KeepF == /\ Restores /\ keptF' = F /\ UNCHANGED <<L, F, net, epoch, ids>>
 RestoreF == /\ Restores /\ F' = keptF /\ UNCHANGED <<L, net, epoch, ids, keptF>>
 
+(* A restart of the leader (DecodeStore): the offer goes with the key drawn
+   for it, which was never kept, and so do the probe and a redo. *)
+RestartL ==
+  /\ Restarts /\ (~IsNone(L.pend) \/ L.flip \/ L.redo)
+  /\ L' = [L EXCEPT !.pend = None, !.eph = 0, !.flip = FALSE, !.redo = FALSE]
+  /\ UNCHANGED <<F, net, epoch, ids, keptF>>
+
 Next ==
   \/ SendL \/ SendF \/ Advance \/ Probe \/ Bump
   \/ \E m \in net : TakeL(m) \/ TakeF(m)
   \/ ResetF \/ ResetL \/ AnnounceToL \/ AnnounceToF
-  \/ KeepF \/ RestoreF
+  \/ KeepF \/ RestoreF \/ RestartL
 
 Spec == Init /\ [][Next]_vars
 
@@ -186,6 +199,12 @@ Bound == L.peer = F.store /\ F.peer = L.store
    none", and the follower's is one the leader tries: blocking handshakes
    never take a bound pair apart for good. *)
 FollowerKeyIsOneTheLeaderTries == Bound => KeyF \in {KeyL(FALSE), KeyL(TRUE)}
+
+(* Forward secrecy's part of the state: the leader holds the key it drew
+   for a generation only while that generation's offer waits for an answer,
+   never once the generation is committed to or in use. *)
+EphemeralForgotten ==
+  L.eph # 0 => ~IsNone(L.pend) /\ L.eph = L.pend.l /\ L.eph \notin {L.cur.l, L.next.l, L.prev.l}
 
 (* Both sides on a generation derived it alike. *)
 NoKeyOfOneSide == Bound /\ ~IsNone(F.cur) /\ ~IsNone(L.cur) /\ F.cur.n = L.cur.n => F.cur = L.cur

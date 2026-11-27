@@ -75,7 +75,7 @@ of the audit, and the Audit column is its placement.
 | `internal/host` | The inviting half of an enrollment; asks the CLI for every signature | — | out (holds no key) |
 | `cmd/juist` | The CLI, commands in its table in `main.go`. Holds the admin keys and a per-network pin; signs only what it rebuilt from its own verified log | — | changes, pin, rotation, waiting |
 
-The core (`types`, `trust/`) is held to **8 100 lines of code** by `make tcb`,
+The core (`types`, `trust/`) is held to **8 500 lines of code** by `make tcb`,
 comments and blank lines not counted; the audit
 scope around it is measured ([06-verification.md](06-verification.md) §5).
 
@@ -262,8 +262,10 @@ are the same lesson: **the local API is the most-exploited surface.** Rules:
   public-endpoint nodes.
 - Per-pair PSK (M15, `internal/pairkey`): first a group key from the group
   secret of the lower of the pair's two epochs, then a key of the pair's own,
-  HKDF over an ML-KEM-768 encapsulation each way to the pair's log-recorded
-  keys, salted with the group key — the harvest-now-decrypt-later hedge. Renewed at
+  HKDF over an ML-KEM-768 encapsulation each way, to the follower's
+  log-recorded key and to one the leader draws per generation and forgets
+  (to its log-recorded key with a build before schema 26), salted with the
+  group key — the harvest-now-decrypt-later hedge. Renewed at
   every rise of the pair's epoch through log sync; the next handshake picks it up
   and tunnels stay up. The exchange's rules and the engine's PSK path are in
   [07-embedding-notes.md](07-embedding-notes.md).

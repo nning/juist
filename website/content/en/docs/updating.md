@@ -43,10 +43,14 @@ keep running.
 
 Devices on different releases keep working together while the network stays
 on its schema, so you can update them one at a time. Where admin keys are
-removed while other changes are made at the same time, two releases can
-settle the changes differently, so do not leave devices on an older release
-for long. On a phone, install the
-new APK over the old one, or let F-Droid update it
+removed, the quorum is raised or an admin is given fewer votes while other
+changes are made at the same time, or two checkpoints follow one of two
+changes made at the same time, two releases can settle the changes
+differently, so do not leave devices on an older release for long. An admin
+device on an older release may not list a change waiting for votes that a
+newer one handed on, so update the devices with admin keys together, or
+approve such a change from its file. On a phone, install the new APK over the
+old one, or let F-Droid update it
 ([Android]({{< relref "docs/android" >}}#installing-the-app)).
 
 ## The schema

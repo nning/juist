@@ -27,6 +27,7 @@ const (
 	maxChainLength    = 1 << 17
 	maxOrphanRecords  = 4096
 	maxOrphanBranches = 64
+	maxSettleChecks   = 1 << 22
 )
 
 // An Authority is a node's view of the membership log. Not safe for concurrent
@@ -223,21 +224,20 @@ func (a *Authority) Learn(aums ...types.AUM) (bool, error) {
 		return false, err
 	}
 	// Every offered record must have been reached by resolution, or it would
-	// dangle. After a schema stop, unreached records are dropped instead, so
-	// the upgrade record is still stored.
-	if res.tooNew != nil {
+	// dangle. What hangs below an upgrade past this build is dropped instead,
+	// unread, so the upgrade record is still stored.
+	if len(res.unread) > 0 {
 		kept := pending[:0]
 		for i := range pending {
-			if res.reachable[pending[i].Hash()] {
+			if res.reachable[pending[i].Hash()] || !below(ov, &pending[i], res) {
 				kept = append(kept, pending[i])
 			}
 		}
-		pending = kept
-		if len(pending) == 0 {
-			a.adopt(res)
+		if pending = kept; len(pending) == 0 {
 			return false, nil
 		}
-	} else if err := checkReachable(ov, res, pending, a.anchor); err != nil {
+	}
+	if err := checkReachable(ov, res, pending, a.anchor); err != nil {
 		return false, err
 	}
 	if err := checkFloors(a.storage, res); err != nil {
@@ -590,4 +590,25 @@ func (a *Authority) Rebase(records []types.AUM) error {
 		return err
 	}
 	return a.settle(res)
+}
+
+// below reports whether a hangs, through records r holds that res did not
+// reach, from an upgrade res did not read past.
+func below(r reader, a *types.AUM, res *resolution) bool {
+	for range maxChainLength {
+		switch {
+		case a.Prev == nil:
+			return false
+		case res.unread[*a.Prev]:
+			return true
+		case res.reachable[*a.Prev]:
+			return false
+		}
+		p, err := r.AUM(*a.Prev)
+		if err != nil {
+			return false
+		}
+		a = &p
+	}
+	return false
 }

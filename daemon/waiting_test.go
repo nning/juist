@@ -90,6 +90,9 @@ func TestADaemonHoldsOnlyChangesThatFit(t *testing.T) {
 	if err := d.OfferWaiting([][]byte{sealedChange(t, nw, auth, 2, stranger, now)}); err == nil {
 		t.Error("held a change handed on by a key that is no admin's")
 	}
+	if err := d.OfferWaiting([][]byte{sealedChange(t, nw, auth, 2, nw.devices[2].identity, now)}); err == nil {
+		t.Error("held a change handed on by a member device's own key")
+	}
 	if err := d.OfferWaiting([][]byte{sealedChange(t, nw, auth, 2, nw.admin, now.Add(-2*time.Hour))}); err == nil {
 		t.Error("held an expired change")
 	}

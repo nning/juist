@@ -289,33 +289,39 @@ func TestRejectsReplayedRecord(t *testing.T) {
 	h.mustReject("captured AddNode re-parented onto the current head", RuleUnauthorized, replay)
 }
 
-// TestReauthorizedRecordAtTheSamePositionIsAFork: a quorum re-signing the same
-// change at the same position is not a replay but two records competing for
-// one slot, which surfaces as a conflict rather than being absorbed.
-func TestReauthorizedRecordAtTheSamePositionIsAFork(t *testing.T) {
-	h := newHarness(t, 1, 1)
-	n := h.newNode("alpha")
-	first, err := h.auth.Builder().AddNode(n, h.sealer())
-	if err != nil {
-		t.Fatalf("AddNode: %v", err)
-	}
-	h.signQuorum(&first)
-	second, err := h.auth.Builder().AddNode(n, h.sealer())
-	if err != nil {
-		t.Fatalf("AddNode: %v", err)
-	}
-	h.signQuorum(&second)
-	if first.Hash() == second.Hash() {
-		t.Fatal("the two records are identical; the epoch secret should differ")
-	}
-	if err := h.auth.Inform(first, second); err != nil {
-		t.Fatalf("Inform: %v", err)
-	}
-	if len(h.auth.State().Nodes()) != 1 {
-		t.Fatalf("expected one member, got %d", len(h.auth.State().Nodes()))
-	}
-	if h.auth.Alarm() == nil {
-		t.Fatal("two records admitting the same member at the same position raised no alarm")
+// TestReauthorizedRecordAtTheSamePosition: a quorum signing one admission
+// twice at one position makes two records competing for one slot. The one
+// that loses is in effect already and settles; one admitting the same
+// identity with other keys disagrees, and alarms.
+func TestReauthorizedRecordAtTheSamePosition(t *testing.T) {
+	for _, sameKeys := range []bool{true, false} {
+		h := newHarness(t, 1, 1)
+		n := h.newNode("alpha")
+		first, err := h.auth.Builder().AddNode(n, h.sealer())
+		if err != nil {
+			t.Fatalf("AddNode: %v", err)
+		}
+		h.signQuorum(&first)
+		if !sameKeys {
+			n.WireGuard[0] ^= 1
+		}
+		second, err := h.auth.Builder().AddNode(n, h.sealer())
+		if err != nil {
+			t.Fatalf("AddNode: %v", err)
+		}
+		h.signQuorum(&second)
+		if first.Hash() == second.Hash() {
+			t.Fatal("the two records are identical; the epoch secret should differ")
+		}
+		if err := h.auth.Inform(first, second); err != nil {
+			t.Fatalf("Inform: %v", err)
+		}
+		if len(h.auth.State().Nodes()) != 1 {
+			t.Fatalf("expected one member, got %d", len(h.auth.State().Nodes()))
+		}
+		if alarmed := h.auth.Alarm() != nil; alarmed == sameKeys {
+			t.Fatalf("same keys %v: alarm %v", sameKeys, h.auth.Alarm())
+		}
 	}
 }
 

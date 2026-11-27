@@ -25,13 +25,13 @@ func TestTheCodeFollowsThePairKeyModel(t *testing.T) {
 	if len(files) == 0 {
 		t.Fatal("no pair key traces; make model-traces writes them")
 	}
-	// The traces must reach a pair key in use and a probe, or the replay
-	// passes with the exchange broken.
-	var inUse, probed atomic.Int32
+	// The traces must reach a pair key in use, a probe and a restart that
+	// drops an offer, or the replay passes with the exchange broken.
+	var inUse, probed, restarted atomic.Int32
 	t.Cleanup(func() {
-		if inUse.Load() == 0 || probed.Load() == 0 {
-			t.Errorf("of the traces, %d reach a pair key in use and %d a probe; make model-traces writes them",
-				inUse.Load(), probed.Load())
+		if inUse.Load() == 0 || probed.Load() == 0 || restarted.Load() == 0 {
+			t.Errorf("of the traces, %d reach a pair key in use, %d a probe and %d a restart dropping an offer; "+
+				"make model-traces writes them", inUse.Load(), probed.Load(), restarted.Load())
 		}
 	})
 	for _, f := range files {
@@ -46,6 +46,12 @@ func TestTheCodeFollowsThePairKeyModel(t *testing.T) {
 			}
 			if slices.ContainsFunc(states, func(st map[string]any) bool { return st[modelspec.Action] == "DoProbe" }) {
 				probed.Add(1)
+			}
+			for i := 1; i < len(states); i++ {
+				if states[i][modelspec.Action] == "DoRestartL" && num(rec(states[i-1]["L"], "pend"), "n") != 0 {
+					restarted.Add(1)
+					break
+				}
 			}
 			replayPairKey(t, states)
 		})
@@ -175,6 +181,13 @@ func (r *pairReplay) apply(prev, st map[string]any) error {
 		// What was kept names the leader's store as the follower knew it then.
 		r.viewF = r.ids[num(st["F"], "peer")]
 		return r.f.store.Restore(r.kept)
+	case "DoRestartL":
+		b, err := r.l.store.Encode()
+		if err != nil {
+			return err
+		}
+		r.l.store, err = DecodeStore(b)
+		return err
 	case "DoBump":
 	default:
 		return fmt.Errorf("an action the replay does not know: %q", act)
@@ -222,6 +235,7 @@ func (r *pairReplay) check(st map[string]any) error {
 		{"leader's committed generation", gen(pl.Next), num(rec(L, "next"), "n")},
 		{"leader's offered generation", pend, num(rec(L, "pend"), "n")},
 		{"leader's probe", pl.Flip, rec(L, "flip")},
+		{"leader's holding a key drawn for an offer", pl.Pend != nil && pl.Pend.dk != nil, num(L, "eph") != 0},
 		{"follower's generation in use", int64(pf.Cur.N), num(rec(F, "cur"), "n")},
 		{"follower's answered generation", gen(pf.Offered), num(rec(F, "offered"), "n")},
 	} {

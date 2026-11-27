@@ -86,6 +86,27 @@ encoded elements. `w` is SHA-512 of the password reduced mod ℓ, without a
 memory-hard function: `w` is never stored, and without the transcript's `K`
 there is nothing to test a password against offline.
 
+**The combiner**, argued from the literature for the audit to judge. Inside
+the channel SPAKE2's `Ke` keys, the guest sends a fresh ML-KEM-768 key and the
+host its ciphertext (`Channel.agreed`); the channel's keys are then HKDF over
+`Ke ‖ ss`, salted by SHA-256 over the length-prefixed SPAKE2 transcript,
+encapsulation key and ciphertext. This is the concatenation combiner of the
+TLS 1.3 hybrid design (draft-ietf-tls-hybrid-design) with the ciphertext
+bound as X-Wing binds it (Barbosa et al., "X-Wing", 2024). The secrets sit
+in HKDF-Extract's message, so the keys stay secret while either `Ke` is a
+PAKE key (Abdalla and Pointcheval, CT-RSA 2005, for SPAKE2) or `ss` an
+IND-CCA one (FIPS 203), if HMAC is a dual PRF there (Bindel et al., PQCrypto
+2019; Backendal, Bellare, Günther and Scarlata, CRYPTO 2023) or a random
+oracle, the assumption the TLS hybrid design makes too; a combiner from
+one-wayness alone (Aviram et al., 2022) it is not. What the models take as
+given is these assumptions; a quantum attacker who
+recorded the run and solves discrete logarithms later can guess the code
+offline and open the channel's frames, which yields `ek` and `ct` but not
+`ss`. Not argued: an active quantum attacker during the run, who could
+impersonate either side to SPAKE2 at one guess per run, as anyone can.
+CryptoVerif was not used: the argument rests on published reductions for
+this construction, which a proof of our own would restate.
+
 **Exactly one guess, and only a guess spends it.** The guest confirms first. A
 wrong code voids the code, and the link still works
 (`TestAWrongCodeVoidsTheInvite`), so nobody on the LAN can end the whole

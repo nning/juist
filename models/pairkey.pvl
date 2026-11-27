@@ -1,6 +1,10 @@
 (* The pair key (internal/pairkey): a pair of members moves from the group
-   key to a key the two alone hold, each encapsulating to the other's ML-KEM
-   key in four signed messages. The library the pairkey*.pv files share.
+   key to a key the two alone hold in four signed messages. The leader
+   encapsulates to the follower's ML-KEM key and draws an ML-KEM key for the
+   generation, which the follower encapsulates to and the leader forgets. A
+   pair with a build from before schema 26 keeps the older exchange, in which
+   the follower encapsulates to the leader's own ML-KEM key. The library the
+   pairkey*.pv files share.
 
    Attacker (docs/02-threat-model.md): a third member, holding the group
    secret of every epoch and keys of its own, which pairs with both members
@@ -12,7 +16,9 @@
    KEM nobody opens without the decapsulation key; Ed25519 and ML-DSA are one
    signature. A generation's number is fresh per generation, which the
    leader's counter is; the pacing and the probing of the previous key are
-   availability alone and left out.
+   availability alone and left out. Which exchange a pair takes follows the
+   builds' signed announcements and the network's schema, outside the model:
+   two members on schema 26 run Leader and Follower with each other alone.
 
    Comments opening with an @ name the labels the code must use and the
    fields each value is made of, in order; internal/pairkey's model_test.go
@@ -36,6 +42,8 @@ reduc forall sk: bitstring, m: bitstring; verify(pk(sk), m, sign(sk, m)) = true.
 
 (*@ label LabelPSKGroup "juist/wg-psk-group/v1" *)
 const LabelPSKGroup: bitstring [data].
+(*@ label LabelPSKPairFS "juist/wg-psk-pair-fs/v1" *)
+const LabelPSKPairFS: bitstring [data].
 (*@ label LabelPSKPair "juist/wg-psk-pair/v1" *)
 const LabelPSKPair: bitstring [data].
 (*@ label LabelPSKCheck "juist/wg-psk-check/v1" *)
@@ -52,8 +60,12 @@ const roleFollower: bitstring [data].
 (*@ fields groupKey.info: LabelPSKGroup lower higher *)
 (*@ fields pairKey.secret: sharedL sharedF *)
 (*@ fields pairKey.salt: groupKey *)
-(*@ fields pairKey.info: LabelPSKPair network leader follower gen epoch transcript *)
-(*@ fields transcript: ctL ctF *)
+(*@ fields pairKey.info: LabelPSKPairFS network leader follower gen epoch transcript *)
+(*@ fields transcript: ctL ekE ctF *)
+(*@ fields olderPairKey.secret: sharedL sharedF *)
+(*@ fields olderPairKey.salt: groupKey *)
+(*@ fields olderPairKey.info: LabelPSKPair network leader follower gen epoch olderTranscript *)
+(*@ fields olderTranscript: ctL ctF *)
 (*@ fields check.key: key *)
 (*@ fields check.message: LabelPSKCheck role *)
 (*@ fields pairMsg: LabelPairMsg network body *)
@@ -70,7 +82,12 @@ letfun groupKey(seed: bitstring, epoch: bitstring, lower: bitstring, higher: bit
 
 letfun pairKey(sharedL: bitstring, sharedF: bitstring, group: bitstring, network: bitstring,
                leader: bitstring, follower: bitstring, gen: bitstring, epoch: bitstring,
-               ctL: bitstring, ctF: bitstring) =
+               ctL: bitstring, ekE: bitstring, ctF: bitstring) =
+  hkdf((sharedL, sharedF), group, (LabelPSKPairFS, network, leader, follower, gen, epoch, hash((ctL, ekE, ctF)))).
+
+letfun olderPairKey(sharedL: bitstring, sharedF: bitstring, group: bitstring, network: bitstring,
+                    leader: bitstring, follower: bitstring, gen: bitstring, epoch: bitstring,
+                    ctL: bitstring, ctF: bitstring) =
   hkdf((sharedL, sharedF), group, (LabelPSKPair, network, leader, follower, gen, epoch, hash((ctL, ctF)))).
 
 letfun check(k: bitstring, role: bitstring) = hmac(k, (LabelPSKCheck, role)).
@@ -83,22 +100,24 @@ event FollowerAnswers(bitstring, bitstring, bitstring, bitstring, bitstring).
 event FollowerUses(bitstring, bitstring, bitstring, bitstring, bitstring).
 event LeaderTakesUp(bitstring, bitstring, bitstring, bitstring, bitstring).
 
-(* The member with the lower WireGuard key: wgL, its ML-KEM key dkL. The
-   peer, as the log names it: pkF, wgF, ekF. *)
+(* The member with the lower WireGuard key: wgL, its ML-KEM key dkL, which
+   the exchange does not use. The peer, as the log names it: pkF, wgF,
+   ekF. dkE is drawn per generation and never leaves the process. *)
 let Leader(network: bitstring, seed: bitstring, skL: bitstring, wgL: bitstring, dkL: bitstring,
            pkF: bitstring, wgF: bitstring, ekF: bitstring) =
   new gen: bitstring;
   new epoch: bitstring;
   new r: bitstring;
+  new dkE: bitstring;
   let ctL = kemCT(ekF, r) in
   let sharedL = kemSS(ekF, r) in
   out(c, (gen, epoch));
-  out(c, signed(skL, network, (offer, wgL, wgF, gen, epoch, ctL)));
+  out(c, signed(skL, network, (offer, wgL, wgF, gen, epoch, ctL, ek(dkE))));
   in(c, (m2: bitstring, s2: bitstring));
   if verify(pkF, (LabelPairMsg, network, m2), s2) then
   let (=answer, =wgF, =wgL, =gen, =epoch, ctF: bitstring, chk: bitstring) = m2 in
-  let sharedF = decaps(dkL, ctF) in
-  let k = pairKey(sharedL, sharedF, groupKey(seed, epoch, wgL, wgF), network, wgL, wgF, gen, epoch, ctL, ctF) in
+  let sharedF = decaps(dkE, ctF) in
+  let k = pairKey(sharedL, sharedF, groupKey(seed, epoch, wgL, wgF), network, wgL, wgF, gen, epoch, ctL, ek(dkE), ctF) in
   if chk = check(k, roleFollower) then
   event LeaderUses(wgL, wgF, gen, epoch, k);
   out(c, signed(skL, network, (commit, wgL, wgF, gen, check(k, roleLeader))));
@@ -111,12 +130,57 @@ let Follower(network: bitstring, seed: bitstring, skF: bitstring, wgF: bitstring
              pkL: bitstring, wgL: bitstring, ekL: bitstring) =
   in(c, (m1: bitstring, s1: bitstring));
   if verify(pkL, (LabelPairMsg, network, m1), s1) then
+  let (=offer, =wgL, =wgF, gen: bitstring, epoch: bitstring, ctL: bitstring, ekE: bitstring) = m1 in
+  let sharedL = decaps(dkF, ctL) in
+  (* r records no input, a sound coarsening: else a ciphertext to an ekE the
+     attacker chose feeds its next offer, and pairkey.pv does not end. *)
+  new r[]: bitstring;
+  let ctF = kemCT(ekE, r) in
+  let sharedF = kemSS(ekE, r) in
+  let k = pairKey(sharedL, sharedF, groupKey(seed, epoch, wgL, wgF), network, wgL, wgF, gen, epoch, ctL, ekE, ctF) in
+  event FollowerAnswers(wgL, wgF, gen, epoch, k);
+  out(c, signed(skF, network, (answer, wgF, wgL, gen, epoch, ctF, check(k, roleFollower))));
+  in(c, (m3: bitstring, s3: bitstring));
+  if verify(pkL, (LabelPairMsg, network, m3), s3) then
+  let (=commit, =wgL, =wgF, =gen, chk: bitstring) = m3 in
+  if chk = check(k, roleLeader) then
+  event FollowerUses(wgL, wgF, gen, epoch, k);
+  out(c, signed(skF, network, (takenUp, wgF, wgL, gen))).
+
+(* The older exchange, with a build from before schema 26: the follower
+   encapsulates to the leader's own ML-KEM key. *)
+let OlderLeader(network: bitstring, seed: bitstring, skL: bitstring, wgL: bitstring, dkL: bitstring,
+                pkF: bitstring, wgF: bitstring, ekF: bitstring) =
+  new gen: bitstring;
+  new epoch: bitstring;
+  new r: bitstring;
+  let ctL = kemCT(ekF, r) in
+  let sharedL = kemSS(ekF, r) in
+  out(c, (gen, epoch));
+  out(c, signed(skL, network, (offer, wgL, wgF, gen, epoch, ctL)));
+  in(c, (m2: bitstring, s2: bitstring));
+  if verify(pkF, (LabelPairMsg, network, m2), s2) then
+  let (=answer, =wgF, =wgL, =gen, =epoch, ctF: bitstring, chk: bitstring) = m2 in
+  let sharedF = decaps(dkL, ctF) in
+  let k = olderPairKey(sharedL, sharedF, groupKey(seed, epoch, wgL, wgF), network, wgL, wgF, gen, epoch, ctL, ctF) in
+  if chk = check(k, roleFollower) then
+  event LeaderUses(wgL, wgF, gen, epoch, k);
+  out(c, signed(skL, network, (commit, wgL, wgF, gen, check(k, roleLeader))));
+  in(c, (m4: bitstring, s4: bitstring));
+  if verify(pkF, (LabelPairMsg, network, m4), s4) then
+  let (=takenUp, =wgF, =wgL, =gen) = m4 in
+  event LeaderTakesUp(wgL, wgF, gen, epoch, k).
+
+let OlderFollower(network: bitstring, seed: bitstring, skF: bitstring, wgF: bitstring, dkF: bitstring,
+                  pkL: bitstring, wgL: bitstring, ekL: bitstring) =
+  in(c, (m1: bitstring, s1: bitstring));
+  if verify(pkL, (LabelPairMsg, network, m1), s1) then
   let (=offer, =wgL, =wgF, gen: bitstring, epoch: bitstring, ctL: bitstring) = m1 in
   let sharedL = decaps(dkF, ctL) in
   new r: bitstring;
   let ctF = kemCT(ekL, r) in
   let sharedF = kemSS(ekL, r) in
-  let k = pairKey(sharedL, sharedF, groupKey(seed, epoch, wgL, wgF), network, wgL, wgF, gen, epoch, ctL, ctF) in
+  let k = olderPairKey(sharedL, sharedF, groupKey(seed, epoch, wgL, wgF), network, wgL, wgF, gen, epoch, ctL, ctF) in
   event FollowerAnswers(wgL, wgF, gen, epoch, k);
   out(c, signed(skF, network, (answer, wgF, wgL, gen, epoch, ctF, check(k, roleFollower))));
   in(c, (m3: bitstring, s3: bitstring));

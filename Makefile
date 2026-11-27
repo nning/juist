@@ -38,7 +38,7 @@ GO_PKG_DIRS = $(shell $(GO) list -f '{{.Dir}}' ./...)
 BUILDDIR ?= build
 CMDS     ?= juist juistd
 
-# Platforms v1 commits to (docs/05-roadmap.md M34). Building for each catches
+# Platforms v1 commits to (docs/05-roadmap.md M35). Building for each catches
 # build-tag rot in the embedded Tailscale stack.
 CROSS_PLATFORMS ?= linux/amd64 linux/arm64 freebsd/amd64 android/arm64
 # Platforms that build but do not ship yet: macOS, until M29.
@@ -71,7 +71,7 @@ FUZZLONGWORKERS ?= 4
 
 # The trusted computing base's core is held to a budget; audit-scope places
 # every package in or out of the audit (docs/06-verification.md §5, §6).
-TCB_BUDGET ?= 8100
+TCB_BUDGET ?= 8500
 
 .DEFAULT_GOAL := help
 
@@ -392,7 +392,7 @@ TLA2TOOLS ?= $(HOME)/.local/share/tla/tla2tools.jar
 
 .PHONY: models
 models: ## Run the formal models and fail on an outcome models/expected does not hold (needs ProVerif, a JDK, TLA2TOOLS)
-	@PROVERIF="$(PROVERIF)" JAVA="$(JAVA)" TLA2TOOLS="$(TLA2TOOLS)" sh models/run.sh
+	@PROVERIF="$(PROVERIF)" JAVA="$(JAVA)" TLA2TOOLS="$(TLA2TOOLS)" JOBS="$(or $(JOBS),1)" ONLY="$(ONLY)" sh models/run.sh
 
 .PHONY: model-traces
 model-traces: ## Write the log model's traces anew, which trust/log's tests replay (needs a JDK, TLA2TOOLS)

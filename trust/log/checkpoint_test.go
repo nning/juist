@@ -155,6 +155,33 @@ func TestRebaseRefusesACheckpointOtherKeysSigned(t *testing.T) {
 	}
 }
 
+// Nor one of another network, though an admin key of this log is one there
+// too and signed its anchor (rebase.pv: the anchor names the network).
+func TestRebaseRefusesAnotherNetworksChainItsAdminsSigned(t *testing.T) {
+	h := newHarness(t, 1, 1)
+	h.addNode("alpha")
+	victim := h.fork()
+	shared := h.admins[0]
+	other := newHarnessWith(t, 1, 1, func(s *types.Snapshot) {
+		s.Admins = append(s.Admins, types.AdminKey{Public: shared.Public(), Votes: 1, Name: "shared",
+			Signing: new(shared.SigningKey()), Endorsement: shared.Endorsement()})
+		slices.SortFunc(s.Admins, func(a, b types.AdminKey) int { return a.Public.Compare(b.Public) })
+	})
+	for _, n := range []string{"x", "y", "z", "w"} {
+		other.addNode(n)
+	}
+	cp, err := other.auth.Builder().Checkpoint()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cp.Sign(shared); err != nil {
+		t.Fatal(err)
+	}
+	if err := victim.Rebase([]types.AUM{cp}); err == nil {
+		t.Fatal("rebased onto another network's chain its own admin signed")
+	}
+}
+
 // compact informs a checkpoint, then another, and compacts: the anchor moves
 // to the first.
 func (h *harness) compact() types.AUM {

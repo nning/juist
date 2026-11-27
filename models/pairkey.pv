@@ -1,10 +1,7 @@
-(* A third member holding the group secret learns no pair's key, and both
-   ends agree on key and epoch before either mixes it in. Run with -lib
-   pairkey; the attacker is in pairkey.pvl. *)
-
-(* Without it, two follower sessions answering one offer are merged, and the
-   last query is not proved. *)
-set preciseActions = true.
+(* A third member holding the group secret learns no pair's key, while each
+   of the two also pairs with that member in either role and by either
+   exchange, as with an older build. pairkey-agree.pv says both ends agree.
+   Run with -lib pairkey; the attacker is in pairkey.pvl. *)
 
 free network: bitstring.
 free seed: bitstring.
@@ -13,12 +10,6 @@ free wgF: bitstring.
 
 query g: bitstring, e: bitstring, k: bitstring; event(LeaderUses(wgL, wgF, g, e, k)) && attacker(k).
 query g: bitstring, e: bitstring, k: bitstring; event(FollowerUses(wgL, wgF, g, e, k)) && attacker(k).
-query g: bitstring, e: bitstring, k: bitstring;
-  inj-event(LeaderUses(wgL, wgF, g, e, k)) ==> inj-event(FollowerAnswers(wgL, wgF, g, e, k)).
-query g: bitstring, e: bitstring, k: bitstring;
-  inj-event(FollowerUses(wgL, wgF, g, e, k)) ==> inj-event(LeaderUses(wgL, wgF, g, e, k)).
-query g: bitstring, e: bitstring, k: bitstring;
-  event(LeaderTakesUp(wgL, wgF, g, e, k)) ==> event(FollowerUses(wgL, wgF, g, e, k)).
 
 (* Both pair with the third member too, whose keys are the attacker's. *)
 free wgA: bitstring.
@@ -33,3 +24,7 @@ process
   | (!Follower(network, seed, skL, wgL, dkL, pk(skA), wgA, ek(dkA)))
   | (!Leader(network, seed, skF, wgF, dkF, pk(skA), wgA, ek(dkA)))
   | (!Follower(network, seed, skF, wgF, dkF, pk(skA), wgA, ek(dkA)))
+  | (!OlderLeader(network, seed, skL, wgL, dkL, pk(skA), wgA, ek(dkA)))
+  | (!OlderFollower(network, seed, skL, wgL, dkL, pk(skA), wgA, ek(dkA)))
+  | (!OlderLeader(network, seed, skF, wgF, dkF, pk(skA), wgA, ek(dkA)))
+  | (!OlderFollower(network, seed, skF, wgF, dkF, pk(skA), wgA, ek(dkA)))

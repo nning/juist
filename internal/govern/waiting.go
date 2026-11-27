@@ -25,8 +25,12 @@ func AdminRecipient(priv types.PrivateIdentity) (types.RecipientKey, error) {
 // so by a later time, and is held a second at least.
 func Seal(state *log.State, aum *types.AUM, signer types.PrivateIdentity, proposer types.Identity, held [][]byte,
 	now time.Time, ttl time.Duration) (*waiting.Change, error) {
+	id, err := waiting.ID(signer, aum)
+	if err != nil {
+		return nil, err
+	}
 	for _, b := range held {
-		if c, err := waiting.Decode(b); err == nil && c.ID == aum.SigHash() && c.Signer == signer.Public() &&
+		if c, err := waiting.Decode(b); err == nil && c.ID == id && c.Signer == signer.Public() &&
 			c.Issued >= now.Unix() {
 			next := time.Unix(c.Issued+1, 0)
 			ttl = max(ttl-next.Sub(now), time.Second)

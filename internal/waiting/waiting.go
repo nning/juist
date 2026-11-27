@@ -7,6 +7,7 @@ package waiting
 
 import (
 	"cmp"
+	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha256"
 	"errors"
@@ -36,6 +37,7 @@ const (
 
 	maxNestedLevels = 4
 	maxMapPairs     = 16
+	saltSize        = 32
 )
 
 // A Change is one admin key's copy of a change waiting for votes.
@@ -45,8 +47,9 @@ type Change struct {
 	Network types.Hash `cbor:"1,keyasint"`
 	Prev    types.Hash `cbor:"2,keyasint"`
 
-	// ID is the change's [types.AUM.SigHash], which every copy of it shares
-	// however many signatures each carries.
+	// ID hashes the record's [types.AUM.SigHash] with the salt Body seals, so
+	// that no carrier can try a record against it; a signer's copies of one
+	// change share it however many signatures each carries.
 	ID types.Hash `cbor:"3,keyasint"`
 
 	// About are the devices the change is about, which are never sent it.
@@ -56,8 +59,8 @@ type Change struct {
 	Issued  int64 `cbor:"5,keyasint"`
 	Expires int64 `cbor:"6,keyasint"`
 
-	// Body is the record, sealed under a key each of Readers holds sealed to
-	// that admin key's encryption key.
+	// Body is the salt and the record, sealed under a key each of Readers
+	// holds sealed to that admin key's encryption key.
 	Body    []byte   `cbor:"7,keyasint"`
 	Readers []Reader `cbor:"8,keyasint"`
 
@@ -96,20 +99,25 @@ func Seal(network types.Hash, aum *types.AUM, admins []types.AdminKey, keyOf fun
 	if !proposer.IsZero() && !aum.VerifySignature(proposer, keyOf(proposer)) {
 		return nil, errors.New("waiting: the proposer has not signed the record")
 	}
+	salt, err := saltOf(signer, aum)
+	if err != nil {
+		return nil, err
+	}
 	c := &Change{
 		Network:  network,
 		Prev:     *aum.Prev,
-		ID:       aum.SigHash(),
+		ID:       idOf(salt, aum),
 		About:    AboutOf(aum),
 		Issued:   now.Unix(),
 		Expires:  now.Add(min(ttl, MaxLifetime)).Unix(),
 		Signer:   signer.Public(),
 		Proposer: cmp.Or(proposer, signer.Public()),
 	}
-	body, err := aum.Encode()
+	record, err := aum.Encode()
 	if err != nil {
 		return nil, err
 	}
+	body := slices.Concat(salt[:], record)
 	var key [secrets.KeySize]byte
 	if _, err := rand.Read(key[:]); err != nil {
 		return nil, fmt.Errorf("waiting: drawing a key: %w", err)
@@ -134,6 +142,28 @@ func Seal(network types.Hash, aum *types.AUM, admins []types.AdminKey, keyOf fun
 		return nil, err
 	}
 	return c, c.validate()
+}
+
+// ID is the ID of the copies of aum that signer hands on.
+func ID(signer types.PrivateIdentity, aum *types.AUM) (types.Hash, error) {
+	salt, err := saltOf(signer, aum)
+	return idOf(salt, aum), err
+}
+
+// saltOf derives the salt from signer's seed, so that its copies of one
+// change share an ID and a later one replaces the last where it is held.
+func saltOf(signer types.PrivateIdentity, aum *types.AUM) (salt [saltSize]byte, err error) {
+	h := aum.SigHash()
+	k, err := hkdf.Key(sha256.New, signer.Seed(), nil, types.LabelWaitingSalt+"\x00"+string(h[:]), saltSize)
+	if err != nil {
+		return salt, fmt.Errorf("waiting: deriving a salt: %w", err)
+	}
+	return [saltSize]byte(k), nil
+}
+
+func idOf(salt [saltSize]byte, aum *types.AUM) types.Hash {
+	h := aum.SigHash()
+	return sha256.Sum256(slices.Concat([]byte(types.LabelWaitingID+"\x00"), salt[:], h[:]))
 }
 
 // AboutOf lists the devices a change is about: whose record it changes or
@@ -190,24 +220,51 @@ func (c *Change) Open(admin types.PrivateIdentity, keyOf func(types.Identity) *t
 	if err != nil {
 		return types.AUM{}, err
 	}
-	key, err := secrets.OpenKey(c.context(), id, priv, c.Readers[i].Key)
-	if err != nil {
-		return types.AUM{}, fmt.Errorf("waiting: %w", err)
+	aum, err := c.openRecord(id, priv, c.Readers[i].Key)
+	switch {
+	case err != nil:
+		return types.AUM{}, err
+	case aum.Prev == nil || *aum.Prev != c.Prev:
+		return types.AUM{}, errNotNamed
+	case !aum.VerifySignature(c.Signer, keyOf(c.Signer)) || !aum.VerifySignature(c.Proposer, keyOf(c.Proposer)):
+		return types.AUM{}, errors.New("waiting: the record does not carry its signer's and proposer's signatures")
+	case !slices.Equal(AboutOf(&aum), c.About):
+		return types.AUM{}, errors.New("waiting: the change is about other devices than its copy says")
 	}
-	body, err := openBody(key, c.context(), c.Body)
+	return aum, nil
+}
+
+var errNotNamed = errors.New("waiting: the record is not the change its copy names")
+
+// openRecord opens the record as the admin key id and checks that it is the
+// one the ID names: with the salt sealed beside it, or, where a build before
+// salts sealed it, by its SigHash alone.
+func (c *Change) openRecord(id types.Identity, priv *secrets.PrivateKeys, wrapped []byte) (types.AUM, error) {
+	context, salted := c.context(), true
+	key, err := secrets.OpenKey(context, id, priv, wrapped)
+	if err != nil {
+		context, salted = c.unsaltedContext(), false
+		if key, err = secrets.OpenKey(context, id, priv, wrapped); err != nil {
+			return types.AUM{}, fmt.Errorf("waiting: %w", err)
+		}
+	}
+	body, err := openBody(key, context, c.Body)
 	if err != nil {
 		return types.AUM{}, err
+	}
+	var salt [saltSize]byte
+	if salted {
+		if len(body) < saltSize {
+			return types.AUM{}, errors.New("waiting: a body without its salt")
+		}
+		salt, body = [saltSize]byte(body), body[saltSize:]
 	}
 	aum, err := types.DecodeUnsignedAUM(body)
 	switch {
 	case err != nil:
 		return types.AUM{}, fmt.Errorf("waiting: %w", err)
-	case aum.Prev == nil || *aum.Prev != c.Prev || aum.SigHash() != c.ID:
-		return types.AUM{}, errors.New("waiting: the record is not the change its copy names")
-	case !aum.VerifySignature(c.Signer, keyOf(c.Signer)) || !aum.VerifySignature(c.Proposer, keyOf(c.Proposer)):
-		return types.AUM{}, errors.New("waiting: the record does not carry its signer's and proposer's signatures")
-	case !slices.Equal(AboutOf(&aum), c.About):
-		return types.AUM{}, errors.New("waiting: the change is about other devices than its copy says")
+	case salted && idOf(salt, &aum) != c.ID, !salted && aum.SigHash() != c.ID:
+		return types.AUM{}, errNotNamed
 	}
 	return aum, nil
 }
@@ -303,10 +360,16 @@ func (c *Change) signed() []byte {
 
 // context binds the sealed body and its keys to one network and one change.
 func (c *Change) context() []byte {
-	return append(append([]byte(types.LabelWaitingBody+"\x00"), c.Network[:]...), c.ID[:]...)
+	return slices.Concat([]byte(types.LabelWaitingSalted+"\x00"), c.Network[:], c.ID[:])
 }
 
-// sealBody encrypts the record under key, a fresh one per change, the context
+// unsaltedContext is the context of a body a build before salts sealed: the
+// record alone, named by its SigHash.
+func (c *Change) unsaltedContext() []byte {
+	return slices.Concat([]byte(types.LabelWaitingBody+"\x00"), c.Network[:], c.ID[:])
+}
+
+// sealBody encrypts the body under key, a fresh one per change, the context
 // as additional data.
 func sealBody(key [secrets.KeySize]byte, context, plaintext []byte) ([]byte, error) {
 	return aead.SealAD(key, context, plaintext)

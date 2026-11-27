@@ -12,15 +12,18 @@
    sign on the head their device holds, so concurrent changes fork the log.
 
    Abstractions: one vote per holder; the keys in PairedKeys are one person's,
-   who votes once PairNeeded of them signed, every other key its own holder.
-   A record's content order (SigHash) is its srank, drawn when it is written;
-   copies of one content share it and differ in hrank, their hash order. A
-   record names its subject, and its state after it is its parent's with it
-   applied, which a checkpoint states. A schema stop, disable records, holder
-   policies changed by a record, identity rotations and the kinds that change
-   no membership or authority are left out. Resolution follows resolve.go,
-   forkchoice.go and orphans.go step for step: the names say which function
-   each operator stands for. *)
+   who votes once as many of them signed as the state needs, PairNeeded at
+   genesis, every other key its own holder. A record's content order
+   (SigHash) is its srank, drawn when it is written; copies of one content
+   share it and differ in hrank, their hash order. A record names its
+   subject, and its state after it is its parent's with it applied, which a
+   checkpoint states. Every member is an admin device, which a vouching
+   threshold counts; an identity rotates only to one of Spares, which no
+   admission names; a disable record reveals a break-glass secret anyone may
+   hold; the schema goes from 0 to 1, which only the validators in NewBuild
+   read. The kinds that change no membership or authority are left out.
+   Resolution follows resolve.go, forkchoice.go and orphans.go step for step:
+   the names say which function each operator stands for. *)
 EXTENDS Naturals, FiniteSets, Sequences, TLC
 
 CONSTANTS
@@ -37,24 +40,30 @@ CONSTANTS
   Kinds,          \* the kinds admins write
   CopiesWritten,  \* whether admins make copies; the attacker always may
   CompactPolicy,  \* "none", "any" (Authority.Compact's own guard) or "heard" (juistd's)
-  AuthorTakesIn   \* whether the author's device takes its record in as it writes it
+  AuthorTakesIn,  \* whether the author's device takes its record in as it writes it
+  Spares,         \* the members an identity rotates to
+  NewBuild        \* the validators that read schema 1
 
 ASSUME /\ Compromised \subseteq Keys /\ GenesisAdmins \subseteq Keys /\ GenesisNodes \subseteq Nodes
        /\ PairedKeys \subseteq Keys /\ PairNeeded \in 1..2
        /\ CompactPolicy \in {"none", "any", "heard"}
+       /\ Spares \subseteq Nodes /\ GenesisNodes \cap Spares = {} /\ NewBuild \subseteq Validators
 
 VARIABLES
   rec,       \* the records written: rec[i] for i in 1..Len(rec); 0 is genesis
   store,     \* v -> the records v holds, its anchor among them
   anchor,    \* v -> the record v resolves from: genesis or a checkpoint
   floor,     \* v -> the epoch floor
+  sfloor,    \* v -> the schema floor
   rollback,  \* v -> whether v resolved below its floor
   res,       \* v -> its resolution of what it holds, kept as it changes
-  owed       \* <<v, i>>: v wrote record i and takes it in next; <<>> for none
+  owed,      \* <<v, i>>: v wrote record i and takes it in next; <<>> for none
+  beacon     \* v -> u -> the head and anchor u's last hello told v
 
-vars == <<rec, store, anchor, floor, rollback, res, owed>>
+vars == <<rec, store, anchor, floor, sfloor, rollback, res, owed, beacon>>
 
-State0 == [admins |-> GenesisAdmins, quorum |-> GenesisQuorum, nodes |-> GenesisNodes, epoch |-> 0]
+State0 == [admins |-> GenesisAdmins, quorum |-> GenesisQuorum, nodes |-> GenesisNodes, epoch |-> 0,
+           need |-> PairNeeded, vouchers |-> 1, schema |-> 0]
 
 NoProbe == [ok |-> FALSE, s |-> State0]
 
@@ -65,21 +74,25 @@ Ids == 1..Len(rec)
 (* types.CountVotes: a holder's keys vote together, once. *)
 HolderOf(k) == IF k \in PairedKeys THEN "pair" ELSE k
 Holders == {HolderOf(k) : k \in Keys}
-NeededOf(h) == IF h = "pair" THEN PairNeeded ELSE 1
-Votes(s, S) == Cardinality({h \in Holders : Cardinality({k \in S \cap s.admins : HolderOf(k) = h}) >= NeededOf(h)})
+NeededOf(s, h) == IF h = "pair" THEN s.need ELSE 1
+Votes(s, S) == Cardinality({h \in Holders : Cardinality({k \in S \cap s.admins : HolderOf(k) = h}) >= NeededOf(s, h)})
 Achievable(s) == Votes(s, s.admins)
 
 (* Kinds that carry an epoch record bump the epoch (types/aum.go, kindFields). *)
-Bumps(k) == k \in {"AddNode", "RemoveNode", "EpochBump"}
+Bumps(k) == k \in {"AddNode", "RemoveNode", "EpochBump", "RotateIdentity"}
 
 (* apply.go: what each kind needs of the state it applies to. *)
 Applies(s, r) ==
-  CASE r.kind = "AddNode"     -> r.subj \notin s.nodes
-    [] r.kind = "RemoveNode"  -> r.subj \in s.nodes
-    [] r.kind = "RemoveAdmin" -> r.subj \in s.admins /\ Achievable([s EXCEPT !.admins = @ \ {r.subj}]) >= s.quorum
-    [] r.kind = "SetQuorum"   -> r.q >= 1 /\ r.q <= Achievable(s)
-    [] r.kind = "EpochBump"   -> TRUE
-    [] r.kind = "Checkpoint"  -> TRUE
+  CASE r.kind = "AddNode"        -> r.subj \notin s.nodes
+    [] r.kind = "RemoveNode"     -> r.subj \in s.nodes
+    [] r.kind = "RemoveAdmin"    -> r.subj \in s.admins /\ Achievable([s EXCEPT !.admins = @ \ {r.subj}]) >= s.quorum
+    [] r.kind = "SetQuorum"      -> r.q >= 1 /\ r.q <= Achievable(s)
+    [] r.kind = "SetHolder"      -> PairedKeys \cap s.admins # {} /\ Achievable([s EXCEPT !.need = r.q]) >= s.quorum
+    [] r.kind = "SetVouchers"    -> r.q <= Cardinality(s.nodes)
+    [] r.kind = "RotateIdentity" -> r.subj \in s.nodes /\ r.to \notin s.nodes
+    [] r.kind = "SchemaUpgrade"  -> r.q > s.schema
+    [] r.kind = "EpochBump"      -> TRUE
+    [] r.kind = "Checkpoint"     -> TRUE
 
 (* verify.go: every signer an admin, and a quorum of votes. *)
 Authorized(s, r) == r.signers \subseteq s.admins /\ Votes(s, r.signers) >= s.quorum
@@ -87,29 +100,39 @@ Authorized(s, r) == r.signers \subseteq s.admins /\ Votes(s, r.signers) >= s.quo
 Valid(s, r) == Authorized(s, r) /\ Applies(s, r)
 
 Apply(s, r) ==
-  [admins |-> IF r.kind = "RemoveAdmin" THEN s.admins \ {r.subj} ELSE s.admins,
-   quorum |-> IF r.kind = "SetQuorum" THEN r.q ELSE s.quorum,
-   nodes  |-> CASE r.kind = "AddNode"    -> s.nodes \cup {r.subj}
-                [] r.kind = "RemoveNode" -> s.nodes \ {r.subj}
-                [] OTHER                 -> s.nodes,
-   epoch  |-> IF Bumps(r.kind) THEN s.epoch + 1 ELSE s.epoch]
+  [admins   |-> IF r.kind = "RemoveAdmin" THEN s.admins \ {r.subj} ELSE s.admins,
+   quorum   |-> IF r.kind = "SetQuorum" THEN r.q ELSE s.quorum,
+   nodes    |-> CASE r.kind = "AddNode"        -> s.nodes \cup {r.subj}
+                  [] r.kind = "RemoveNode"     -> s.nodes \ {r.subj}
+                  [] r.kind = "RotateIdentity" -> (s.nodes \ {r.subj}) \cup {r.to}
+                  [] OTHER                     -> s.nodes,
+   epoch    |-> IF Bumps(r.kind) THEN s.epoch + 1 ELSE s.epoch,
+   need     |-> IF r.kind = "SetHolder" THEN r.q ELSE s.need,
+   vouchers |-> IF r.kind = "SetVouchers" THEN r.q ELSE s.vouchers,
+   schema   |-> IF r.kind = "SchemaUpgrade" THEN r.q ELSE s.schema]
 
 (* applyProbe: a checkpoint has nothing to reissue. *)
 ProbeApplies(s, r) == r.kind = "Checkpoint" \/ Applies(s, r)
 ProbeApply(s, r) == IF r.kind = "Checkpoint" THEN s ELSE Apply(s, r)
 
 (* State.Revokes and State.alreadyRevoked. *)
-Revokes(s, r) == r.kind \in {"RemoveNode", "RemoveAdmin"} \/ (r.kind = "SetQuorum" /\ r.q > s.quorum)
+Revokes(s, r) ==
+  \/ r.kind \in {"RemoveNode", "RemoveAdmin"}
+  \/ r.kind = "SetQuorum" /\ r.q > s.quorum
+  \/ r.kind = "SetHolder" /\ r.q > s.need
+  \/ r.kind = "SetVouchers" /\ r.q > s.vouchers
 
 AlreadyRevoked(s, r) ==
   CASE r.kind = "RemoveNode"  -> r.subj \notin s.nodes
     [] r.kind = "RemoveAdmin" -> r.subj \notin s.admins
     [] r.kind = "SetQuorum"   -> s.quorum >= r.q
+    [] r.kind = "SetHolder"   -> s.need >= r.q
+    [] r.kind = "SetVouchers" -> s.vouchers >= r.q
     [] OTHER                  -> FALSE
 
 (* A record's content, which its SigHash covers: an epoch record's fresh
    secret sets every one apart. Copies are the records of one content. *)
-Content(r) == <<r.parent, r.kind, r.subj, r.q>>
+Content(r) == <<r.parent, r.kind, r.subj, r.q, r.to>>
 KeyOf(i) == IF i = 0 THEN <<"genesis">> ELSE rec[i].key
 Copies(S, i) == IF i = 0 THEN {0} ELSE {j \in S \ {0} : rec[j].key = rec[i].key}
 
@@ -121,10 +144,13 @@ Rec(G) == rec[Rep(G)]
 ParentOf(G) == rec[Rep(G)].parent
 SignersOf(G) == UNION {rec[j].signers : j \in G}
 
-Children(S, p) == {i \in S \ {0} : rec[i].parent = p}
+(* A disable record is noted where it hangs, never walked. *)
+Walked(S) == {i \in S \ {0} : rec[i].kind # "Disable"}
+
+Children(S, p) == {i \in Walked(S) : rec[i].parent = p}
 
 (* childrenOf: what hangs from any copy of G, gathered into copies. *)
-ChildGroups(S, G) == {Copies(S, c) : c \in {c \in S \ {0} : rec[c].parent \in G}}
+ChildGroups(S, G) == {Copies(S, c) : c \in {c \in Walked(S) : rec[c].parent \in G}}
 
 RECURSIVE SubG(_, _)
 SubG(S, G) == {G} \cup UNION {SubG(S, H) : H \in ChildGroups(S, G)}
@@ -137,77 +163,139 @@ Ancestors(i) == IF i = 0 THEN {0} ELSE {i} \cup Ancestors(rec[i].parent)
 
 BranchRemoves(S, G) == {Rec(H).subj : H \in {H \in SubG(S, G) : Rec(H).kind = "RemoveAdmin"}}
 
-(* signedRecord.undoneBy: a record of the branch at G stands only by keys in
-   R, those keys taken together, its copies' signatures united. *)
-StandsBy(S, G, R) ==
-  R # {} /\ \E H \in SubG(S, G) : Votes(StateAt(ParentOf(H)), SignersOf(H) \ R) < StateAt(ParentOf(H)).quorum
+Max(X) == CHOOSE m \in X : \A x \in X : x <= m
 
-(* The branch at G stands by keys the branch at H removes. *)
-Undone(S, G, H) == StandsBy(S, G, BranchRemoves(S, H))
+(* The highest quorum a record of the branch at G raises it to, 0 for none. *)
+BranchRaise(S, G) ==
+  Max({0} \cup {Rec(H).q : H \in {H \in SubG(S, G) : Rec(H).kind = "SetQuorum" /\ Revokes(StateAt(ParentOf(H)), Rec(H))}})
+
+(* The most keys a record of the branch at G asks of the pair, 0 for none. *)
+BranchNeed(S, G) ==
+  Max({0} \cup {Rec(H).q : H \in {H \in SubG(S, G) : Rec(H).kind = "SetHolder" /\ Revokes(StateAt(ParentOf(H)), Rec(H))}})
+
+(* branchKeys: what the branch at G withdraws. *)
+Withdrawn(S, G) == [ok |-> TRUE, removed |-> BranchRemoves(S, G), q |-> BranchRaise(S, G), need |-> BranchNeed(S, G)]
+NoneWithdrawn == [ok |-> FALSE, removed |-> {}, q |-> 0, need |-> 0]
+
+(* signedRecord.undoneBy: signers T, at state s, stand only by what W
+   withdraws, the keys it removes taken together. *)
+UndoneBy(s, T, W) ==
+  /\ W.ok /\ (W.removed # {} \/ W.q > 0 \/ W.need > 0)
+  /\ Votes([s EXCEPT !.need = Max({s.need, W.need})], T \ W.removed) < Max({s.quorum, W.q})
+
+(* A record of the branch at G, its copies' signatures united, stands only by
+   what W withdraws. *)
+StandsBy(S, G, W) == \E H \in SubG(S, G) : UndoneBy(StateAt(ParentOf(H)), SignersOf(H), W)
+
+(* The branch at G stands by what the branch at H withdraws. *)
+Undone(S, G, H) == StandsBy(S, G, Withdrawn(S, H))
+
+(* The branch at G holds a checkpoint with another after it. *)
+Compacted(S, G) ==
+  \E H \in SubG(S, G) : Rec(H).kind = "Checkpoint" /\
+    \E K \in SubG(S, H) \ {H} : Rec(K).kind = "Checkpoint"
 
 (* pickPrimary: a branch undone by a sibling it does not undo in turn is out
-   first; the rest go by revocation, then by SigHash. Where every branch is
-   out, none can be settled. *)
-Ranked(s, G, H) ==
-  \/ Revokes(s, Rec(G)) /\ ~Revokes(s, Rec(H))
-  \/ Revokes(s, Rec(G)) = Revokes(s, Rec(H)) /\ Rec(G).srank < Rec(H).srank
+   first; the rest go by checkpoints past the fork, then by revocation, then
+   by SigHash. Where every branch is out, none can be settled. *)
+Ranked(S, s, G, H) ==
+  \/ Compacted(S, G) /\ ~Compacted(S, H)
+  \/ Compacted(S, G) = Compacted(S, H) /\
+       \/ Revokes(s, Rec(G)) /\ ~Revokes(s, Rec(H))
+       \/ Revokes(s, Rec(G)) = Revokes(s, Rec(H)) /\ Rec(G).srank < Rec(H).srank
 
 (* resolve's walk, over copies, each step's losers kept with whether fork
-   choice could weigh them against the winner. *)
-RECURSIVE Walk(_, _, _)
-Walk(S, ch, lost) ==
+   choice could weigh them against the winner, where on the chain the winner
+   is, and what the winner's branch withdraws. A winner raising the schema
+   past b, what this build reads, ends the chain before it. *)
+RECURSIVE Walk(_, _, _, _)
+Walk(S, ch, lost, b) ==
   LET C == ChildGroups(S, ch[Len(ch)])
-  IN IF C = {} THEN <<ch, lost>>
-     ELSE LET U   == [G \in C |-> [H \in C |-> Undone(S, G, H)]]
-              Out == {G \in C : \E H \in C \ {G} : U[G][H] /\ ~U[H][G]}
-              cyc == Out = C
-              E   == IF cyc THEN C ELSE C \ Out
-              s   == StateAt(Rep(ch[Len(ch)]))
-              W   == CHOOSE G \in E : \A H \in E \ {G} : Ranked(s, G, H)
-          IN Walk(S, Append(ch, W), lost \cup {<<G, cyc \/ (U[G][W] /\ U[W][G])>> : G \in C \ {W}})
+  IN IF C = {} THEN <<ch, lost, FALSE>>
+     ELSE LET U    == [G \in C |-> [H \in C |-> Undone(S, G, H)]]
+              Out  == {G \in C : \E H \in C \ {G} : U[G][H] /\ ~U[H][G]}
+              cyc  == Out = C
+              E    == IF cyc THEN C ELSE C \ Out
+              s    == StateAt(Rep(ch[Len(ch)]))
+              W    == CHOOSE G \in E : \A H \in E \ {G} : Ranked(S, s, G, H)
+              stop == Rec(W).after.schema > b
+              at   == IF stop THEN Len(ch) ELSE Len(ch) + 1
+              more == lost \cup {<<G, cyc \/ (U[G][W] /\ U[W][G]), at, Withdrawn(S, W)>> : G \in C \ {W}}
+          IN IF stop THEN <<ch, more, TRUE>> ELSE Walk(S, Append(ch, W), more, b)
 
-(* walkOrphan: a conflict, and the revocations to reissue. *)
-RECURSIVE WalkOrphan(_, _, _)
-WalkOrphan(S, G, probe) ==
-  LET r    == Rec(G)
-      rv   == Revokes(StateAt(r.parent), r)
-      here == CASE rv /\ probe.ok /\ AlreadyRevoked(probe.s, r) ->
-                     [c |-> FALSE, u |-> {}, p |-> probe]
-                [] rv /\ probe.ok /\ ProbeApplies(probe.s, r) ->
-                     [c |-> FALSE, u |-> {Rep(G)}, p |-> [ok |-> TRUE, s |-> ProbeApply(probe.s, r)]]
-                [] rv ->
-                     [c |-> TRUE, u |-> {}, p |-> NoProbe]
-                [] ~probe.ok ->
-                     [c |-> FALSE, u |-> {}, p |-> NoProbe]
-                [] ProbeApplies(probe.s, r) ->
-                     [c |-> FALSE, u |-> {}, p |-> [ok |-> TRUE, s |-> ProbeApply(probe.s, r)]]
-                [] OTHER ->
-                     [c |-> TRUE, u |-> {}, p |-> NoProbe]
-      kids == {WalkOrphan(S, H, here.p) : H \in ChildGroups(S, G)}
-  IN [c |-> here.c \/ \E k \in kids : k.c, u |-> here.u \cup UNION {k.u : k \in kids}]
+(* State.inEffect: what r does holds in s already, for a revocation what it
+   withdraws or more. *)
+InEffect(s, r, rv) ==
+  CASE r.kind = "AddNode"        -> r.subj \in s.nodes
+    [] r.kind = "RemoveNode"     -> r.subj \notin s.nodes
+    [] r.kind = "RemoveAdmin"    -> r.subj \notin s.admins
+    [] r.kind = "SetQuorum"      -> IF rv THEN s.quorum >= r.q ELSE s.quorum = r.q
+    [] r.kind = "SetHolder"      -> IF rv THEN s.need >= r.q ELSE s.need = r.q
+    [] r.kind = "SetVouchers"    -> IF rv THEN s.vouchers >= r.q ELSE s.vouchers = r.q
+    [] r.kind = "RotateIdentity" -> r.subj \notin s.nodes /\ r.to \in s.nodes
+    [] r.kind = "SchemaUpgrade"  -> s.schema >= r.q
+    [] r.kind = "EpochBump"      -> s.epoch > StateAt(r.parent).epoch
+    [] r.kind = "Checkpoint"     -> TRUE
+
+Probed(p, r) == IF p.ok /\ ProbeApplies(p.s, r) THEN [ok |-> TRUE, s |-> ProbeApply(p.s, r)] ELSE p
+
+(* judgeOrphan: a conflict, and the revocations to reissue. A revocation is
+   probed against hd, from the head, a change that withdraws nothing against
+   w, from the state after the record it lost to; a record in effect in a
+   chain state of L.states, past the fork, is settled, and a revocation that
+   stands only by what L.won withdraws is lost. *)
+RECURSIVE WalkOrphan(_, _, _, _, _)
+WalkOrphan(S, G, w, hd, L) ==
+  LET r      == Rec(G)
+      rv     == Revokes(StateAt(r.parent), r)
+      st     == \E s \in L.states : InEffect(s, r, rv)
+      judged == rv /\ ~st /\ ~UndoneBy(StateAt(r.parent), SignersOf(G), L.won)
+      h == CASE judged /\ ~hd.ok ->
+                  [c |-> TRUE, u |-> {}, p |-> NoProbe]
+             [] judged /\ AlreadyRevoked(hd.s, r) ->
+                  [c |-> FALSE, u |-> {}, p |-> hd]
+             [] judged /\ ProbeApplies(hd.s, r) ->
+                  [c |-> FALSE, u |-> {Rep(G)}, p |-> [ok |-> TRUE, s |-> ProbeApply(hd.s, r)]]
+             [] judged ->
+                  [c |-> TRUE, u |-> {}, p |-> NoProbe]
+             [] OTHER ->
+                  [c |-> FALSE, u |-> {}, p |-> Probed(hd, r)]
+      x == CASE ~w.ok -> [c |-> FALSE, p |-> NoProbe]
+             [] rv \/ st -> [c |-> FALSE, p |-> Probed(w, r)]
+             [] ProbeApplies(w.s, r) -> [c |-> FALSE, p |-> [ok |-> TRUE, s |-> ProbeApply(w.s, r)]]
+             [] OTHER -> [c |-> TRUE, p |-> NoProbe]
+      kids == {WalkOrphan(S, H, x.p, h.p, L) : H \in ChildGroups(S, G)}
+  IN [c |-> h.c \/ x.c \/ \E k \in kids : k.c, u |-> h.u \cup UNION {k.u : k \in kids}]
 
 (* resolve: the chain, naming the copy each next record hangs from, and each
-   branch off it walked as an orphan; one the winner's and it each undo, or
+   branch off it judged as an orphan; one the winner's and it each undo, or
    beside a cycle, is a conflict while a revocation of it is still to redo. *)
-Resolve(S, a) ==
-  LET walk  == Walk(S, <<Copies(S, a)>>, {})
+Resolve(S, a, b) ==
+  LET walk  == Walk(S, <<Copies(S, a)>>, {}, b)
       ch    == walk[1]
       n     == Len(ch)
       ids   == [k \in 1..n |-> IF k = n THEN Rep(ch[k]) ELSE ParentOf(ch[k + 1])]
       final == StateAt(ids[n])
-      walks == {LET w == WalkOrphan(S, r[1], [ok |-> TRUE, s |-> final])
+      walks == {LET L == [states |-> {StateAt(ids[j]) : j \in r[3]..n},
+                          won    |-> IF r[2] THEN NoneWithdrawn ELSE r[4]]
+                    w == WalkOrphan(S, r[1], [ok |-> TRUE, s |-> StateAt(ids[r[3]])], [ok |-> TRUE, s |-> final], L)
                 IN [c |-> w.c \/ (r[2] /\ w.u # {}), u |-> w.u] : r \in walk[2]}
   IN [chain     |-> ids,
       onChain   |-> UNION {ch[k] : k \in 1..n},
       head      |-> ids[n],
       state     |-> final,
       alarm     |-> \E w \in walks : w.c,
-      unrevoked |-> UNION {w.u : w \in walks}]
+      unrevoked |-> UNION {w.u : w \in walks},
+      lost      |-> UNION {UNION SubG(S, r[1]) : r \in walk[2]},
+      stop      |-> walk[3],
+      disabled  |-> \E i \in S \ {0} : rec[i].kind = "Disable"]
 
 Res(v) == res[v]
 
+Build(v) == IF v \in NewBuild THEN 1 ELSE 0
+
 (* Authority.TrustedState. *)
-Trusted(v) == ~Res(v).alarm /\ ~rollback[v]
+Trusted(v) == ~Res(v).alarm /\ ~rollback[v] /\ ~Res(v).disabled
 
 ----------------------------------------------------------------------------
 
@@ -216,29 +304,44 @@ Init ==
   /\ store = [v \in Validators |-> {0}]
   /\ anchor = [v \in Validators |-> 0]
   /\ floor = [v \in Validators |-> 0]
+  /\ sfloor = [v \in Validators |-> 0]
   /\ rollback = [v \in Validators |-> FALSE]
-  /\ res = [v \in Validators |-> Resolve({0}, 0)]
+  /\ res = [v \in Validators |-> Resolve({0}, 0, Build(v))]
   /\ owed = <<>>
+  /\ beacon = [v \in Validators |-> [u \in Validators |-> <<0, 0>>]]
 
 Subjects(kind) ==
-  CASE kind \in {"AddNode", "RemoveNode"} -> Nodes
-    [] kind = "RemoveAdmin"               -> Keys
-    [] OTHER                              -> {"-"}
+  CASE kind = "AddNode"                        -> Nodes \ Spares
+    [] kind \in {"RemoveNode", "RotateIdentity"} -> Nodes
+    [] kind = "RemoveAdmin"                     -> Keys
+    [] OTHER                                    -> {"-"}
 
-Quorums(kind) == IF kind = "SetQuorum" THEN 1..Cardinality(Holders) ELSE {0}
+Quorums(kind) ==
+  CASE kind = "SetQuorum"                     -> 1..Cardinality(Holders)
+    [] kind \in {"SetHolder", "SetVouchers"} -> 1..2
+    [] kind = "SchemaUpgrade"                 -> {1}
+    [] OTHER                                  -> {0}
+
+Tos(kind) == IF kind = "RotateIdentity" THEN Spares ELSE {"-"}
 
 (* The signer sets an honest quorum makes: none without one of its keys. *)
 Minimal(s) == {S \in SUBSET s.admins : Votes(s, S) >= s.quorum /\ \A k \in S : Votes(s, S \ {k}) < s.quorum}
 
 (* Authority.Learn and settle: a record whose parent v holds, refused unless
-   authorized there; below the floor, stored under a rollback alarm. *)
+   authorized there or where it would take the schema below the one adopted;
+   below the epoch floor, stored under a rollback alarm, unless the chain
+   stops at a schema this build lacks and no lost branch reached the floor. *)
 Take(v, i) ==
   LET S == store[v] \cup {i}
-      R == Resolve(S, anchor[v])
+      R == Resolve(S, anchor[v], Build(v))
       below == R.state.epoch < floor[v]
-  IN /\ store' = [store EXCEPT ![v] = S]
-     /\ rollback' = [rollback EXCEPT ![v] = below]
-     /\ floor' = [floor EXCEPT ![v] = IF below THEN @ ELSE R.state.epoch]
+      reached == \E j \in R.lost : Bumps(rec[j].kind) /\ rec[j].after.epoch >= floor[v]
+      alarmed == below /\ ~(R.stop /\ ~reached)
+  IN /\ R.state.schema >= sfloor[v]
+     /\ store' = [store EXCEPT ![v] = S]
+     /\ rollback' = [rollback EXCEPT ![v] = alarmed]
+     /\ floor' = [floor EXCEPT ![v] = IF alarmed THEN @ ELSE Max({@, R.state.epoch})]
+     /\ sfloor' = [sfloor EXCEPT ![v] = IF alarmed THEN @ ELSE Max({@, R.state.schema})]
      /\ res' = [res EXCEPT ![v] = R]
 
 (* A record of r's content is written: a copy takes the content's SigHash
@@ -257,16 +360,16 @@ Write(r, by) ==
                                key |-> IF Bumps(r.kind) THEN <<Len(rec) + 1>> ELSE Content(r)]
              IN /\ rec' = Append(rec, full)
                 /\ owed' = IF by # "none" /\ AuthorTakesIn THEN <<by, Len(rec) + 1>> ELSE <<>>
-  /\ UNCHANGED <<store, anchor, floor, rollback, res>>
+  /\ UNCHANGED <<store, anchor, floor, sfloor, rollback, res, beacon>>
 
 (* An admin's change on the head its device v holds, signed by just a
    quorum. *)
 Change(v) ==
-  \E kind \in Kinds :
+  \E kind \in Kinds \ {"Disable"} :
     LET p == Res(v).head
         s == StateAt(p)
-    IN \E subj \in Subjects(kind), q \in Quorums(kind), signers \in Minimal(s) :
-         LET r == [parent |-> p, kind |-> kind, subj |-> subj, q |-> q, signers |-> signers]
+    IN \E subj \in Subjects(kind), q \in Quorums(kind), to \in Tos(kind), signers \in Minimal(s) :
+         LET r == [parent |-> p, kind |-> kind, subj |-> subj, q |-> q, to |-> to, signers |-> signers]
          IN /\ Valid(s, r)
             /\ Write(r @@ [after |-> Apply(s, r)], v)
 
@@ -275,41 +378,57 @@ Countersign(v) ==
   /\ CopiesWritten
   /\ \E i \in store[v] \ {0} :
        LET s == StateAt(rec[i].parent)
-       IN /\ ~Bumps(rec[i].kind)
+       IN /\ ~Bumps(rec[i].kind) /\ rec[i].kind # "Disable"
           /\ \E signers \in {S \in SUBSET s.admins : Votes(s, S) >= s.quorum} :
                Write([parent |-> rec[i].parent, kind |-> rec[i].kind, subj |-> rec[i].subj, q |-> rec[i].q,
-                      signers |-> signers, after |-> rec[i].after], v)
+                      to |-> rec[i].to, signers |-> signers, after |-> rec[i].after], v)
 
 (* The attacker's keys sign a change on any record, authorized or not. *)
 Forge ==
   /\ Compromised # {}
-  /\ \E p \in {0} \cup Ids, kind \in Kinds :
+  /\ \E p \in {0} \cup {i \in Ids : rec[i].kind # "Disable"}, kind \in Kinds \ {"Disable"} :
        LET s == StateAt(p)
-       IN \E subj \in Subjects(kind), q \in Quorums(kind), signers \in (SUBSET Compromised) \ {{}} :
-            LET r == [parent |-> p, kind |-> kind, subj |-> subj, q |-> q, signers |-> signers]
+       IN \E subj \in Subjects(kind), q \in Quorums(kind), to \in Tos(kind), signers \in (SUBSET Compromised) \ {{}} :
+            LET r == [parent |-> p, kind |-> kind, subj |-> subj, q |-> q, to |-> to, signers |-> signers]
             IN /\ Applies(s, r)
                /\ Write(r @@ [after |-> Apply(s, r)], "none")
 
+(* Whoever holds a break-glass secret ends the network on any record. *)
+WriteDisable ==
+  /\ "Disable" \in Kinds
+  /\ \E p \in {0} \cup {i \in Ids : rec[i].kind # "Disable"} :
+       Write([parent |-> p, kind |-> "Disable", subj |-> "-", q |-> 0, to |-> "-", signers |-> {},
+              after |-> StateAt(p)], "none")
+
+(* A record past a schema this build lacks is dropped, not stored. *)
 Deliver(v, i) ==
   /\ i \notin store[v]
   /\ rec[i].parent \in store[v]
-  /\ Valid(StateAt(rec[i].parent), rec[i])
+  /\ StateAt(rec[i].parent).schema <= Build(v)
+  /\ rec[i].kind = "Disable" \/ Valid(StateAt(rec[i].parent), rec[i])
   /\ Take(v, i)
-  /\ UNCHANGED <<rec, anchor>>
+  /\ UNCHANGED <<rec, anchor, beacon>>
 
-(* daemon.compactWhenSettled: every other device's head is past the newest
-   checkpoint, or one has compacted to the target or past it. The model reads
-   each device as it is; juistd, as last heard. *)
-Past(u, cp) == cp \in Res(u).onChain \/ cp \in Ancestors(anchor[u])
+(* A hello: v hears u's head and anchor, which it keeps until the next. *)
+Hear(v, u) ==
+  /\ CompactPolicy = "heard"
+  /\ u # v
+  /\ beacon' = [beacon EXCEPT ![v][u] = <<Res(u).head, anchor[u]>>]
+  /\ UNCHANGED <<rec, store, anchor, floor, sfloor, rollback, res, owed>>
+
+(* daemon.compactWhenSettled: every other device was last heard with a head
+   on or past the newest checkpoint, or with an anchor on or past the target,
+   as far as v holds what it names. *)
 Heard(v, newest, target) ==
-  \/ \A u \in Validators \ {v} : Past(u, newest)
-  \/ \E u \in Validators \ {v} : target \in Ancestors(anchor[u])
+  \/ \A u \in Validators \ {v} : beacon[v][u][1] \in store[v] /\ newest \in Ancestors(beacon[v][u][1])
+  \/ \E u \in Validators \ {v} : beacon[v][u][2] \in store[v] /\ target \in Ancestors(beacon[v][u][2])
 
 (* Authority.Compact: to the checkpoint before the newest on the chain,
    refused under an alarm or with a revocation to redo. *)
 Compact(v) ==
   /\ CompactPolicy # "none"
   /\ Trusted(v)
+  /\ ~Res(v).stop
   /\ Res(v).unrevoked = {}
   /\ LET ch  == Res(v).chain
          cps == SelectSeq(SubSeq(ch, 2, Len(ch)), LAMBDA i : rec[i].kind = "Checkpoint")
@@ -319,8 +438,8 @@ Compact(v) ==
         /\ CompactPolicy = "heard" => Heard(v, cps[Len(cps)], a)
         /\ anchor' = [anchor EXCEPT ![v] = a]
         /\ store' = [store EXCEPT ![v] = S]
-        /\ res' = [res EXCEPT ![v] = Resolve(S, a)]
-  /\ UNCHANGED <<rec, floor, rollback>>
+        /\ res' = [res EXCEPT ![v] = Resolve(S, a, Build(v))]
+  /\ UNCHANGED <<rec, floor, sfloor, rollback, beacon>>
 
 (* The author's device takes its record in before anything else happens. *)
 Next ==
@@ -328,8 +447,10 @@ Next ==
   THEN Deliver(owed[1], owed[2]) /\ owed' = <<>>
   ELSE \/ \E v \in Validators : Change(v) \/ Countersign(v)
        \/ Forge
+       \/ WriteDisable
        \/ (\E v \in Validators, i \in Ids : Deliver(v, i)) /\ UNCHANGED owed
        \/ (\E v \in Validators : Compact(v)) /\ UNCHANGED owed
+       \/ \E v, u \in Validators : Hear(v, u)
 
 Spec == Init /\ [][Next]_vars
 
@@ -352,7 +473,7 @@ FloorHolds == \A v \in Validators : Trusted(v) => Res(v).state.epoch >= floor[v]
 Beside(v) ==
   LET R  == Res(v)
       gs == [k \in 1..Len(R.chain) |-> Copies(store[v], R.chain[k])]
-  IN UNION {{<<O, gs[k + 1]>> : O \in ChildGroups(store[v], gs[k]) \ {gs[k + 1]}} : k \in 1..(Len(gs) - 1)}
+  IN UNION {{<<O, gs[k + 1], k + 1>> : O \in ChildGroups(store[v], gs[k]) \ {gs[k + 1]}} : k \in 1..(Len(gs) - 1)}
 
 (* On a trusted chain, a revocation beside it lost to no branch with a record
    that keeps its quorum only by keys the revocation's branch removes and
@@ -366,26 +487,76 @@ RemovedKeyUndoesNoRevocation ==
         IN \A H \in SubG(store[v], b[2]) :
              Votes(StateAt(ParentOf(H)), SignersOf(H) \ gone) >= StateAt(ParentOf(H)).quorum
 
-(* A raised quorum beside a trusted chain lost to no branch the attacker's
-   keys signed with fewer votes than it: those the raise stripped (M33, "A
-   raise undone by a ground revocation"). *)
+(* A raised quorum, or more keys asked of a holder, beside a trusted chain
+   lost to no branch the attacker's keys signed with fewer votes than it
+   leaves, those it stripped (M33, "A raise undone by a ground revocation"),
+   unless the chain held it in effect past the fork. *)
 RaiseHoldsAgainstStrippedKeys ==
   \A v \in Validators :
     Trusted(v) => \A b \in Beside(v) :
-      (Rec(b[1]).kind = "SetQuorum" /\ Revokes(StateAt(ParentOf(b[1])), Rec(b[1]))) =>
-        SignersOf(b[2]) \cap Compromised = {} \/ Votes(StateAt(ParentOf(b[2])), SignersOf(b[2])) >= Rec(b[1]).q
+      LET r == Rec(b[1])
+          W == [ok |-> TRUE, removed |-> {}, q |-> IF r.kind = "SetQuorum" THEN r.q ELSE 0,
+                need |-> IF r.kind = "SetHolder" THEN r.q ELSE 0]
+      IN (r.kind \in {"SetQuorum", "SetHolder"} /\ Revokes(StateAt(ParentOf(b[1])), r)) =>
+           \/ SignersOf(b[2]) \cap Compromised = {}
+           \/ ~UndoneBy(StateAt(ParentOf(b[2])), SignersOf(b[2]), W)
+           \/ \E j \in b[3]..Len(Res(v).chain) : InEffect(StateAt(Res(v).chain[j]), r, TRUE)
+
+(* A change that withdraws nothing, taken in on a validator's head without a
+   sibling, raises no fork alarm: what was lost and redone stays settled (M33,
+   "A settled orphan that alarms later"). One signed by a key a lost branch
+   removes may: the branches then stand by keys each other removes. *)
+ExtendingRaisesNoAlarm ==
+  [][\A v \in Validators, i \in Ids :
+       (/\ i \notin store[v] /\ i \in store'[v] /\ anchor'[v] = anchor[v]
+        /\ rec[i].parent = Res(v).head
+        /\ ChildGroups(store[v], Copies(store[v], rec[i].parent)) = {}
+        /\ ~Revokes(StateAt(rec[i].parent), rec[i])
+        /\ rec[i].signers \cap UNION {BranchRemoves(store[v], b[1]) : b \in Beside(v)} = {}
+        /\ ~Res(v).alarm) => ~res'[v].alarm]_vars
 
 (* Nothing left that a validator could take in. *)
-Quiescent == \A v \in Validators : \A i \in Ids : i \notin store[v] => rec[i].parent \notin store[v]
+Quiescent ==
+  \A v \in Validators : \A i \in Ids :
+    i \notin store[v] => rec[i].parent \notin store[v] \/ StateAt(rec[i].parent).schema > Build(v)
 
-(* Validators that trust their state hold one head, any copy of it. *)
+(* Validators that trust their state and read its schema hold one head, any
+   copy of it. *)
 Agreement ==
-  Quiescent => \A u, v \in Validators : Trusted(u) /\ Trusted(v) => KeyOf(Res(u).head) = KeyOf(Res(v).head)
+  Quiescent => \A u, v \in Validators :
+    Trusted(u) /\ Trusted(v) /\ ~Res(u).stop /\ ~Res(v).stop => KeyOf(Res(u).head) = KeyOf(Res(v).head)
 
 (* Validators that trust their state hold one head, and a fork alarm is
-   raised everywhere or nowhere. *)
+   raised everywhere or nowhere among builds alike. *)
 Convergence ==
   Quiescent => /\ Agreement
-               /\ \A u, v \in Validators : Res(u).alarm = Res(v).alarm
+               /\ \A u, v \in Validators : Build(u) = Build(v) => Res(u).alarm = Res(v).alarm
+
+(* Witnesses: each is broken by the shortest behaviour reaching a rule of
+   fork choice, whose trace trust/log then replays. *)
+WitnessCheckpointsOutrank ==
+  ~\E v \in Validators : \E b \in Beside(v) :
+     Compacted(store[v], b[2]) /\ ~Compacted(store[v], b[1]) /\ Revokes(StateAt(ParentOf(b[1])), Rec(b[1]))
+
+WitnessJudgedBeside ==
+  ~\E v \in Validators : \E b \in Beside(v) :
+     /\ Rec(b[1]).kind = "RotateIdentity" /\ Rec(b[1]).to \notin Res(v).state.nodes
+     /\ ~ProbeApplies(Res(v).state, Rec(b[1])) /\ ~Res(v).alarm
+
+WitnessLostUpgrade == ~\E v \in Validators : \E b \in Beside(v) : Rec(b[1]).kind = "SchemaUpgrade"
+
+WitnessUpgradeRuledOut ==
+  ~\E v \in Validators : \E b \in Beside(v) :
+     /\ Rec(b[1]).kind = "SchemaUpgrade" /\ Rec(b[1]).srank < Rec(b[2]).srank
+     /\ ~Revokes(StateAt(ParentOf(b[2])), Rec(b[2])) /\ ~Compacted(store[v], b[2])
+
+(* Under fair delivery the validators take in all they can. *)
+Settles == <>Quiescent
+
+(* No validator's state is at a schema its build does not read. *)
+StopHoldsBelow == \A v \in Validators : Res(v).state.schema <= Build(v)
+
+(* A disable record held ends the network for good. *)
+DisableIsFinal == [][\A v \in Validators : Res(v).disabled => res'[v].disabled]_vars
 
 =============================================================================

@@ -129,9 +129,11 @@ juist protects against both:
 
 - Every WireGuard handshake mixes in a preshared key. Two devices first use a
   key derived from the network's group secret. Once they have synced their
-  logs, they switch to a key that only the two of them hold: each encapsulates
-  a secret to the other's ML-KEM-768 key. This key is renewed with every
-  change to the members.
+  logs, they switch to a key that only the two of them hold: one encapsulates
+  a secret to the other's ML-KEM-768 key, the other to an ML-KEM-768 key
+  drawn for this exchange and forgotten once it is answered. This key is
+  renewed with every change to the members, and a device stolen later gives
+  away its current and previous key alone.
 - Group secrets are sealed with X25519 combined with ML-KEM-768.
 - Every change to the network, and every message devices sign for one
   another, is signed with ML-DSA-44; Ed25519 alone is refused. The only
@@ -153,8 +155,10 @@ on an older version gets none of your traffic until it is updated:
 it as `outdated`.
 
 The limit: whoever steals a device and later has a quantum computer reads what
-that device could read, its own tunnels' traffic recorded today included. Remove
-a lost device at once.
+that device could still read. Of its own tunnels' traffic recorded today, that
+is what was sent since the change to the members before last, what was sent
+on the group key, and what was sent to a device on a release from before
+schema 26. Remove a lost device at once.
 
 juist reads networks whose log is at schema 18 or later, where every change
 is signed this way. A network created with an older version is read no

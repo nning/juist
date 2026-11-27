@@ -133,3 +133,41 @@ func TestUnreadyReadsEveryMembersBuild(t *testing.T) {
 		}
 	}
 }
+
+// A lost admission redone is no longer said to be lost.
+func TestLogLeavesARedoneChangeOut(t *testing.T) {
+	t.Parallel()
+	c := newCLI(t)
+	c.mustRun("create", "home", "--no-device")
+	keys, err := c.home2().adminKeyFiles()
+	if err != nil || len(keys) != 1 {
+		t.Fatalf("admin keys: %d, %v", len(keys), err)
+	}
+	sign := func(rec types.AUM, err error) types.AUM {
+		t.Helper()
+		if err == nil {
+			err = rec.Sign(keys[0].priv)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rec
+	}
+	auth := openLog(t, c)
+	nodes := []types.NodeRecord{testNode(t, "one"), testNode(t, "two")}
+	b := auth.Builder()
+	if err := auth.Inform(sign(b.AddNode(nodes[0], sealer())), sign(b.AddNode(nodes[1], sealer()))); err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, c.mustRun("log"), "1 change lost to a concurrent change")
+	left := nodes[0]
+	if auth.State().IsMember(left.Identity) {
+		left = nodes[1]
+	}
+	if err := auth.Inform(sign(auth.Builder().AddNode(left, sealer()))); err != nil {
+		t.Fatal(err)
+	}
+	if out := c.mustRun("log"); strings.Contains(out, "lost to a concurrent change") {
+		t.Fatalf("juist log says a redone admission is lost:\n%s", out)
+	}
+}

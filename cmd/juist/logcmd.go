@@ -342,10 +342,10 @@ func (a *app) reportLogHealth(auth *log.Authority) {
 			a.warn("%s lost to a concurrent change, not in effect; an admin must redo it",
 				count(len(o.Unrevoked), "revocation"))
 		}
-		// A checkpoint has nothing to redo.
+		// A checkpoint, or a change the chain holds, has nothing to redo.
 		lost := slices.DeleteFunc(slices.Clone(o.Records), func(h types.Hash) bool {
 			r, err := auth.Record(h)
-			return slices.Contains(o.Unrevoked, h) || err == nil && r.Kind == types.KindCheckpoint
+			return slices.Contains(o.Unrevoked, h) || slices.Contains(o.Settled, h) || err == nil && r.Kind == types.KindCheckpoint
 		})
 		if o.Conflict == "" && len(lost) > 0 {
 			a.warn("%s lost to a concurrent change, not applied; redo if wanted", count(len(lost), "change"))

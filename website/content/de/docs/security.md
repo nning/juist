@@ -143,8 +143,11 @@ ließe sich dann entschlüsseln. juist schützt vor beidem:
 - Jeder WireGuard-Handshake mischt einen Preshared Key ein. Zwei Geräte nutzen
   zuerst einen, der aus dem Gruppengeheimnis des Netzes abgeleitet ist. Sobald
   sie ihre Logs abgeglichen haben, wechseln sie zu einem, den nur die beiden
-  haben: Jedes kapselt ein Geheimnis an den ML-KEM-768-Schlüssel des anderen.
-  Dieser Schlüssel erneuert sich mit jeder Änderung der Mitglieder.
+  haben: Eines kapselt ein Geheimnis an den ML-KEM-768-Schlüssel des anderen,
+  das andere an einen ML-KEM-768-Schlüssel, der für diesen Austausch gezogen
+  und vergessen wird, sobald er beantwortet ist. Dieser Schlüssel erneuert
+  sich mit jeder Änderung der Mitglieder, und ein später gestohlenes Gerät
+  gibt nur seinen aktuellen und seinen vorigen Schlüssel preis.
 - Gruppengeheimnisse sind mit X25519 und ML-KEM-768 zusammen versiegelt.
 - Jede Änderung am Netz und jede Nachricht, die Geräte füreinander
   signieren, ist mit ML-DSA-44 signiert; Ed25519 allein wird abgewiesen. Die
@@ -167,8 +170,11 @@ aktualisiert ist: `juist health` warnt, dass es ein älteres juist hat, und
 `juist devices` zeigt es als `outdated`.
 
 Die Grenze: Wer ein Gerät stiehlt und später einen Quantencomputer hat, liest,
-was dieses Gerät lesen konnte, auch heute mitgeschnittenen Verkehr seiner
-eigenen Tunnel. Entferne ein verlorenes Gerät sofort.
+was dieses Gerät noch lesen kann. Vom heute mitgeschnittenen Verkehr seiner
+eigenen Tunnel ist das, was seit der vorletzten Änderung der Mitglieder
+gesendet wurde, was mit dem Gruppenschlüssel gesendet wurde, und was an ein
+Gerät mit einer Version vor Schema 26 ging. Entferne ein verlorenes Gerät
+sofort.
 
 juist liest Netze, deren Log auf Schema 18 oder später steht, in denen jede
 Änderung so signiert ist. Ein Netz, das mit einer älteren Version angelegt

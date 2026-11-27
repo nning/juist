@@ -41,14 +41,20 @@ type Msg struct {
 	// for the group key; from the leader, a generation it commits to.
 	Use uint64 `cbor:"8,keyasint,omitempty"`
 
+	// EK is, in a leader's offer, the ML-KEM key it drew for the
+	// generation, which the follower encapsulates to; none in the older
+	// exchange, and never to a peer whose build announces no
+	// [types.SchemaPairFS], whose strict decoder refuses it.
+	EK []byte `cbor:"12,keyasint,omitempty"`
+
 	// MLDSA is the sender's ML-DSA signature.
 	MLDSA *types.PQSig `cbor:"22,keyasint,omitempty"`
 	Sig   types.Sig    `cbor:"23,keyasint"`
 }
 
 // MaxMsgSize bounds an encoded message.
-const MaxMsgSize = 2*types.IdentitySize + 2*types.WGKeySize + 5*9 + mlkem.CiphertextSize768 + checkSize + types.SigSize +
-	types.PQSigSize + 40
+const MaxMsgSize = 2*types.IdentitySize + 2*types.WGKeySize + 5*9 + mlkem.CiphertextSize768 +
+	mlkem.EncapsulationKeySize768 + checkSize + types.SigSize + types.PQSigSize + 44
 
 var encMode = func() cbor.EncMode {
 	m, err := cbor.CTAP2EncOptions().EncMode()
@@ -123,6 +129,8 @@ func (m *Msg) StaticValidate() error {
 		return errors.New("pairkey: a message between one WireGuard key")
 	case m.CT != nil && len(m.CT) != mlkem.CiphertextSize768:
 		return fmt.Errorf("pairkey: a ciphertext of %d bytes", len(m.CT))
+	case m.EK != nil && (len(m.EK) != mlkem.EncapsulationKeySize768 || m.CT == nil):
+		return fmt.Errorf("pairkey: an ML-KEM key of %d bytes", len(m.EK))
 	case m.Check != nil && len(m.Check) != checkSize:
 		return fmt.Errorf("pairkey: a confirmation of %d bytes", len(m.Check))
 	case (m.CT != nil || m.Check != nil) && m.Gen == 0:

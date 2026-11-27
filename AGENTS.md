@@ -38,6 +38,13 @@ it was validated with and the sizes `make tcb` reports (`05-roadmap.md`), and th
 cannot run (`12-validating.md`, "The last privileged run"). Record it in the
 same commit as the work, not only in an agent's own notes.
 
+What an agent learns that another would need, about the project, its
+hosts or how to work on them, goes into the repository, where every agent
+reads it, never into one agent's private memory: `docs/`, this file, or
+`private/` for what must not be published (the hosts and how each is
+updated: `private/pkg/README.md`, "The hosts"; the dev box, test machines,
+VMs and publishing in practice: `private/agent-notes.md`).
+
 ## User documentation
 
 A change a user can notice (a command, flag, default, output line, port,
@@ -172,6 +179,14 @@ updates the lab in the same commit. `12-validating.md`, "When each gate
 runs", has the whole table. Claims about the
 embedded Tailscale stack are verified against the pinned module cache
 (`~/go/pkg/mod/tailscale.com@<version>`), not from memory.
+
+### Formal models
+
+A new protocol, a change to one, or a change to the log's fork choice brings,
+in the same milestone, its model in `models/` with its attacker, the labels
+and fields a test holds the code to, and, for a state machine, traces the code
+replays; `models/expected` holds every outcome. The milestone's review checks
+it.
 
 The real-device and netns tests (`conn/osplumbing_test.go`,
 `conn/netns*_linux_test.go`) skip without root, `/dev/net/tun` and network

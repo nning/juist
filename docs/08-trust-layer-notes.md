@@ -147,7 +147,9 @@ admission, rather than escaped at every print site.
 
 Of two siblings, `(1)` a revocation beats a non-revocation, `(2)` otherwise the
 lower hash wins — without tka's signature-weight rule, which would let one
-quorum outbid another by collecting signatures and invites grinding.
+quorum outbid another by collecting signatures and invites grinding. Two
+rules come before them, below: no authority undoes its own withdrawal, and
+checkpoints past the fork outrank what devices that compacted cannot see.
 
 A revocation is any record that withdraws authority (`State.Revokes`):
 removing a device or an admin key, taking a device's admin role away, raising
@@ -161,14 +163,30 @@ are one voter and cast its votes once, when at least `Needed` of them signed
 counted per holder (`types.AchievableVotes`), and a change leaving the quorum
 out of reach is refused.
 
-**A removed key cannot undo its removal.** A sibling is verified against its
-parent's state, where the key still votes, so before both rules above, and
-against every sibling before they rank the rest: a branch loses to a sibling
-whose branch removes an admin key that signed anything on it. Two keys
-removing each other at once alarm, and so do siblings that each lose so,
-until the lost removal is in effect. This weighing is not tied to a schema:
-builds from before M32 weigh rule 1 against the best branch so far alone, so
-until every device runs a later one they can follow another head here.
+**No authority undoes its own withdrawal.** A sibling is verified against its
+parent's state, where the withdrawn authority still counts, so before the
+rules above, and against every sibling before they rank the rest: a branch
+loses to a sibling whose branch withdraws the authority a record on it stands
+by: an admin key that signed it removed, or, without the keys removed, its
+votes short of a quorum raised or of a holder's votes lowered. Otherwise the
+keys a raise stripped could sign a removal beside it and draw its epoch
+secret until it sorts lower. Two keys removing each other at once alarm,
+and so do siblings that each lose so, until the lost removal is in effect.
+A revocation on a branch that loses so, standing only by what the winner
+withdraws, is lost, not named to be redone. This weighing is not tied to a
+schema: builds from before M32 weigh it against the best branch so far
+alone, and builds from before M33 by removed keys alone, so until every
+device runs a later one they can follow another head here.
+
+**Checkpoints past the fork outrank what lies below them.** Among the branches
+the rule above leaves, one holding a checkpoint with another after it beats
+one that does not: devices may have compacted to the first, and refuse what
+hangs below it, a change released late after gathering votes among them. A
+revocation that loses so is named to be redone as any other. Checkpoints
+minted by keys that lost their quorum do not count, since that branch is out
+first. What remains is [02-threat-model.md](02-threat-model.md), residual
+weakness 14: a change released below two checkpoints that withdraws
+authority the chain past it stood on wins where devices did not compact.
 
 **Copies of one record are that record.** Siblings with one `SigHash` and other
 signature sets are copies, not a fork, and fork choice must not depend on which
@@ -183,21 +201,26 @@ the two lowest, carries a signature no other does, or something hangs from it;
 of a checkpoint it keeps up to eight, so a peer anchored at any is served. The
 CLI pins a head with its `SigHash`, so a copy continues it.
 
-The losing branch is kept but not applied; its author reissues it. Two cases
-raise a persistent alarm instead:
+The losing branch is kept but not applied; its author reissues it. A record
+on it whose change the chain held in effect at some point past the fork is
+settled for good: redone, or made at once by both sides, and what the chain
+does later reopens nothing. Two cases raise a persistent alarm instead:
 
 - **An orphaned revocation that cannot be reissued.** The revocation bias only
   compares immediate siblings, so a deeper removal on a losing branch would
-  vanish. One the chosen chain could take is shown as not in effect, on every
-  device's status and in `juist log`, for an admin to run again; one already in
-  effect is nothing; one the chosen chain cannot take alarms.
-- **An orphan that cannot be reissued.** Each orphan is replayed against the
-  winning head with position-dependent rules relaxed (epoch sequencing, wrap
-  coverage, an admission's or renumbering's IPv4 address). If its substance no
-  longer applies, the branches disagree about something concrete. Addresses are
-  relaxed because two concurrent admissions both take the lowest free one; the
-  CLI counts orphaned admissions' addresses as taken so a reissue does not
-  collide again. A checkpoint has no substance and never conflicts.
+  vanish. One the chosen chain's head could take is shown as not in effect, on
+  every device's status and in `juist log`, for an admin to run again; one
+  already in effect is nothing; one the head cannot take alarms.
+- **An orphan that cannot be reissued.** A change that withdraws nothing is
+  replayed against the chain as it stood after the record it lost to, with
+  position-dependent rules relaxed (epoch sequencing, wrap coverage, an
+  admission's or renumbering's IPv4 address). If its substance does not apply
+  there, two changes made at once disagree about something concrete; what
+  the chain does later, as removing its device, decides nothing about it.
+  Addresses are relaxed because two concurrent admissions both take the
+  lowest free one; the CLI counts orphaned admissions' addresses as taken so
+  a reissue does not collide again. A checkpoint has no substance and never
+  conflicts.
 
 While an alarm is raised, `Authority.TrustedState` refuses membership — the
 same trade as the freshness TTL — and `Authority.State` still shows what the
@@ -326,7 +349,7 @@ so a field a schema adds to the wire goes only to a peer whose announced schema
 reads it. Every member announces the newest schema its build implements, and
 `juist devices` shows a live member announcing an older one.
 
-Open, for M35: nothing says before an upgrade which members it would strand,
+Open, for M36: nothing says before an upgrade which members it would strand,
 or stops an admin authoring one too early.
 
 ## The freeze: what the fan-out measurement decided
@@ -540,7 +563,7 @@ subtract in `conn.Internet`, and subnet routes carry no default route.
 - `TestTCBDependencies` keeps the audit scope to the standard library plus two
   small modules, and the clock and filesystem out of the packages that decide
   validity.
-- `make tcb` holds the core to its budget of 8 100 lines of code
+- `make tcb` holds the core to its budget of 8 500 lines of code
   ([06-verification.md](06-verification.md) §6).
 - A fork-choice test that needs one record to beat another on the hash
   redraws *both* sides each attempt; redrawing against a fixed target can fail

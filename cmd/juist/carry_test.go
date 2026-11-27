@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nning/juist/internal/govern"
 	"github.com/nning/juist/internal/waiting"
 	"github.com/nning/juist/ipc"
 	"github.com/nning/juist/trust/log"
@@ -88,6 +89,70 @@ func twoAdminsAnd(t *testing.T, n int) (alice, bob *daemonDevice, more []*daemon
 		return strings.Contains(out, "Quorum        2 of 2 votes")
 	})
 	return alice, bob, more
+}
+
+// Copies of one change that two admin keys handed on, each under its own ID,
+// are listed as one change with the votes of both.
+func TestCopiesFromTwoKeysAreOneChange(t *testing.T) {
+	t.Parallel()
+	alice, bob, carol := newCLI(t), newCLI(t), newCLI(t)
+	nid := regexp.MustCompile(`(nid:\S+)`)
+	bobKey := nid.FindString(bob.mustRun("admins", "new", "bob"))
+	carolKey := nid.FindString(carol.mustRun("admins", "new", "carol"))
+	alice.mustRun("create", "home", "--admin-name", "alice", "--admin", "bob="+bobKey, "--admin", "carol="+carolKey)
+	privOf := func(c *cli) types.PrivateIdentity {
+		t.Helper()
+		files, err := c.home2().adminKeyFiles()
+		if err != nil || len(files) != 1 {
+			t.Fatalf("%d admin keys: %v", len(files), err)
+		}
+		return files[0].priv
+	}
+	b, c := privOf(bob), privOf(carol)
+	auth := openLog(t, alice)
+	state := auth.State()
+	head, subject := state.Head(), c.Public()
+	aum := types.AUM{Kind: types.KindRemoveAdminKey, Prev: &head, Subject: &subject}
+	var copies [][]byte
+	for _, signer := range []types.PrivateIdentity{b, c} {
+		if err := aum.Sign(signer); err != nil {
+			t.Fatal(err)
+		}
+		w, err := waiting.Seal(state.GenesisHash(), &aum, state.Admins(), state.SigningKey, signer, b.Public(),
+			time.Now(), time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := w.Encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		copies = append(copies, raw)
+	}
+	var out syncBuffer
+	a := alice.app(&out, "")
+	a.home = alice.home2()
+	got, err := a.openWaiting(auth, copies)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || len(got[0].aum.Signatures) != 2 {
+		t.Fatalf("two copies of one change listed as %d", len(got))
+	}
+
+	// Handed on again within the second, a key's copy is later than its last
+	// and named alike, so that it replaces it where it is held.
+	first, err := waiting.Decode(copies[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := govern.Seal(state, &aum, c, b.Public(), copies, time.Unix(first.Issued, 0), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.ID != first.ID || again.Issued <= first.Issued {
+		t.Fatalf("handed on again: issued %d after %d, same ID %v", again.Issued, first.Issued, again.ID == first.ID)
+	}
 }
 
 // A change proposed on one admin device waits on the other, which says so,

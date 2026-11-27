@@ -417,7 +417,8 @@ func TestAMoveAtOnceReadsAsOne(t *testing.T) {
 	out = first.mustRun("approve", filepath.Join(dir, "renumber-phone.rec"))
 	mustContain(t, out, "moves phone", "to 198.18.4.9 at once",
 		"retires 198.18.4.2 now: devices not told yet reach the device over IPv6 only", "applied")
-	if strings.Contains(out, "BUT") || strings.Contains(out, "1970") || strings.Contains(out, "until") {
+	// The work directory's random name can hold any digits.
+	if rest := strings.ReplaceAll(out, dir, ""); strings.Contains(rest, "BUT") || strings.Contains(rest, "1970") || strings.Contains(rest, "until") {
 		t.Fatalf("a move at once reads as a transition that ran out:\n%s", out)
 	}
 }

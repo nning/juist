@@ -244,10 +244,11 @@ werden. Siehe [juist aktualisieren]({{< relref "docs/updating" >}}).
 
 Du entfernst ein Gerät oder einen Admin-Schlüssel oder entziehst Befugnisse,
 während juistds Sicht auf das Netz veraltet ist: Kein Voucher hat sie zuletzt
-bestätigt. Eine Änderung, die Befugnisse entzieht, setzt sich gegen
-Änderungen durch, die inzwischen gemacht wurden und die dieses Gerät nicht
-kennt, und macht sie rückgängig. Kann die Änderung warten, bring das Gerät
-zuerst wieder in Kontakt mit einem Voucher. Kann sie es nicht, etwa bei einem
+bestätigt. Eine Änderung, die Befugnisse entzieht, kann sich gegen
+Änderungen durchsetzen, die inzwischen gemacht wurden und die dieses Gerät
+nicht kennt, und sie rückgängig machen; unterliegt sie ihnen, nennt `juist
+status` sie, damit ein Admin sie wiederholt. Kann die Änderung warten, bring das Gerät zuerst
+wieder in Kontakt mit einem Voucher. Kann sie es nicht, etwa bei einem
 gestohlenen Gerät, führe sie aus und wiederhole, was sie rückgängig macht.
 
 ### `warning: nas fell too far behind to reach this device`

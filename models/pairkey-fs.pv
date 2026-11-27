@@ -1,7 +1,8 @@
-(* Forward secrecy, which the pair key does not have (residual weakness 12):
-   both members' devices, stolen after a pair took a key up (phase 1), give
-   that key away from what the attacker recorded. ProVerif finds the trace
-   and says false. Run with -lib pairkey; the attacker is in pairkey.pvl. *)
+(* Forward secrecy: both members' devices, stolen after a pair took a key up
+   (phase 1), give no key taken up before from what the attacker recorded,
+   since the follower encapsulated to a key the leader drew for that
+   generation and forgot. Run with -lib pairkey; the attacker is in
+   pairkey.pvl. *)
 
 free network: bitstring.
 free seed: bitstring.
@@ -9,6 +10,8 @@ free wgL: bitstring.
 free wgF: bitstring.
 
 query g: bitstring, e: bitstring, k: bitstring; event(LeaderTakesUp(wgL, wgF, g, e, k)) && attacker(k).
+query g: bitstring, e: bitstring, k: bitstring;
+  inj-event(FollowerUses(wgL, wgF, g, e, k)) ==> inj-event(LeaderUses(wgL, wgF, g, e, k)).
 
 process
   new skL: bitstring; new dkL: bitstring; new skF: bitstring; new dkF: bitstring;

@@ -1,7 +1,9 @@
 package waiting
 
 import (
+	"bytes"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -275,5 +277,148 @@ func TestACopySignedByEd25519AloneIsRefused(t *testing.T) {
 	edOnly.PQ = nil
 	if err := edOnly.VerifyPQ(&key); err == nil {
 		t.Fatal("a copy signed by Ed25519 alone verified")
+	}
+}
+
+// adminRemoval is a change whose record holds no epoch record, so that a
+// daemon could list every candidate; signed by signers.
+func adminRemoval(t testing.TB, signers ...types.PrivateIdentity) *types.AUM {
+	t.Helper()
+	aum := &types.AUM{Kind: types.KindRemoveAdminKey, Prev: &types.Hash{1}, Subject: &subject}
+	for _, s := range signers {
+		if err := aum.Sign(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return aum
+}
+
+// A daemon carrying a change cannot tell which it is by hashing each
+// candidate record: no part of the copy is the record's hash. One key's
+// copies of one change share an ID, so that a later one replaces the last.
+func TestAChangesIDDoesNotNameItsRecord(t *testing.T) {
+	alice, aliceKey := adminKey(t)
+	bob, bobKey := adminKey(t)
+	admins := []types.AdminKey{aliceKey, bobKey}
+	aum := adminRemoval(t, alice, bob)
+	seal := func(signer types.PrivateIdentity, at int64) *Change {
+		c, err := Seal(types.Hash{9}, aum, admins, keysOf(admins), signer, alice.Public(), time.Unix(at, 0), time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	c := seal(alice, 1000)
+	h := aum.SigHash()
+	b, err := c.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.ID == h || bytes.Contains(b, h[:]) {
+		t.Fatal("a copy carries its record's hash, which names the record")
+	}
+	if again := seal(alice, 2000); again.ID != c.ID {
+		t.Error("one key's copies of one change name it by different IDs")
+	}
+	if rec, err := seal(bob, 1000).Open(alice, keysOf(admins)); err != nil || rec.SigHash() != h {
+		t.Fatalf("another admin's copy opened to %v, %v", rec.Kind, err)
+	}
+}
+
+// resealed is c named by id, its body sealed under the salted context or the
+// one before salts, to admin alone, and signed again by signer.
+func resealed(t *testing.T, c *Change, id types.Hash, salted bool, body []byte, admin types.AdminKey,
+	signer types.PrivateIdentity) *Change {
+	t.Helper()
+	out := *c
+	out.ID = id
+	context := out.unsaltedContext()
+	if salted {
+		context = out.context()
+	}
+	key := [secrets.KeySize]byte{7}
+	wrap, err := secrets.SealKeyTo(context, admin.Public, *admin.Recipient, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out.Readers = []Reader{{Admin: admin.Public, Key: wrap}}
+	if out.Body, err = sealBody(key, context, body); err != nil {
+		t.Fatal(err)
+	}
+	if out.Sig, out.PQ, err = signer.SignBoth(out.signed()); err != nil {
+		t.Fatal(err)
+	}
+	return &out
+}
+
+// A reader takes a record only where the copy's ID names it, with the salt
+// sealed beside it, so a signer cannot have one change counted as another.
+func TestAReaderRefusesARecordItsIDDoesNotName(t *testing.T) {
+	alice, aliceKey := adminKey(t)
+	keys := keysOf([]types.AdminKey{aliceKey})
+	aum := adminRemoval(t, alice)
+	c, err := Seal(types.Hash{9}, aum, []types.AdminKey{aliceKey}, keys, alice, types.Identity{}, time.Unix(1000, 0),
+		time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, err := aum.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := adminRemoval(t)
+	other.Subject = &aliceKey.Public
+	if err := other.Sign(alice); err != nil {
+		t.Fatal(err)
+	}
+	otherRecord, err := other.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	salt, err := saltOf(alice, aum)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := resealed(t, c, c.ID, true, slices.Concat(salt[:], record), aliceKey, alice).Open(alice, keys); err != nil ||
+		got.SigHash() != aum.SigHash() {
+		t.Fatalf("the copy as sealed, sealed again: %v", err)
+	}
+	for name, copied := range map[string]*Change{
+		"another salt":   resealed(t, c, c.ID, true, slices.Concat(make([]byte, saltSize), record), aliceKey, alice),
+		"another record": resealed(t, c, c.ID, true, slices.Concat(salt[:], otherRecord), aliceKey, alice),
+		"no salt":        resealed(t, c, c.ID, true, record[:saltSize-1], aliceKey, alice),
+		"the record's hash as its ID": resealed(t, c, aum.SigHash(), true, slices.Concat(salt[:], record), aliceKey,
+			alice),
+		"the salted ID, sealed as before salts": resealed(t, c, c.ID, false, record, aliceKey, alice),
+	} {
+		if _, err := copied.Open(alice, keys); err == nil {
+			t.Errorf("%s: opened", name)
+		}
+	}
+}
+
+// A copy a build before salts sealed, named by its record's hash, still
+// opens, and only to the record that hash names.
+func TestACopySealedBeforeSaltsOpens(t *testing.T) {
+	alice, aliceKey := adminKey(t)
+	keys := keysOf([]types.AdminKey{aliceKey})
+	aum := adminRemoval(t, alice)
+	c, err := Seal(types.Hash{9}, aum, []types.AdminKey{aliceKey}, keys, alice, types.Identity{}, time.Unix(1000, 0),
+		time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, err := aum.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := resealed(t, c, aum.SigHash(), false, record, aliceKey, alice)
+	if got, err := old.Open(alice, keys); err != nil || got.SigHash() != aum.SigHash() {
+		t.Fatalf("a copy sealed before salts: %v", err)
+	}
+	other := *aum
+	other.Subject = &aliceKey.Public
+	if _, err := resealed(t, c, other.SigHash(), false, record, aliceKey, alice).Open(alice, keys); err == nil {
+		t.Fatal("a copy sealed before salts opened to a record its ID does not name")
 	}
 }

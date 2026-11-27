@@ -14,4 +14,8 @@ TraceInit ==
 
 TraceSpec == TraceInit /\ [][Next /\ UNCHANGED setup]_<<vars, setup>>
 
+TraceFairSpec ==
+  TraceSpec /\ \A v \in Validators, i \in 1..MaxRecords :
+    WF_<<vars, setup>>(i \in Ids /\ owed = <<>> /\ Deliver(v, i) /\ UNCHANGED <<owed, setup>>)
+
 =============================================================================

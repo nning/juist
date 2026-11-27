@@ -39,13 +39,13 @@ Zu jedem behobenen gehört ein Test, der ohne die Korrektur fehlschlägt; die
 | Modell | Code | Angreifer | Was gilt |
 |---|---|---|---|
 | Beitritt (`enroll*.pv`) | `trust/enroll` | das Netz, durchgehend aktiv; später ein Quantencomputer | Ein Einladungscode lässt sich offline nicht erraten und kostet online die Einladung ihren einen Versuch. Was das neue Gerät erhält, bleibt geheim, solange SPAKE2 oder ML-KEM-768 hält. Beide Seiten sind sich einig, was gesagt wurde, und aufgenommen werden nur die Schlüssel, deren Wörter der Admin verglichen hat. |
-| Paarschlüssel (`pairkey*.pv`) | `internal/pairkey` | das Netz und ein drittes Mitglied, das das Gruppengeheimnis hält | Niemand außer den beiden Geräten erfährt ihren Schlüssel, und beide sind sich über Schlüssel und Epoche einig, bevor einer ihn verwendet. |
-| Austausch der Paarschlüssel (`PairKey.tla`) | `internal/pairkey` | das Netz, das jede Nachricht verwirft, wiederholt und umsortiert; Epochenwechsel, zurückgesetzte Speicher eines Geräts | Der Schlüssel, den der Folgende verwendet, ist einer, den der Führende probiert; zwei Seiten auf einer Generation haben denselben Schlüssel abgeleitet; eine alte Nachricht setzt keinen Schlüssel zurück; keine Generation wird zweimal verwendet. |
+| Paarschlüssel (`pairkey*.pv`) | `internal/pairkey` | das Netz und ein drittes Mitglied, das das Gruppengeheimnis hält; später, wer beide Geräte stiehlt | Niemand außer den beiden Geräten erfährt ihren Schlüssel, und beide sind sich über Schlüssel und Epoche einig, bevor einer ihn verwendet. Später gestohlene Geräte geben keinen Schlüssel preis, den sie nicht mehr haben. |
+| Austausch der Paarschlüssel (`PairKey.tla`) | `internal/pairkey` | das Netz, das jede Nachricht verwirft, wiederholt und umsortiert; Epochenwechsel, zurückgesetzte Speicher eines Geräts, Neustarts | Der Schlüssel, den der Folgende verwendet, ist einer, den der Führende probiert; zwei Seiten auf einer Generation haben denselben Schlüssel abgeleitet; eine alte Nachricht setzt keinen Schlüssel zurück; keine Generation wird zweimal verwendet; der für einen Austausch gezogene Schlüssel ist fort, sobald der Austausch beantwortet ist. |
 | Nachholen verpasster Schlüssel (`catchup.pv`) | `gossip` | das Netz und ein entferntes Gerät mit jedem Schlüssel, den es je hatte | Schlüssel bekommt nur ein gelistetes Mitglied, das sich für diese Anfrage ausgewiesen hat; das entfernte Gerät bekommt nichts. |
-| Änderungen, die auf Stimmen warten (`waiting.pv`) | `internal/waiting` | das Netz und jeder Daemon, auch der von Admin-Geräten | Eine wartende Änderung öffnet sich nur für die Admin-Schlüssel, an die sie versiegelt ist, und nur so, wie ihr Unterzeichner sie vorgeschlagen hat. |
+| Änderungen, die auf Stimmen warten (`waiting.pv`) | `internal/waiting` | das Netz und jeder Daemon, auch der von Admin-Geräten | Eine wartende Änderung öffnet sich nur für die Admin-Schlüssel, an die sie versiegelt ist, und nur so, wie ihr Unterzeichner sie vorgeschlagen hat. Ein Daemon, der sie trägt, kann nicht durch Ausprobieren jedes Kandidaten herausfinden, welche Änderung es ist, auch nicht bei einer ohne neues Gruppengeheimnis, etwa dem Entfernen eines Admin-Schlüssels. |
 | Treffen mit dem einladenden Gerät (`relay.pv`) | `relay/forward`, `internal/rendezvous` | das Netz, ein Relay des Angreifers, die Knoten der DHT | Das Geheimnis des Links bleibt bei den beiden Geräten; ein Relay nimmt eine Anmeldung nur von dem Mitglied an, das sie gemacht hat; das neue Gerät wählt nur die Adressen an, die das einladende Gerät veröffentlicht hat, und die bleiben versiegelt. |
 | Ersetzen eines veralteten Logs (`rebase.pv`) | `internal/guest`, `trust/log` | der einladende Daemon, das Netz und ein entfernter Admin, dem das Gerät noch vertraut | Ein Gerät ersetzt sein Log nur durch eine Kette, die der im Link genannte Admin geprüft und in die er es aufgenommen hat. |
-| Das Mitgliederlog (`Log.tla`) | `trust/log` | das Netz, das jede Änderung in beliebiger Reihenfolge oder gar nicht zustellt; ein kompromittierter Admin unterhalb des Quorums; ein entfernter Admin | Jede Änderung auf einer Kette hat ihr Quorum; kein Gerät vertraut einem Zustand unterhalb der Epochenschwelle; ein entfernter Schlüssel macht keine Entfernung rückgängig, auch bei Personen mit mehreren Schlüsseln und bei Kopien einer Änderung. Geräte, die dieselben Änderungen hören, halten denselben Stand oder schlagen alle Alarm, solange keines kompaktiert. |
+| Das Mitgliederlog (`Log.tla`) | `trust/log` | das Netz, das jede Änderung in beliebiger Reihenfolge oder gar nicht zustellt; ein kompromittierter Admin unterhalb des Quorums; ein entfernter Admin | Jede Änderung auf einer Kette hat ihr Quorum; kein Gerät vertraut einem Zustand unterhalb der Epochenschwelle; ein entfernter Schlüssel macht keine Entfernung rückgängig, auch bei Personen mit mehreren Schlüsseln und bei Kopien einer Änderung, und Admins, denen ein angehobenes Quorum nicht mehr reicht, machen die Anhebung nicht rückgängig. Eine verlorene und wiederholte Änderung bleibt erledigt. Geräte, die dieselben Änderungen hören, halten denselben Stand oder schlagen alle Alarm, auch wo einige kompaktiert haben, außer eine spät unterhalb zweier Checkpoints freigegebene Änderung entzieht Befugnisse, auf die sich die Änderungen danach stützten. |
 | Frische (`Freshness.tla`) | `trust/log` | das Netz, das einem Mitglied eine Entfernung vorenthält; bis zu M − 1 lügende Voucher; Uhren, die abweichen | Ein Mitglied, das von einer Entfernung abgeschnitten ist, weist das entfernte Gerät spätestens ab, sobald seine Bestätigung abgelaufen und die doppelte Uhrenabweichung vergangen ist. |
 
 Jede Modelldatei nennt in ihren ersten Zeilen ihren Angreifer und ihre
@@ -58,29 +58,26 @@ ProVerif und TLC finden auch Angriffe. Das sind bekannte Grenzen von juist,
 wie es ist, festgehalten als erwartete Ergebnisse, damit der Lauf
 fehlschlägt, wenn eines unbemerkt verschwindet oder ein neues auftaucht:
 
-- **Keine Forward Secrecy für Paarschlüssel.** Wer den Verkehr eines Paars
-  aufzeichnet und später beide Geräte stiehlt, erfährt ihren Paarschlüssel.
-  Mit einem Quantencomputer, der WireGuards eigenen Handshake bricht, öffnet
-  das den aufgezeichneten Verkehr.
-- **Eine wartende Änderung lässt sich erraten.** Ein Daemon, der eine
-  wartende Änderung ohne neues Gruppengeheimnis trägt, etwa das Entfernen
-  eines Admin-Schlüssels, kann durch Ausprobieren jedes Kandidaten
-  herausfinden, welche es ist.
+- **Keine Forward Secrecy mit einer älteren Version.** Solange eines von
+  zwei Geräten eine Version vor Schema 26 hat, behalten sie den älteren
+  Austausch der Paarschlüssel: Wer ihren Verkehr aufzeichnet und später beide
+  Geräte stiehlt, erfährt ihren Paarschlüssel. Mit einem Quantencomputer, der
+  WireGuards eigenen Handshake bricht, öffnet das den aufgezeichneten
+  Verkehr.
 - **Eine wiederhergestellte Paardatei kann einen Tunnel trennen.** Ein Gerät,
   dessen Paardatei aus einer älteren Kopie wiederhergestellt wird, kann einen
   Schlüssel halten, über den sein Gegenüber schon hinaus ist, bis die Datei
   entfernt wird.
-- **Kompaktieren kann Geräte spalten.** Eine Änderung unterhalb eines
-  Checkpoints wird von Geräten, die kompaktiert haben, abgewiesen und von
-  den anderen angenommen. Beide halten dann unterschiedliche Mitglieder, und
-  keines schlägt Alarm.
-- **Ein angehobenes Quorum kann rückgängig gemacht werden.** Admins, die
-  zusammen das Quorum hatten, bevor eine Änderung es anhob, können an
-  derselben Stelle im Log eine Entfernung signieren und sie neu ziehen, bis
-  ihre gewinnt; das macht die Anhebung und alles danach rückgängig.
+- **Kompaktieren kann Geräte spalten.** Eine spät unterhalb zweier
+  Checkpoints freigegebene Änderung, die einen Admin-Schlüssel entfernt oder
+  das Quorum anhebt, auf das sich die Änderungen danach stützten, wird von
+  Geräten, die kompaktiert haben, abgewiesen und von den anderen angenommen.
+  Beide halten dann unterschiedliche Mitglieder, und keines schlägt Alarm.
+  Jede andere so spät freigegebene Änderung verliert auf allen Geräten und
+  wird als zu wiederholen angezeigt.
 
 Das [Bedrohungsmodell](https://github.com/nning/juist/blob/main/docs/02-threat-model.md)
-führt die ersten vier unter seinen verbleibenden Schwächen, mit dem, was sie
+führt sie alle unter seinen verbleibenden Schwächen, mit dem, was sie
 begrenzt.
 
 ## Wie die Modelle an den Code gebunden bleiben
@@ -108,13 +105,15 @@ verbinden beides, und `make check` führt sie bei jedem Push aus:
   Fehler, der eine der beiden Hälften gebrochen voraussetzt, bleibt unsichtbar.
 - TLC prüft kleine Netze: zwei Geräte, drei Admin-Schlüssel, höchstens drei
   Änderungen, und beim Paarschlüssel drei Generationen über zwei Epochen.
-  Änderungen an den Stimmen einer Person, Schema-Upgrades, das Sperren eines
-  Mitglieds und der Wechsel einer Identität sind nicht im Modell des Logs.
+  Jede Konfiguration nimmt die Arten von Änderungen, die ihre Eigenschaft
+  braucht, nicht alle auf einmal. Dass sich jeder Alarm auflösen lässt, ist
+  begründet, nicht geprüft, und einer lässt sich nicht auflösen: siehe die
+  verbleibende Schwäche 20 im Bedrohungsmodell.
 - WireGuard ist nicht modelliert; dafür gibt es eigene veröffentlichte
   Beweise. Ebenso wenig die Verschlüsselungshelfer von juist,
   Standardkonstruktionen, die im Review gelesen werden.
 - Die Modelle laufen von Hand, nicht in CI: Alle zusammen brauchen auf vier
-  Kernen etwa drei Stunden. Der letzte Lauf, seine Revision und die
+  Kernen etwa 16 Stunden. Der letzte Lauf, seine Revision und die
   Werkzeugversionen stehen in
   [12-validating.md](https://github.com/nning/juist/blob/main/docs/12-validating.md)
   (auf Englisch).

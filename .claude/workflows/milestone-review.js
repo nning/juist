@@ -47,7 +47,7 @@ const LENSES = [
   },
   {
     key: 'evidence',
-    ask: 'whether the milestone\'s exit criteria in docs/05-roadmap.md are actually met, and whether the tests prove what they claim: a test that would pass with the feature broken, a regression test missing for a fix, a skipped gate reported as passed',
+    ask: 'whether the milestone\'s exit criteria in docs/05-roadmap.md are actually met, and whether the tests prove what they claim: a test that would pass with the feature broken, a regression test missing for a fix, a skipped gate reported as passed; a new protocol, a change to one or to fork choice without its model in models/, the labels and fields a test holds the code to, or, for a state machine, traces the code replays (AGENTS.md, "Formal models")',
   },
 ]
 

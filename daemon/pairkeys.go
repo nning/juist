@@ -157,9 +157,9 @@ func (d *Daemon) pairEnv(state *log.State, n *types.NodeRecord, ep gossip.Endpoi
 	if !ok || !member {
 		return nil, false
 	}
-	epoch, store := min(own, ep.Epoch), ep.PairStore
+	epoch, store, schema := min(own, ep.Epoch), ep.PairStore, ep.Schema
 	if ep.HintAlone() {
-		epoch = own
+		epoch, schema = own, 0
 		d.readPairs(func(s *pairkey.Store) { store = s.PeerStore(n.WireGuard) })
 	}
 	return &pairkey.Env{
@@ -170,6 +170,8 @@ func (d *Daemon) pairEnv(state *log.State, n *types.NodeRecord, ep gossip.Endpoi
 		PeerStore:   store,
 		PeerSigning: n.Signing,
 		Epoch:       epoch,
+		PeerSchema:  schema,
+		Schema:      state.Schema(),
 		Decap:       d.own.Load().recipient.Decapsulate,
 		Now:         d.now(),
 	}, true

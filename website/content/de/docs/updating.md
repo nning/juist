@@ -43,9 +43,15 @@ alten Daemons weiter.
 
 Geräte mit unterschiedlichen Versionen arbeiten weiter zusammen, solange das
 Netz auf seinem Schema bleibt. Du kannst sie also eins nach dem anderen
-aktualisieren. Werden Admin-Schlüssel entfernt, während gleichzeitig andere
-Änderungen entstehen, können zwei Versionen diese Änderungen unterschiedlich
-auflösen. Lass Geräte deshalb nicht lange auf einer älteren Version. Auf einem
+aktualisieren. Werden Admin-Schlüssel entfernt, das Quorum angehoben oder
+einem Admin Stimmen genommen, während gleichzeitig andere Änderungen
+entstehen, oder folgen einer von zwei gleichzeitigen Änderungen zwei
+Checkpoints, können zwei Versionen diese Änderungen unterschiedlich
+auflösen. Lass Geräte deshalb nicht lange auf einer älteren Version. Ein
+Admin-Gerät mit einer älteren Version zeigt eine auf Stimmen wartende
+Änderung, die eine neuere weitergegeben hat, unter Umständen nicht an.
+Aktualisiere die Geräte mit Admin-Schlüsseln deshalb zusammen, oder stimme
+einer solchen Änderung mit ihrer Datei zu. Auf einem
 Telefon installierst du die neue APK über die alte, oder F-Droid aktualisiert
 sie ([Android]({{< relref "docs/android" >}}#die-app-installieren)).
 

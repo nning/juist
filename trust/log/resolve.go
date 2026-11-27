@@ -26,6 +26,10 @@ type resolution struct {
 	// this build cannot implement. The state is the one before it.
 	tooNew *SchemaTooNewError
 
+	// unread are the upgrades past this build, on the chain or off it: what
+	// hangs from them is never read.
+	unread map[types.Hash]bool
+
 	// disabled is the first disable record the walk met, chain first.
 	disabled *DisabledError
 }
@@ -83,14 +87,20 @@ func resolve(st reader, anchor types.Hash) (*resolution, error) {
 			res.listed[id] = *n.Signing
 		}
 	}
-	// Branches are probed against the chain's final state, known only after
-	// the walk.
+	// Revocations on a branch are probed against the chain's final state,
+	// known only after the walk; the chain settles a branch's records as it
+	// goes.
 	type pendingOrphan struct {
-		root   candidate
-		branch *State
-		mutual bool
+		orphan  Orphan
+		records []orphanRecord
+		window  *State
+		won     *branchKeys
+		mutual  bool
 	}
-	var orphanRoots []pendingOrphan
+	var orphans []*pendingOrphan
+	var open []*pendingOrphan
+	budget := maxOrphanRecords
+	settleBudget := maxSettleChecks
 
 	cur := anchors
 	for range maxChainLength {
@@ -101,19 +111,27 @@ func resolve(st reader, anchor types.Hash) (*resolution, error) {
 		if len(valid) == 0 {
 			break
 		}
-		primary, mutual, err := pickPrimary(r, valid, state)
+		primary, mutual, won, err := pickPrimary(r, valid, state)
 		if err != nil {
 			return nil, err
 		}
+		found := len(orphans)
 		for _, c := range valid {
 			if c.hash == primary.hash {
 				continue
 			}
-			if len(orphanRoots) >= maxOrphanBranches {
+			if len(orphans) >= maxOrphanBranches {
 				return nil, fmt.Errorf("log: more than %d forks off the chain; refusing to resolve",
 					maxOrphanBranches)
 			}
-			orphanRoots = append(orphanRoots, pendingOrphan{root: c, branch: state.at(*c.aum.Prev), mutual: mutual[c.hash]})
+			po := &pendingOrphan{orphan: Orphan{Root: c.hash}, mutual: mutual[c.hash]}
+			if !po.mutual {
+				po.won = won
+			}
+			if po.records, err = branchRecords(r, c, state.at(*c.aum.Prev), &po.orphan, &budget, res); err != nil {
+				return nil, err
+			}
+			orphans = append(orphans, po)
 		}
 		// The chain names the copy the record that won hangs from.
 		res.chain[len(res.chain)-1] = *primary.aum.Prev
@@ -126,6 +144,7 @@ func resolve(st reader, anchor types.Hash) (*resolution, error) {
 				// unverified records would let any member fill the disk.
 				for _, h := range primary.copies {
 					res.reachable[h] = true
+					res.noteUnread(h)
 				}
 				res.tooNew = tooNew
 				break
@@ -134,6 +153,14 @@ func resolve(st reader, anchor types.Hash) (*resolution, error) {
 				primary.hash, primary.aum.Kind, err)
 		}
 		state = next
+		for _, po := range orphans[found:] {
+			po.window = state
+			open = append(open, po)
+		}
+		open = slices.DeleteFunc(open, func(po *pendingOrphan) bool {
+			settle(state, po.records, &settleBudget)
+			return !slices.ContainsFunc(po.records, func(o orphanRecord) bool { return !o.settled })
+		})
 		res.noteListed(state, &primary.aum)
 		cur = primary.copies
 		res.chain = append(res.chain, primary.hash)
@@ -149,24 +176,33 @@ func resolve(st reader, anchor types.Hash) (*resolution, error) {
 	}
 	res.state = state
 
-	// After the chain: each branch asks whether it can be reissued on the
-	// winning head.
-	budget := maxOrphanRecords
-	for _, po := range orphanRoots {
-		o := Orphan{Root: po.root.hash}
-		if err := walkOrphan(r, po.root, po.branch, state, &o, &budget, res); err != nil {
+	for _, po := range orphans {
+		o := &po.orphan
+		window := po.window
+		if window == nil {
+			// The chain stopped at the fork, at a schema this build lacks.
+			window = state
+		}
+		if err := judgeOrphan(r, po.records, window, state, po.won, o); err != nil {
 			return nil, err
 		}
 		// Fork choice does not weigh it, so its removals stand until redone.
 		if po.mutual && len(o.Unrevoked) > 0 && o.Conflict == "" {
-			o.Conflict = fmt.Sprintf("fork choice cannot weigh record %v against the chosen chain: admin keys removed on these branches signed them", po.root.hash)
+			o.Conflict = fmt.Sprintf("fork choice cannot weigh record %v against the chosen chain: admin keys removed on these branches signed them", o.Root)
 		}
-		res.orphans = append(res.orphans, o)
+		res.orphans = append(res.orphans, *o)
 	}
 	if err := placeDisables(st, res); err != nil {
 		return nil, err
 	}
 	return res, nil
+}
+
+func (res *resolution) noteUnread(h types.Hash) {
+	if res.unread == nil {
+		res.unread = map[types.Hash]bool{}
+	}
+	res.unread[h] = true
 }
 
 // noteListed records the member a chain record admits or rotates to, with

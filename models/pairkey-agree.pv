@@ -1,0 +1,37 @@
+(* Both ends agree on key and epoch before either mixes it in, while each
+   also pairs with a third member. Left out: the two answering that
+   member's offers with a key drawn for them, which pairkey.pv keeps for
+   secrecy; here ProVerif does not end, each answer being a ciphertext to a
+   key the attacker names, which its next offer carries. Run with -lib
+   pairkey; the attacker is in pairkey.pvl. *)
+
+(* Without it, two follower sessions answering one offer are merged, and the
+   last query is not proved. *)
+set preciseActions = true.
+
+free network: bitstring.
+free seed: bitstring.
+free wgL: bitstring.
+free wgF: bitstring.
+
+query g: bitstring, e: bitstring, k: bitstring;
+  inj-event(LeaderUses(wgL, wgF, g, e, k)) ==> inj-event(FollowerAnswers(wgL, wgF, g, e, k)).
+query g: bitstring, e: bitstring, k: bitstring;
+  inj-event(FollowerUses(wgL, wgF, g, e, k)) ==> inj-event(LeaderUses(wgL, wgF, g, e, k)).
+query g: bitstring, e: bitstring, k: bitstring;
+  event(LeaderTakesUp(wgL, wgF, g, e, k)) ==> event(FollowerUses(wgL, wgF, g, e, k)).
+
+free wgA: bitstring.
+
+process
+  new skL: bitstring; new dkL: bitstring; new skF: bitstring; new dkF: bitstring;
+  new skA: bitstring; new dkA: bitstring;
+  out(c, (pk(skL), ek(dkL), pk(skF), ek(dkF), skA, dkA));
+  (!Leader(network, seed, skL, wgL, dkL, pk(skF), wgF, ek(dkF)))
+  | (!Follower(network, seed, skF, wgF, dkF, pk(skL), wgL, ek(dkL)))
+  | (!Leader(network, seed, skL, wgL, dkL, pk(skA), wgA, ek(dkA)))
+  | (!Leader(network, seed, skF, wgF, dkF, pk(skA), wgA, ek(dkA)))
+  | (!OlderLeader(network, seed, skL, wgL, dkL, pk(skA), wgA, ek(dkA)))
+  | (!OlderFollower(network, seed, skL, wgL, dkL, pk(skA), wgA, ek(dkA)))
+  | (!OlderLeader(network, seed, skF, wgF, dkF, pk(skA), wgA, ek(dkA)))
+  | (!OlderFollower(network, seed, skF, wgF, dkF, pk(skA), wgA, ek(dkA)))

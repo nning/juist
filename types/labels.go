@@ -21,6 +21,8 @@ const (
 	LabelCatchUpRefusal = "juist/catch-up-refusal/v1"
 	LabelPairMsg        = "juist/pair-msg/v1"
 	LabelWaitingChange  = "juist/waiting-change/v1"
+	LabelWaitingID      = "juist/waiting-id/v1"
+	LabelWaitingSalted  = "juist/waiting-body/v2"
 	LabelRotationProof  = "juist rotation proof v1"
 
 	// The epoch secret's derivations.
@@ -33,6 +35,7 @@ const (
 	LabelAdminX25519  = "juist/admin-recipient-x25519/v1"
 	LabelAdminMLKEM   = "juist/admin-recipient-mlkem/v1"
 	LabelWaitingKey   = "juist/waiting-key/v1"
+	LabelWaitingSalt  = "juist/waiting-salt/v1"
 	LabelPeerSeal     = "juist/peer-seal/v1"
 	LabelPSK          = "juist/wg-psk/v1"
 
@@ -46,6 +49,7 @@ const (
 	LabelPairKeyPSK  = "juist/pair-key-psk/v1"
 	LabelPSKGroup    = "juist/wg-psk-group/v1"
 	LabelPSKPair     = "juist/wg-psk-pair/v1"
+	LabelPSKPairFS   = "juist/wg-psk-pair-fs/v1"
 	LabelPSKCheck    = "juist/wg-psk-check/v1"
 	LabelPadded      = "juist/padded/v1"
 	LabelWaitingBody = "juist/waiting-body/v1"

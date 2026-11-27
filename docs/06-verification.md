@@ -50,15 +50,15 @@ Targets, added the milestone their input surface appears:
 | Pair-key messages and store (`FuzzTake`, `FuzzDecodeStore`) | signed messages; the pairs file | M15 |
 | A host's DNS queries and its resolvers' answers (`internal/names` `FuzzAnswer`, `internal/dnsfwd` `FuzzForwarded`) | every program on the host, the Android app's phone among them; the network's resolvers | M23 |
 | Multicast from members (`conn` `FuzzUnwrapGroup`, `FuzzUnwrapGroup6`) | members' wrapped group datagrams | M25 |
-| Waiting changes (`internal/waiting` `FuzzDecode`) and leases (`FuzzDecodeLease`), each signed again to reach past the signature | admins' copies and leases from gossip | M33 |
-| The root helper's protocol (`FuzzServe`), every call it makes checked against its rules | a compromised daemon's frames | M33 |
+| Waiting changes (`internal/waiting` `FuzzDecode`) and leases (`FuzzDecodeLease`), each signed again to reach past the signature | admins' copies and leases from gossip | M34 |
+| The root helper's protocol (`FuzzServe`), every call it makes checked against its rules | a compromised daemon's frames | M34 |
 
 The gate is 72 clean CPU-hours per input surface before a milestone closes, run
 by hand with `make fuzz-long` or `make fuzz-one` per target (`make fuzz-matrix`
 lists them; 6 h on 4 workers a run), against a corpus kept outside the repository.
 It does not run on CI: hours per input surface is far more hosted-runner time than
 the project wants to spend. So far it is recorded for `FuzzPayloads` alone (M11b,
-[12-validating.md](12-validating.md)); M33 runs it over every target. `make fuzz`
+[12-validating.md](12-validating.md)); M34 runs it over every target. `make fuzz`
 smoke-runs every target for 30 s each. OSS-Fuzz, once the project qualifies,
 would move the long runs onto someone else's hardware.
 
@@ -119,9 +119,9 @@ convergence when an `exit` role is withdrawn across a mesh; chaos on gossip path
 
 ## 5. Cryptographic review gates
 
-- Internal review of the audit scope before the audit (M33,
+- Internal review of the audit scope before the audit (M34,
   [15-security-review.md](15-security-review.md)).
-- Audit at M34 of the audit scope, by a model other than the one juist is
+- Audit at M35 of the audit scope, by a model other than the one juist is
   developed with: what [`audit-scope`](../audit-scope)
   places `core` or `in`, the code that decides who may do what, holds or derives a
   key, parses input from outside the membership, or runs as root. Every package
@@ -140,13 +140,14 @@ convergence when an `exit` role is withdrawn across a mesh; chaos on gossip path
   itself, in `models/`: enrollment, the pair key, catch-up, waiting
   changes, meeting an invite's host and replacing a log in ProVerif; the
   log's fork choice, epochs, holders, copies, compaction and freshness and
-  the pair key's exchange in TLA+ checked by TLC (`make models`); M34's
+  the pair key's exchange in TLA+ checked by TLC (`make models`); M35's
   audit checks them with the code.
 
 ## 6. Continuous regression metrics
 
-`make tcb`, in `make check`, holds the core (`types`, `trust/`) to 8 100 lines of
-code and reports the audit scope's size, which is measured, not budgeted:
+`make tcb`, in `make check`, holds the core (`types`, `trust/`) to 8 500 lines of
+code (8 100 until M33, whose fixes to fork choice took 250) and reports the
+audit scope's size, which is measured, not budgeted:
 features grow it, and each milestone's "Done" line in
 [05-roadmap.md](05-roadmap.md) records both. Comments and blank lines are not
 counted (since 2026-11-07; the "Done" lines before counted them, 11 047 lines

@@ -197,8 +197,8 @@ func TestNoRootCommandIsSuggestedForANameThatIsNoInterfaceOrHost(t *testing.T) {
 }
 
 // A change that withdraws authority, signed on a view juistd says is stale or
-// refused, is warned of: it wins over any later change that view lacks. Other
-// changes, and a fresh view, are not.
+// refused, is warned of: it may win over later changes that view lacks.
+// Other changes, and a fresh view, are not.
 func TestARevocationOnAStaleViewIsWarnedOf(t *testing.T) {
 	t.Parallel()
 	d := newDaemonDevice(t, nil)
@@ -217,12 +217,12 @@ func TestARevocationOnAStaleViewIsWarnedOf(t *testing.T) {
 		}
 	}
 	out := d.cli.mustRun("--socket", hoursAgo, "revoke", "laptop", "voucher", "--yes")
-	mustContain(t, out, warning+", last vouched for 3h ago; it undoes any later change missing here",
+	mustContain(t, out, warning+", last vouched for 3h ago; it may undo later changes missing here",
 		"hint: if it can wait, let this device catch up first")
 
 	d.mustRun("grant", "laptop", "voucher")
 	out = d.cli.mustRun("--socket", stale(0, true), "revoke", "laptop", "voucher", "--yes")
-	mustContain(t, out, warning+", which no admin device vouches for; it undoes any later change missing here")
+	mustContain(t, out, warning+", which no admin device vouches for; it may undo later changes missing here")
 
 	d.mustRun("grant", "laptop", "voucher")
 	if out := d.mustRun("revoke", "laptop", "voucher", "--yes"); strings.Contains(out, warning) {

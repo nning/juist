@@ -9,7 +9,7 @@ import "fmt"
 type SchemaVersion uint16
 
 // CurrentSchema is the schema this build implements.
-const CurrentSchema SchemaVersion = 25
+const CurrentSchema SchemaVersion = 26
 
 // SchemaSignedRotation is the first schema with identity rotation, its new
 // signing key signed over ([AUM.NewSigning]).
@@ -42,6 +42,11 @@ const SchemaPublicDERP SchemaVersion = 24
 // may take an address or range another member is retiring, which ends that
 // retirement.
 const SchemaTakeRetired SchemaVersion = 25
+
+// SchemaPairFS is the first schema whose builds draw a pair key's every
+// generation from an ML-KEM key the leader forgets, with a peer announcing
+// it; a network at it takes no generation without one.
+const SchemaPairFS SchemaVersion = 26
 
 // MinSchema is the lowest schema this build reads, where every record is
 // signed by ML-DSA alone.

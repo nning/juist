@@ -107,9 +107,11 @@ Linux and FreeBSD.
 Every WireGuard handshake mixes in a preshared key that a future quantum
 computer cannot recover, so traffic recorded today stays secret. Two devices
 start with a key derived from the [group secret](#log). When they sync the
-log, each encapsulates a secret to the other's ML-KEM-768 key, and they switch
-to a key that only the two of them hold. That key is renewed with every change
-to the members.
+log, one encapsulates a secret to the other's ML-KEM-768 key, the other to an
+ML-KEM-768 key drawn for this exchange alone and then forgotten, and they
+switch to a key that only the two of them hold. That key is renewed with every
+change to the members, and a device stolen later gives away its current and
+previous key alone.
 
 ## What juist takes from Tailscale {#tailscale}
 
@@ -166,9 +168,11 @@ of admins signed.
 Changes made at the same time on different devices are put into one order,
 and every device works out the same order. Changes that contradict each other
 are never resolved silently, with one exception: a change that takes
-authority away, such as a removal, wins. A real fork,
-where two histories disagree about who is a member, raises an alarm that an
-admin has to resolve.
+authority away, such as a removal, wins, unless the other change took away
+the votes it was signed with, or two checkpoints followed the other change
+and it needs nothing the removal takes away. A
+real fork, where two histories disagree about who is a member, raises an
+alarm that an admin has to resolve.
 
 Every change to the members replaces the network's group secret. The new
 secret is sealed to each member with

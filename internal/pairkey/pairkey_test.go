@@ -19,6 +19,11 @@ type member struct {
 	mlkem types.MLKEMKey
 	store *Store
 	epoch uint64
+
+	// build is the schema its build announces: one before SchemaPairFS
+	// runs the older exchange whatever its peer announces. schema is the
+	// network's.
+	build, schema types.SchemaVersion
 }
 
 var network = types.Hash{7}
@@ -37,7 +42,8 @@ func newMember(t testing.TB, group secrets.Secret, epochs ...uint64) *member {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := &member{priv: priv, keys: keys, mlkem: mk, store: NewStore()}
+	m := &member{priv: priv, keys: keys, mlkem: mk, store: NewStore(), build: types.CurrentSchema,
+		schema: types.SchemaPairFS - 1}
 	m.side.ID = priv.Public()
 	rand.Read(m.side.WG[:])
 	for _, e := range epochs {
@@ -50,7 +56,8 @@ func newMember(t testing.TB, group secrets.Secret, epochs ...uint64) *member {
 // env is m's view of its pair with peer.
 func (m *member) env(peer *member) *Env {
 	return &Env{Network: network, Self: m.side, Peer: peer.side, PeerMLKEM: peer.mlkem,
-		PeerStore: peer.store.ID(), Epoch: min(m.epoch, peer.epoch), Decap: m.keys.Decapsulate}
+		PeerStore: peer.store.ID(), Epoch: min(m.epoch, peer.epoch), PeerSchema: min(peer.build, m.build), Schema: m.schema,
+		Decap: m.keys.Decapsulate}
 }
 
 // send is m's signed message to peer, through the wire's encoding.
@@ -172,7 +179,7 @@ func TestAThirdMemberCannotDeriveThePairKey(t *testing.T) {
 	g := Group(seed, 1, l.side.WG, f.side.WG)
 	sl, _ := third.keys.Decapsulate(offer.CT)
 	sf, _ := third.keys.Decapsulate(answer.CT)
-	if derive(network, l.side.WG, f.side.WG, 1, 1, g, sl, offer.CT, sf, answer.CT) == want || g == want {
+	if derive(network, l.side.WG, f.side.WG, 1, 1, g, sl, offer.CT, offer.EK, sf, answer.CT) == want || g == want {
 		t.Fatal("a third member derived the pair key")
 	}
 	for _, m := range []Msg{offer, answer, commit} {

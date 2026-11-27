@@ -125,15 +125,36 @@ func TestTheRelayHoldsInvitesOnlyForMembers(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	if _, _, err := forward.Wait(ctx, r, [16]byte{1}, stranger.pub, stranger.sign); err == nil {
+	// Wait blocks once registered, so a registration refused is one that
+	// ends before its deadline.
+	refused := func(owner [32]byte, sign func([]byte) ([]byte, error)) bool {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_, _, err := forward.Wait(ctx, r, [16]byte{1}, owner, sign)
+		return err != nil && ctx.Err() == nil
+	}
+	if refused(host.pub, host.sign) {
+		t.Fatal("a member's own registration was refused")
+	}
+	if !refused(stranger.pub, stranger.sign) {
 		t.Fatal("a non-member waited at the relay")
 	}
-	// A member's signature made for another relay does not register here.
-	wrong := func(msg []byte) ([]byte, error) {
-		return host.sign(forward.Message([32]byte{9}, [16]byte{1}, [32]byte(msg[len(msg)-32:])))
-	}
-	if _, _, err := forward.Wait(ctx, r, [16]byte{1}, host.pub, wrong); err == nil {
-		t.Fatal("a signature bound to another relay registered")
+	nonceOf := func(msg []byte) [32]byte { return [32]byte(msg[len(msg)-32:]) }
+	for name, sign := range map[string]func([]byte) ([]byte, error){
+		"another key's": stranger.sign,
+		"another relay's": func(msg []byte) ([]byte, error) {
+			return host.sign(forward.Message([32]byte{9}, [16]byte{1}, nonceOf(msg)))
+		},
+		"another id's": func(msg []byte) ([]byte, error) {
+			return host.sign(forward.Message(r.CertHash, [16]byte{2}, nonceOf(msg)))
+		},
+		"another nonce's": func([]byte) ([]byte, error) {
+			return host.sign(forward.Message(r.CertHash, [16]byte{1}, [32]byte{}))
+		},
+	} {
+		if !refused(host.pub, sign) {
+			t.Errorf("a member's registration with %s signature waited at the relay", name)
+		}
 	}
 	// Nor does the host accept a relay whose certificate is not the one
 	// announced.

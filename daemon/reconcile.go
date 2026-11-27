@@ -592,7 +592,7 @@ func (d *Daemon) orphansLocked() (unrevoked, lost []string) {
 			continue
 		}
 		for _, h := range o.Records {
-			if slices.Contains(o.Unrevoked, h) {
+			if slices.Contains(o.Unrevoked, h) || slices.Contains(o.Settled, h) {
 				continue
 			}
 			// A checkpoint has nothing to redo.
@@ -645,6 +645,16 @@ func describeLost(aum types.AUM, who string) string {
 	switch {
 	case aum.Kind == types.KindAddNode && aum.Node != nil:
 		return "the admission of " + cmp.Or(aum.Node.Name, aum.Node.Identity.ShortString())
+	case aum.Kind == types.KindRemoveNode:
+		return "the removal of " + who
+	case aum.Kind == types.KindRemoveAdminKey:
+		return "the removal of the admin key " + who
+	case aum.Kind == types.KindSetQuorum && aum.Quorum != nil:
+		return fmt.Sprintf("the change of the quorum to %d", *aum.Quorum)
+	case aum.Kind == types.KindSetVouchers && aum.Vouchers != nil:
+		return fmt.Sprintf("the change of the vouching threshold to %d", *aum.Vouchers)
+	case aum.Kind == types.KindSetHolder && aum.Holder != nil:
+		return "the change of the rule for " + aum.Holder.Name
 	case aum.Kind == types.KindSetNodeRoutes:
 		return "the change of " + who + "'s roles"
 	case aum.Kind == types.KindAddAdminKey && aum.Admin != nil:

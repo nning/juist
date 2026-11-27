@@ -3,6 +3,7 @@ package host
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"net"
 	"net/netip"
@@ -79,14 +80,46 @@ func TestTheGuestRequiresTheAdminsAdmission(t *testing.T) {
 	records := network(t, admin, g)
 	head := records[len(records)-1].Hash()
 	genesis := records[0].Hash()
-	sign := func(key types.PrivateIdentity, head types.Hash) func(*enroll.JoinRequest) *enroll.Admission {
+	stranger, _ := types.GenerateIdentity()
+	signFor := func(key types.PrivateIdentity, network, head types.Hash, guest *types.Identity) func(*enroll.JoinRequest) *enroll.Admission {
 		return func(req *enroll.JoinRequest) *enroll.Admission {
-			a, err := enroll.SignAdmission(key, genesis, head, req.Identity)
+			who := req.Identity
+			if guest != nil {
+				who = *guest
+			}
+			a, err := enroll.SignAdmission(key, network, head, who)
 			if err != nil {
 				t.Fatal(err)
 			}
 			return a
 		}
+	}
+	sign := func(key types.PrivateIdentity, head types.Hash) func(*enroll.JoinRequest) *enroll.Admission {
+		return signFor(key, genesis, head, nil)
+	}
+	damaged := func(req *enroll.JoinRequest) *enroll.Admission {
+		a := sign(admin, head)(req)
+		a.Sig[0] ^= 1
+		return a
+	}
+	// Another admin key's Ed25519 signature beside this admin's ML-DSA one:
+	// each half verifies, as where the admin's ML-DSA key alone is lost.
+	mixed := func(req *enroll.JoinRequest) *enroll.Admission {
+		a := &enroll.Admission{Admin: other.Public(), Network: genesis, Head: head, Guest: req.Identity,
+			Signing: admin.SigningKey()}
+		b := append([]byte(types.LabelEnrollAdmission+"\x00"), a.Admin[:]...)
+		b = append(append(append(b, a.Network[:]...), a.Head[:]...), a.Guest[:]...)
+		msg := sha256.Sum256(append(b, a.Signing[:]...))
+		var err error
+		if a.Sig, err = other.Sign(msg[:]); err != nil {
+			t.Fatal(err)
+		}
+		_, pq, err := admin.SignBoth(msg[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.MLDSA = *pq
+		return a
 	}
 	for _, tc := range []struct {
 		name      string
@@ -97,6 +130,10 @@ func TestTheGuestRequiresTheAdminsAdmission(t *testing.T) {
 		{"none", func(*enroll.JoinRequest) *enroll.Admission { return nil }, "sent no admission"},
 		{"another key's", sign(other, head), "not the admin's admission"},
 		{"for a head off the chain", sign(admin, types.Hash{9}), "not the one the admin admitted"},
+		{"for another device", signFor(admin, genesis, head, new(stranger.Public())), "not the admin's admission"},
+		{"for another network", signFor(admin, types.Hash{9}, head, nil), "not the admin's admission"},
+		{"with a damaged signature", damaged, "not the admin's admission"},
+		{"another key's beside the admin's ML-DSA signature", mixed, "not the admin's admission"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, err := Listen(Options{Addrs: func(port uint16) []netip.AddrPort {

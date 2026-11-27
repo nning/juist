@@ -65,12 +65,22 @@ The exchange (`internal/pairkey`, `daemon/pairkeys.go`) keeps these rules:
   keyring, since a seed answers no gossip or discovery.
 - **A pair key next.** In log sync the member with the lower WireGuard key
   leads four signed messages, each naming both members, their WireGuard keys
-  and both stores: it encapsulates to the follower's ML-KEM key, the follower
-  encapsulates back and confirms, the leader commits with its own
-  confirmation. The key is HKDF over both ML-KEM secrets, salted with the
-  group key of the leader's epoch and bound to the network, both WireGuard
-  keys and both ciphertexts, so no third member derives it, the group secret
-  included. Every rise of the pair's epoch starts a new generation.
+  and both stores: it encapsulates to the follower's ML-KEM key and draws an
+  ML-KEM key for the generation, the follower encapsulates to that and
+  confirms, the leader commits with its own confirmation. The key is HKDF
+  over both ML-KEM secrets, salted with the group key of the leader's epoch
+  and bound to the network, both WireGuard keys, both ciphertexts and the
+  drawn key, so no third member derives it, the group secret included.
+  Every rise of the pair's epoch starts a new generation.
+- **Forgotten once answered.** The drawn key's secret lives in memory alone
+  and goes once the answer is opened, so a device stolen later opens no
+  generation it no longer holds; a restart drops an offer in flight, and
+  the leader starts the generation again. With a peer whose announced
+  schema is below 26 (`types.SchemaPairFS`), whose strict decoder refuses
+  the drawn key, the follower encapsulates to the leader's own ML-KEM key
+  instead, under another label; a follower refuses that from a leader
+  announcing 26, and a network at 26 takes it from no one. A generation made
+  so is replaced once both announce 26.
 - **Bound to WireGuard keys.** A pair key holds while both WireGuard keys and
   the peer's store are those it was made with. An identity rotation keeps it,
   so a member that slept through one reaches the rotated device. No

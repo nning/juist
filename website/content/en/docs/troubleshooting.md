@@ -236,10 +236,10 @@ warns that no changes apply until juist is updated. See
 
 You are removing a device or an admin key, or taking authority away, while
 juistd's view of the network is stale: no voucher has vouched for it lately.
-A change that withdraws authority wins over changes made meanwhile that this
-device has not seen, and undoes them. Where the change can wait, bring the
-device back in touch with a voucher first. Where it cannot, as for a stolen
-device, go ahead, and redo what it undoes.
+A change that withdraws authority can win over changes made meanwhile that
+this device has not seen, and undo them; where it loses to them, `juist
+status` names it for an admin to redo. Where the change can wait, bring the device back in touch with a voucher first. Where
+it cannot, as for a stolen device, go ahead, and redo what it undoes.
 
 ### `warning: nas fell too far behind to reach this device`
 

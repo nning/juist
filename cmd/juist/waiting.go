@@ -145,7 +145,7 @@ func (a *app) openWaiting(auth *log.Authority, raw [][]byte) ([]waitingChange, e
 			if err != nil {
 				break
 			}
-			i := slices.IndexFunc(out, func(w waitingChange) bool { return w.aum.SigHash() == c.ID })
+			i := slices.IndexFunc(out, func(w waitingChange) bool { return w.aum.SigHash() == aum.SigHash() })
 			if i < 0 {
 				bare := aum
 				bare.Signatures = nil

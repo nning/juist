@@ -86,59 +86,67 @@ func copyGroups(r reader, hashes []types.Hash) ([][]types.Hash, error) {
 }
 
 // pickPrimary applies fork choice to valid siblings of parent, in order:
-//  1. a branch loses to a sibling whose branch removes the admin keys a
-//     record on it stands by, so a removed key cannot undo its own removal;
-//     this is weighed against every sibling before the other rules, which
-//     rank only the branches it leaves;
-//  2. a revocation beats anything else;
-//  3. the lower hash wins, from [types.SchemaContentForkChoice] on the lower
+//  1. a branch loses to a sibling whose branch withdraws the authority a
+//     record on it stands by (removes its admin keys, raises the quorum past
+//     its votes, or gives a holder fewer votes), so that no authority undoes
+//     its own withdrawal; this is weighed against every sibling before the
+//     other rules, which rank only the branches it leaves;
+//  2. a branch holding a checkpoint with another after it beats one that
+//     does not: devices may have compacted past the fork, and refuse the
+//     other;
+//  3. a revocation beats anything else;
+//  4. the lower hash wins, from [types.SchemaContentForkChoice] on the lower
 //     [types.AUM.SigHash].
 //
 // Signature weight is deliberately not a rule: it would let one quorum outbid
 // another by collecting extras. mutual are the siblings the log cannot settle
 // against the winner, which the caller alarms on rather than choosing: two
-// branches each removing a key that signed the other, or every branch undone
-// by another.
-func pickPrimary(r reader, candidates []candidate, parent *State) (_ candidate, mutual map[types.Hash]bool, _ error) {
+// branches each withdrawing authority the other stands by, or every branch
+// undone by another. won is what the winner's branch withdraws.
+func pickPrimary(r reader, candidates []candidate, parent *State) (_ candidate, mutual map[types.Hash]bool, won *branchKeys, _ error) {
 	// Walking each branch on a chain without forks makes resolution quadratic.
 	if len(candidates) == 1 {
-		return candidates[0], nil, nil
+		return candidates[0], nil, nil, nil
 	}
 	keys := make([]branchKeys, len(candidates))
-	removes := false
+	withdraws := false
 	budget := maxOrphanRecords
 	for i := range candidates {
 		k, err := keysOfBranch(r, candidates[i], parent, false, &budget)
 		if err != nil {
-			return candidate{}, nil, err
+			return candidate{}, nil, nil, err
 		}
 		keys[i] = k
-		removes = removes || len(k.removed) > 0
+		withdraws = withdraws || k.mayWithdraw
 	}
-	// Signers need states to tell; only collect them if some branch removes a
-	// key.
-	if removes {
+	// Signers need states to tell; only collect them if some branch may
+	// withdraw authority.
+	if withdraws {
 		budget = maxOrphanRecords
 		for i := range candidates {
 			k, err := keysOfBranch(r, candidates[i], parent, true, &budget)
 			if err != nil {
-				return candidate{}, nil, err
+				return candidate{}, nil, nil, err
 			}
 			keys[i] = k
 		}
 	}
-	// undone reports whether a record of the branch at i stands by keys the
-	// branch at j removes.
+	// undone reports whether a record of the branch at i stands by authority
+	// the branch at j withdraws.
 	undone := func(i, j int) bool {
-		return len(keys[j].removed) > 0 && slices.ContainsFunc(keys[i].signed, func(s signedRecord) bool {
-			return s.undoneBy(keys[j].removed)
+		return keys[j].withdraws() && slices.ContainsFunc(keys[i].signed, func(s signedRecord) bool {
+			return s.undoneBy(&keys[j])
 		})
 	}
 	lower := func(c, b *candidate) bool { return c.hash.Compare(b.hash) < 0 }
 	if byContent(parent) {
 		lower = func(c, b *candidate) bool { return c.sigHash.Compare(b.sigHash) < 0 }
 	}
-	ranks := func(c, b *candidate) bool {
+	ranks := func(i, j int) bool {
+		if keys[i].compacted != keys[j].compacted {
+			return keys[i].compacted
+		}
+		c, b := &candidates[i], &candidates[j]
 		rev, bRev := parent.Revokes(&c.aum), parent.Revokes(&b.aum)
 		return rev && !bRev || rev == bRev && lower(c, b)
 	}
@@ -153,7 +161,7 @@ func pickPrimary(r reader, candidates []candidate, parent *State) (_ candidate, 
 	}
 	best := -1
 	for i := range candidates {
-		if (!out[i] || cycle) && (best < 0 || ranks(&candidates[i], &candidates[best])) {
+		if (!out[i] || cycle) && (best < 0 || ranks(i, best)) {
 			best = i
 		}
 	}
@@ -161,14 +169,35 @@ func pickPrimary(r reader, candidates []candidate, parent *State) (_ candidate, 
 	for i := range candidates {
 		mutual[candidates[i].hash] = i != best && (cycle || undone(i, best) && undone(best, i))
 	}
-	return candidates[best], mutual, nil
+	return candidates[best], mutual, &keys[best], nil
 }
 
-// branchKeys are the admin keys a branch's records remove, and what each of
+// branchKeys are the authority a branch's records withdraw, and what each of
 // them was signed with.
 type branchKeys struct {
 	removed map[types.Identity]bool
-	signed  []signedRecord
+
+	// quorum is the highest a record on the branch raises it to, zero for
+	// none.
+	quorum uint32
+
+	// holders are the holder policies records on the branch withdraw votes
+	// by, each holder's least.
+	holders map[string]types.HolderPolicy
+
+	// mayWithdraw is set where a record might withdraw authority, before
+	// states tell.
+	mayWithdraw bool
+
+	// compacted is set where the branch holds a checkpoint with another
+	// after it.
+	compacted bool
+
+	signed []signedRecord
+}
+
+func (k *branchKeys) withdraws() bool {
+	return len(k.removed) > 0 || k.quorum > 0 || len(k.holders) > 0
 }
 
 // A signedRecord is a record's signatures, any copy's, and the state it
@@ -180,21 +209,47 @@ type signedRecord struct {
 	at     *State
 }
 
-// undoneBy reports whether the record stands only by keys in removed: one it
-// requires, or a vote without which the rest fall short of quorum, those keys
-// taken together.
-func (s signedRecord) undoneBy(removed map[types.Identity]bool) bool {
+// undoneBy reports whether the record stands only by authority w withdraws:
+// a key it requires that w removes, or votes that, without the keys w
+// removes and under the quorum and holder votes w sets, fall short of quorum.
+func (s signedRecord) undoneBy(w *branchKeys) bool {
 	if s.at == nil {
-		return slices.ContainsFunc(slices.Collect(maps.Keys(s.signed)), func(id types.Identity) bool { return removed[id] })
+		return slices.ContainsFunc(slices.Collect(maps.Keys(s.signed)), func(id types.Identity) bool { return w.removed[id] })
 	}
-	if slices.ContainsFunc(SelfSigners(s.aum), func(id types.Identity) bool { return s.signed[id] && removed[id] }) {
+	if slices.ContainsFunc(SelfSigners(s.aum), func(id types.Identity) bool { return s.signed[id] && w.removed[id] }) {
 		return true
 	}
-	return types.CountVotes(s.at.Admins(), func(x types.Identity) bool { return s.signed[x] && !removed[x] }) < s.at.quorum
+	admins := s.at.Admins()
+	for i := range admins {
+		if p, ok := w.holders[admins[i].Holder]; ok && admins[i].Holder != "" {
+			admins[i].Votes, admins[i].Needed = p.Votes, p.Needed
+		}
+	}
+	return types.CountVotes(admins, func(x types.Identity) bool { return s.signed[x] && !w.removed[x] }) < max(s.at.quorum, w.quorum)
 }
 
-// keysOfBranch collects branchKeys (signatures only withSigners) over every
-// stored record from root on, within budget.
+// withdrawn notes what a record applied to at withdraws.
+func (k *branchKeys) withdrawn(at *State, a *types.AUM) {
+	if !at.Revokes(a) {
+		return
+	}
+	switch a.Kind {
+	case types.KindSetQuorum:
+		k.quorum = max(k.quorum, *a.Quorum)
+	case types.KindSetHolder:
+		p := *a.Holder
+		if q, ok := k.holders[p.Name]; ok {
+			p.Votes, p.Needed = min(p.Votes, q.Votes), max(p.Needed, q.Needed)
+		}
+		if k.holders == nil {
+			k.holders = map[string]types.HolderPolicy{}
+		}
+		k.holders[p.Name] = p
+	}
+}
+
+// keysOfBranch collects branchKeys (signatures and what states tell only
+// withSigners) over every stored record from root on, within budget.
 func keysOfBranch(r reader, root candidate, parent *State, withSigners bool, budget *int) (branchKeys, error) {
 	k := branchKeys{removed: map[types.Identity]bool{}}
 	needed := withSigners && byContent(parent)
@@ -203,8 +258,10 @@ func keysOfBranch(r reader, root candidate, parent *State, withSigners bool, bud
 		// parent is the state the record applies to, nil below one that
 		// does not apply.
 		parent *State
+		// checkpoints counts those above it on the branch, up to two.
+		checkpoints int
 	}
-	stack := []group{{root.copies, parent}}
+	stack := []group{{root.copies, parent, 0}}
 	for len(stack) > 0 {
 		g := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
@@ -234,8 +291,22 @@ func keysOfBranch(r reader, root candidate, parent *State, withSigners bool, bud
 		if aum.Kind == types.KindDisable {
 			continue
 		}
-		if aum.Kind == types.KindRemoveAdminKey {
+		// Nothing below an upgrade past this build is verified, so nothing
+		// there counts; the upgrade itself does.
+		if aum.Kind == types.KindSchemaUpgrade && *aum.Schema > types.CurrentSchema {
+			children = nil
+		}
+		checkpoints := g.checkpoints
+		if aum.Kind == types.KindCheckpoint {
+			checkpoints = min(checkpoints+1, 2)
+			k.compacted = k.compacted || checkpoints == 2
+		}
+		switch aum.Kind {
+		case types.KindRemoveAdminKey:
 			k.removed[*aum.Subject] = true
+			k.mayWithdraw = true
+		case types.KindSetQuorum, types.KindSetHolder:
+			k.mayWithdraw = true
 		}
 		var next *State
 		switch {
@@ -245,6 +316,7 @@ func keysOfBranch(r reader, root candidate, parent *State, withSigners bool, bud
 		default:
 			at := g.parent.at(*aum.Prev)
 			k.signed = append(k.signed, signedRecord{&aum, signed, at})
+			k.withdrawn(at, &aum)
 			if n, err := at.apply(&aum, g.copies[0], applyChain); err == nil {
 				next = n
 			}
@@ -254,7 +326,7 @@ func keysOfBranch(r reader, root candidate, parent *State, withSigners bool, bud
 			return k, err
 		}
 		for _, c := range groups {
-			stack = append(stack, group{c, next})
+			stack = append(stack, group{c, next, checkpoints})
 		}
 	}
 	return k, nil

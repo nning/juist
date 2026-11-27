@@ -20,9 +20,10 @@ DoAnnounceToL == AnnounceToL /\ took' = NoMsg
 DoAnnounceToF == AnnounceToF /\ took' = NoMsg
 DoKeepF == KeepF /\ took' = NoMsg
 DoRestoreF == RestoreF /\ took' = NoMsg
+DoRestartL == RestartL /\ took' = NoMsg
 
 TraceSpec == Init /\ took = NoMsg /\
   [][DoTakeL \/ DoTakeF \/ DoSendL \/ DoSendF \/ DoAdvance \/ DoProbe \/ DoBump \/ DoResetF \/ DoResetL
-     \/ DoAnnounceToL \/ DoAnnounceToF \/ DoKeepF \/ DoRestoreF]_<<vars, took>>
+     \/ DoAnnounceToL \/ DoAnnounceToF \/ DoKeepF \/ DoRestoreF \/ DoRestartL]_<<vars, took>>
 
 =============================================================================

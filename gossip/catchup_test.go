@@ -246,6 +246,7 @@ func TestOnlyAMemberAheadRefuses(t *testing.T) {
 	}
 
 	behind := newTestNodeTimeout(t, p.peer.log.network, 2, mustSecret(t), 2*time.Second)
+	behind.log.onceListed(p.sleeper)
 	p.setSleeperMember(lists(behind))
 	if err := p.sleeper.node.CatchUpWith(t.Context(), behind.addr()); err == nil || errors.Is(err, ErrCatchUpRefused) {
 		t.Errorf("a refusal by a member not ahead: %v, want a failure that is not a refusal", err)
@@ -582,6 +583,23 @@ func TestACatchUpProofMustBeFreshAndOwn(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A node's own proof, reflected back to it, is granted nothing, though its
+// log lists it.
+func TestAProofInTheRespondersOwnNameGetsNothing(t *testing.T) {
+	p := newCatchUpPair(t)
+	p.setPeerMember(lists(p.sleeper, p.peer))
+	c, nonce := rawAsk(t, p.peer)
+	id := p.peer.id
+	sig, pq, err := p.peer.priv.SignBoth(catchUpProofBytes(p.peer.log.network, nonce, id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeCatchUp(c, &catchUpMsg{Step: stepProof, Identity: &id, Sig: &sig, MLDSA: pq}); err != nil {
+		t.Fatal(err)
+	}
+	hangsUp(t, c, "the responder's own proof")
 }
 
 // An ask counts against the budget for connections that have said nothing

@@ -251,7 +251,9 @@ message means and what to do.
 - **Revocation** is eventually consistent; the freshness TTL (48 h) bounds how
   long a partitioned device can keep a removed peer.
 - **Post-quantum:** every WireGuard handshake mixes in a preshared key, one
-  each two devices exchange by ML-KEM-768; group secrets are hybrid
+  each two devices exchange by ML-KEM-768, one side to a key drawn for the
+  exchange and then forgotten, so a device stolen later opens no key it has
+  replaced; group secrets are hybrid
   X25519 + ML-KEM-768; every change and message is signed with ML-DSA-44;
   joining agrees a key by ML-KEM-768; TLS between juist's
   own ends is 1.3 with X25519MLKEM768 alone.

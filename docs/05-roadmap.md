@@ -321,7 +321,7 @@ withdrawn, and returning to direct traffic after `off`. Core 11 014 lines,
 audit scope 36 069, measured after it with `make tcb`.
 
 An Android app that joins a network as a member from anywhere, reaches the
-others and sends its internet through an exit node, with none of the roles. It comes before the audit, so that M34 covers the app's key
+others and sends its internet through an exit node, with none of the roles. It comes before the audit, so that M35 covers the app's key
 custody and its in-process API; the full app is M26.
 
 - **Joining.** The invite's link scanned as a QR code, which `juist invite`
@@ -728,7 +728,7 @@ put juist at 65 % of the phone's battery use by the afternoon (2026-10-12):
 too much to leave it on, which is what a VPN is for. The core runs on a
 phone at a laptop's pace, and some of what it does costs more there. Before
 the names on Android (M23), which are of little use on an app that cannot
-stay on, and before the audit, so that M34 covers what changes.
+stay on, and before the audit, so that M35 covers what changes.
 
 **Done** on 2026-10-21, reviewed (M21 reviews 1 to 3, the second in
 thirteen rounds, each round's fixes attacked again), validated by a real
@@ -835,7 +835,7 @@ named by hand. Both ends meet at the device's own relay instead: it sends
 every peer whose home it cannot reach there, and members keep a connection
 to it, so that one relay named on 443, the ingress's by itself, is enough.
 Relays forwarding for one another is the alternative should that fall short.
-Before the audit, so that M34 covers it, and not started before M21 is
+Before the audit, so that M35 covers it, and not started before M21 is
 validated and the refactoring
 ([temp/20261019-refactoring.md](temp/20261019-refactoring.md)) is done.
 
@@ -866,7 +866,7 @@ The Android app resolved none of the network's names: with a DNS server set,
 for an exit node, which then answered them all. A name for members alone
 (M16) was out of the phone's reach, and a published name resolved to the
 ingress, not the tunnel. Taken from the full app (M26), and before the audit,
-so that M34 covers a resolver that sees every lookup the phone makes.
+so that M35 covers a resolver that sees every lookup the phone makes.
 
 **Done** on 2026-10-24, reviewed (M23 reviews 1 to 3, the third attacking
 the fixes of the first two again), validated in the Android 16 emulator by
@@ -948,7 +948,7 @@ tried by hand, as the emulator's resolver answers no TLS and every TTL as
 ## M24 — Boundaries on a host
 
 What one network's daemon, the LAN and a local user can reach on a host
-running juist, closed before the audit, so that M34 covers it.
+running juist, closed before the audit, so that M35 covers it.
 
 **Done** on 2026-10-31, reviewed (M24 reviews 1 and 2, the second
 attacking the first's fix and the boundary between instances again),
@@ -1047,7 +1047,7 @@ reached it both ways, and its package was removed cleanly:
 Discovery multicast across the overlay: mDNS, SSDP, WS-Discovery, LLMNR,
 LAN games. The overlay counts as one link for them. Multicast routing,
 streaming and broadcast are out of scope; broadcast has no address to go to
-while every overlay address is a host prefix. Before the audit, so that M34
+while every overlay address is a host prefix. Before the audit, so that M35
 covers the unwrapping, which parses what members send.
 
 **Done** on 2026-10-31, reviewed (M25 reviews 1 to 5, the second and the
@@ -1207,7 +1207,7 @@ filter, and no phone meets a FreeBSD member.
 
 The full Android app, on M10's, once M10's exit criteria are met: M6b's
 subnet routes through `VpnService` routes and M13's HTTPS alone, released
-as the app is now. Before the audit, so that M34 covers the routes a phone
+as the app is now. Before the audit, so that M35 covers the routes a phone
 takes.
 
 A real phone's day on mobile data, where M21's and M23's ran on Wi-Fi,
@@ -1328,7 +1328,7 @@ A network whose every member is an Android phone, created, invited to,
 governed and kept fresh from the app, whose members reach each other without
 a VPS: a family's phones, and a peer-to-peer chat between them. A relay
 member stays the answer that always works; this plan makes it unnecessary
-where the networks the phones are on allow it. Before the audit, so that M34
+where the networks the phones are on allow it. Before the audit, so that M35
 covers admin keys on a phone. A phone as exit node or as relay is not
 planned.
 
@@ -1429,7 +1429,7 @@ only way to need none.
    deadline; devices not yet told still send there, which the CLI warns of
    and an approval says.
 
-The chat is M36's, whose store holds a message for a phone that is off on
+The chat is M37's, whose store holds a message for a phone that is off on
 the members that are on.
 
 - **Exit criteria:** (1) in `mobile`'s tests, a phone's core founds a
@@ -1540,12 +1540,12 @@ wakes. Reviewed in eight rounds: each part as it landed (three and two),
 the closing one (review 3) over M30's commits alone, replayed onto
 M30, and two follow-ups, the second faulting the first's fix, which
 was reverted and its limit said (review 5); validated by `make ci-vm` at
-7bc4157, stage by stage ([12-validating.md](12-validating.md), "The last
+M30, stage by stage ([12-validating.md](12-validating.md), "The last
 privileged run"), `make android-smoke` in the emulator, and by hand on the
 supervised phone (Android 15) on 2026-11-25: a sound through an exit node,
 on LTE, and after the screen was off a long time, and a sound and a daily
 limit on Wi-Fi with juist's names on and off. Family Link's lock and the
-relay's keepalive moved to M38. Core 8 098 lines, audit scope 29 395,
+relay's keepalive moved to M39. Core 8 095 lines, audit scope 29 397,
 measured after it (2026-11-25).
 
 What the app does on a phone Google's Family Link supervises, beside M26's
@@ -1574,7 +1574,7 @@ user's choice Fedora with GNOME alone, passed by hand on 2026-11-20. Core
 
 An icon in the desktop's status bar, as Tailscale's on Linux (`tailscale
 systray`): the state at a glance, and what a laptop's user changes on the
-move without a terminal. Before the audit, so that M34 covers what it asks
+move without a terminal. Before the audit, so that M35 covers what it asks
 of the control socket.
 
 - **The icon** shows connected, an exit node in use, or a warning of `juist
@@ -1665,7 +1665,7 @@ joins WireGuard's published models (Tamarin, CryptoVerif).
 - **Model and code:** traces the log's model generates are replayed against
   `trust/log`'s validator; each protocol model names the labels and
   transcript fields it stands for, and a test fails where the code's differ.
-- **Left out:** `aead` and `addrkey`, standard constructions M33 reads line
+- **Left out:** `aead` and `addrkey`, standard constructions M34 reads line
   by line; the computational strength of the SPAKE2 and ML-KEM combiner,
   which a symbolic model takes as given; code-level proof (Gobra).
 - **Decided:** ProVerif for the pair key too, one tool for both protocols;
@@ -1685,15 +1685,38 @@ joins WireGuard's published models (Tamarin, CryptoVerif).
   run, its tool versions and what did not run recorded in
   [12-validating.md](12-validating.md).
 
-## M33 — The internal security review
+## M33 — The models, put to use
 
-The review [15-security-review.md](15-security-review.md) plans, over the
-audit scope as M17 to M32 leave it, so that M34's audit goes to what a
-reader cannot find, and M32's models beside the code they stand for. It
-starts from the models and the fuzzing:
+**Done** on 2026-11-27: the three fork-choice findings decided against the
+models, a lost change settled once the chain held it, no authority undoing
+its own withdrawal, and checkpoints past a fork outranking what was
+released below them, residual weakness 14 keeping the late change that
+withdraws what the chain stood on; residual weaknesses 10 and 12 closed,
+the pair key moving to schema 26; the log's model completed, its new kinds
+and witnesses replayed against `trust/log`, which found a lost upgrade past
+a build stalling that build's sync, fixed; the timing sweep and a test for
+each of the 73 checks the protocol models rest on; the combiner argued from
+the literature; `make models` unattended; the rule in AGENTS.md. Reviewed in
+3 rounds: the closing one over the whole diff, which found unsigned records
+below a lost upgrade undoing a removal (critical, introduced by this
+milestone's own fix and fixed), its follow-up finding the fix had dropped
+the upgrade's own signatures (critical, fixed), and the second follow-up
+confirming nothing above minor. Validated by `make models` and `make ci-vm`
+at M33 ([12-validating.md](12-validating.md), "The last privileged
+run"). Exit criteria (1) to (6) passed, (1) with weakness 14's residue,
+(4) with residual weakness 20, a conflict that needs an admission to clear.
+Core 8 384 lines (budget raised to 8 500), audit scope 29 814, measured
+after it (2026-11-27).
 
-- **The models, extended** before the review, as a part landing on its
-  own: the log's with holders of several keys, copies of one record and
+Before the internal review and the audit, so that both read the code as
+the models leave it: the models extended to what juist runs, the
+fork-choice findings decided against them, the two residual weaknesses
+they show a way out of closed, the models run where they cost less and
+reach further, what a symbolic model cannot see checked another way, and
+a rule that keeps a model beside every protocol to come.
+
+- **The models, extended,** landed on its own and reviewed in 2 rounds:
+  the log's with holders of several keys, copies of one record and
   juistd's own rule for compacting; the pair key's exchange as a state
   machine in TLA+, across loss, repeats, epoch bumps, store resets and a
   store restored; catch-up, waiting changes, a relay's and the DHT's part
@@ -1701,17 +1724,22 @@ starts from the models and the fuzzing:
   in ProVerif. Each names its labels and fields for a test to hold the
   code to, and the pair key's traces are replayed against
   `internal/pairkey` as the log's are against `trust/log`.
-- **Fuzzing.** No `fuzz-long` run over every target is recorded in
-  [12-validating.md](12-validating.md).
 - **A settled orphan that alarms later,** found in M19's review: a change
   that lost fork choice and was redone is probed against the head as it is
   now, so once a later change removes its subject it reads as a conflict,
   and every device that holds it alarms for good, a compaction included,
   which an alarm refuses. A lost admission alarms the moment it is redone,
-  its device being a member by then (M32's model). To decide: what an orphan is probed against, so
-  that a later change settles nothing it already settled, while two changes
-  made at once that disagree still alarm
-  (`TestConflictingConcurrentRecordsAlarm`).
+  its device being a member by then (M32's model). Decided and done: a lost
+  record whose change the chain holds in effect at any point past the fork
+  is settled for good; a lost change that withdraws nothing is probed
+  against the chain as it stood after the record it lost to, a revocation
+  against the head as before, so two changes made at once that disagree
+  still alarm (`TestConflictingConcurrentRecordsAlarm`) and what comes
+  later reopens nothing (`TestARedoneAdmissionSettles`,
+  `TestARedoneChangeStaysSettledPastItsSubjectsRemoval`,
+  `TestALostChangeIsJudgedBesideTheChangeItLostTo`,
+  `TestARedoneRevocationStaysSettled`; `Log.cfg`'s
+  `ExtendingRaisesNoAlarm`).
 - **A record released below a compaction,** found in M19's review: refused
   where devices compacted, taken by fork choice where they did not, with no
   alarm on either side. To decide: how the split is made known on both
@@ -1723,7 +1751,19 @@ starts from the models and the fuzzing:
   gathering votes is (`LogCompactHeardLate.cfg`); under that rule, with
   every record taken in by its author's device as it is signed, it finds
   none (`LogCompactHeard.cfg`), reading each device's head as it is, where
-  juistd reads it as last heard.
+  juistd reads it as last heard. Decided and done: fork choice ranks a
+  branch holding a checkpoint with another after it above one that does
+  not, after the rule that no authority undoes its own withdrawal and before
+  the revocation's: a device that did not compact then holds the head one
+  that did, and names the lost change to be redone
+  (`TestAChangeReleasedBelowACompactionLoses`, `LogCompactLate.cfg`). This
+  ranks checkpoints above a revocation, which the rule meant to keep minted
+  ones from doing: those minted by keys that lost their quorum are on a
+  branch ruled out first (`TestMintedCheckpointsDoNotUndoARevocation`), and
+  a quorum that kept it can do anything. A late change that withdraws
+  authority the chain past it stood on still wins where devices did not
+  compact, as residual weakness 14 says (`LogCompactAgreement.cfg`,
+  `LogCompactHeardLate.cfg`).
 - **A raise undone by a ground revocation,** found in M19's review: of two
   revocations at one parent the lower `SigHash` wins, so the keys a raised
   quorum or a holder's fewer votes stripped can sign a removal beside the
@@ -1732,7 +1772,128 @@ starts from the models and the fuzzing:
   ("A removed key cannot undo its removal"). A removed key can also sign a
   revocation beside its removal, which loses yet is named to be redone and
   holds compaction back until an admin does. TLC finds the first
-  (`models/log/LogForgeRaise.cfg`).
+  (`models/log/LogForgeRaise.cfg`). Done: rule 1 weighs every authority a
+  branch withdraws, a raised quorum and a holder's fewer votes beside
+  removed keys, and a revocation that stands only by what the winner
+  withdraws is lost, not to be redone (`TestARaiseHoldsAgainstTheKeysItStrips`,
+  `TestFewerVotesHoldAgainstTheHolder`,
+  `TestARemovedKeysRevocationIsNotNamedToBeRedone`; `LogForgeRaise.cfg`
+  holds).
+- **A waiting change named without its content** (residual weakness 10),
+  done: a change's ID hashed its record, so a daemon carrying one whose
+  record holds no epoch record, as removing an admin key, learned which by
+  trying each candidate (`models/waiting.pv`'s weak secret). Decided: the
+  ID is SHA-256 of `juist/waiting-id/v1`, a salt and the record's SigHash;
+  the salt is derived by HKDF from the seed of the key handing the copy on,
+  over the SigHash, so that its copies of one change keep one ID and a
+  later one replaces the last where it is held, and it is sealed before the
+  record in the body, under a context of its own (`juist/waiting-body/v2`).
+  Readers check the ID against the salt and record they open; copies by
+  different keys are one change by their record's SigHash. No schema
+  raise: the outside is as before, so older daemons carry the new copies
+  unread, and readers still open a copy sealed before salts, named by its
+  SigHash under the old context; no carrier can turn a salted copy into
+  one, as the two contexts open each other's keys and bodies to nothing.
+  An older build's admin commands do not list a salted copy, so the admin
+  devices update together. `waiting.pv` proves the weak secret, with the
+  older form beside it.
+- **Forward secrecy for the pair key** (residual weakness 12), landed: the
+  follower encapsulates to an ML-KEM-768 key the leader draws per
+  generation and forgets once it opens the answer, so a device stolen later
+  opens no generation it no longer holds, as `models/pairkey-fs.pv` proves.
+  `PairKey.tla` takes the drawn key and the leader's restarts in, and its
+  traces are replayed against `internal/pairkey` as before. Decided: a
+  restart between offer and commit loses the offer, whose drawn key is never
+  kept; the leader starts the generation again past it, and the pair stays
+  on the key it had, the follower moving only on a commit. A pair with an
+  older build keeps today's exchange: schema 26 (`types.SchemaPairFS`), as
+  a peer announces it, decides, since strict decoders refuse the drawn key;
+  a follower takes an offer without one only from a leader announcing less,
+  so two newer builds are held to the older exchange only while a member in
+  their path withholds each one's announcement from the other. Its own label
+  and transcript bind which exchange made a key, an offer stripped of its
+  key fails its signature, a generation of the older exchange is replaced
+  once both announce 26, and a network raised to 26 takes the older
+  exchange from no one. Left, in residual weakness 12: the two generations a
+  device holds.
+- **The models, on a schedule and wider:** `make models` takes about 3 h 15
+  min on four cores, so it runs by hand. Its configurations are independent:
+  they run in parallel on a host with many cores, after each push that
+  touches what [12-validating.md](12-validating.md)'s row for them names, or
+  nightly. Bounds rise where the run allows: four records, three
+  validators, a third admin; where TLC's states run out, the log goes to
+  Apalache, which checks inductive invariants symbolically. Decided and
+  done: the user chose the container they run in (2026-11-26); `make
+  models` runs `JOBS` models at once, `ONLY` the ones a pattern names, and
+  writes each one's output and a summary with times, states and tool
+  versions to `build/models`, so it runs unattended, started detached.
+  TLC stays: the log's resolution is recursive operators Apalache does not
+  take without unrolling, and its bounds rise per configuration instead,
+  each to the kinds its property needs; three validators and four records
+  are past what four cores check in a night.
+- **Heads as last heard:** juistd's rule for compacting reads each device's
+  head as its last beacon said; `LogCompactHeard.cfg` reads it as it is.
+  The model takes beacons that lag, so that the rule is checked as it runs.
+  Done: `Hear` keeps the head and anchor of each device's last hello, which
+  juistd's rule reads.
+- **The log's model completed:** the records it leaves out that change who
+  decides or who is listed: `set-holder`, `schema-upgrade` and a schema's
+  stop, `disable`, `rotate-identity` and `set-vouchers`; and liveness under
+  fair delivery: honest validators that hear every record agree, and every
+  alarm is cleared by a change the quorum can sign, which the alarm for good
+  M32 fixed broke. Done: the model takes `set-holder`, `set-vouchers`,
+  `rotate-identity`, `disable` and an upgrade only some builds read, its
+  traces replay them against `trust/log` (`TraceKinds.cfg`), and TLC finds
+  the validators settle under fair delivery (`LogSettles.cfg`). They found
+  a lost upgrade past a build failing that build's resolution, fixed. How
+  each alarm clears is argued, not checked, and one cannot: residual
+  weakness 20.
+- **What a symbolic model does not see:**
+  - timing: where a secret decides an answer, both paths do the same work,
+    a structural test for each place, as
+    `TestAPasswordElementCostsTheHostTheSameWork` holds enrollment to; the
+    places found by a sweep of the core and the parsers;
+  - the SPAKE2 and ML-KEM-768 combiner's computational strength, proved in
+    CryptoVerif or argued from the literature for the audit to judge.
+    Decided and done: argued from the literature, in
+    [11-enrollment-and-freshness-notes.md](11-enrollment-and-freshness-notes.md),
+    "The combiner";
+  - each check a protocol model's proof rests on (the network a catch-up's
+    initiator is listed in, a waiting change's signer an admin, a rebase's
+    anchor signed by a key the log knows) has a test that fails where the
+    code drops it, as the model's own mutations fail.
+
+  Done: the sweep and the 73 checks with their tests are in
+  [12-validating.md](12-validating.md), "What a symbolic model does not
+  see"; it found no wrong behaviour, and tests that could never fail.
+- **The rule:** a new protocol, a change to one, or a change to fork choice
+  brings its model, its labels and fields and, for a state machine, its
+  replayed traces in the same milestone; AGENTS.md says so, and the
+  milestone's review checks it. Done: AGENTS.md, "Formal models", and the
+  review's evidence lens.
+
+- **Exit criteria:** (1) the three fork-choice findings decided, each
+  fixed with a test that fails without the fix and its configuration
+  holding in `models/expected`, or accepted as a numbered residual
+  weakness; (2) weaknesses 10 and 12 closed in the code and the models,
+  each change with a test that fails without it, the threat model and the
+  handbook saying what is left; (3) `make models` runs unattended, its last
+  run, bounds and tool versions recorded in
+  [12-validating.md](12-validating.md); (4) the log's liveness properties
+  and the added records' invariants hold within the bounds, or a failure is
+  fixed with a test or accepted as a numbered residual weakness; (5) every
+  check the protocol models' proofs rest on has a test that fails without
+  it; (6) the rule in AGENTS.md.
+
+## M34 — The internal security review
+
+The review [15-security-review.md](15-security-review.md) plans, over the
+audit scope as M17 to M33 leave it, so that M35's audit goes to what a
+reader cannot find, and the models beside the code they stand for. It
+starts from the fuzzing:
+
+- **Fuzzing.** No `fuzz-long` run over every target is recorded in
+  [12-validating.md](12-validating.md).
 
 - **Exit criteria:** (1) every parser of input from outside the membership
   has a fuzz target, and a `make fuzz-long` over each is recorded; (2) the
@@ -1741,17 +1902,17 @@ starts from the models and the fuzzing:
   and medium finding fixed with a test that fails without the fix, or
   accepted as a numbered residual weakness.
 
-## M34 — An audit by a second model → v1
+## M35 — An audit by a second model → v1
 
 Security audit of the audit scope by a model other than the one juist is
-developed with, from the code and the threat model rather than M33's notes;
+developed with, from the code and the threat model rather than M34's notes;
 no human audit is planned. In the tiers of
-[06-verification.md](06-verification.md) §5, after M33's internal review:
+[06-verification.md](06-verification.md) §5, after M34's internal review:
 the trust layer and enrollment at its core, M32's models with them,
-plus what M6, M8, M9, M9e, M10, M11, M12, M13, M14, M15, M16, M17, M19, M21, M22, M23, M24, M25, M26, M27, M28, M29, M30 and M31 add to it — route consumption and its forwarding helper, the
+plus what M6, M8, M9, M9e, M10, M11, M12, M13, M14, M15, M16, M17, M19, M21, M22, M23, M24, M25, M26, M27, M28, M29, M30, M31 and M33 add to it — route consumption and its forwarding helper, the
 override record and the resolver, the published names, those for members alone, and the ingress, its QUIC Initial parser included, the
 disable record, the preshared-key exchange, the ML-DSA cut-over and
-enrollment's ML-KEM step, checkpoints and compaction, the Android app's key custody, in-process API, resolver and pacing, the ACL policy and its filter, the relay's DHT over HTTPS and its ACME certificate, the meeting at a relay on 443, a user per instance and FreeBSD's pf, macOS's root helper and resolver files, discovery's unwrapping and local delivery, the phone's subnet routes, several networks in one app, admin keys on a phone and the desktop app's use of the control socket — fix findings, mature fuzz corpus (consider
+enrollment's ML-KEM step, checkpoints and compaction, the Android app's key custody, in-process API, resolver and pacing, the ACL policy and its filter, the relay's DHT over HTTPS and its ACME certificate, the meeting at a relay on 443, a user per instance and FreeBSD's pf, macOS's root helper and resolver files, discovery's unwrapping and local delivery, the phone's subnet routes, several networks in one app, admin keys on a phone and the desktop app's use of the control socket, a waiting change's ID and the pair key's ephemeral share — fix findings, mature fuzz corpus (consider
 OSS-Fuzz), implementation-vs-threat-model review, documentation of the
 residual-weakness acceptances for operators, which the handbook's
 trade-offs carry ([14-website.md](14-website.md)). Open decision: which
@@ -1759,12 +1920,12 @@ model.
 
 v1 is Linux and FreeBSD with M14's ACLs and M25's multicast, macOS as
 M29 leaves it, Linux's desktop app (M31), and the Android app as M26 to
-M28 and M30 leave it; packaging follows in M35.
+M28 and M30 leave it; packaging follows in M36.
 
 - **Exit criteria:** (1) audit complete, all high/medium findings fixed and
   regression-tested; (2) the acceptances documented for operators; v1.0 tag.
 
-## M35 — Packaging *(post-v1)*
+## M36 — Packaging *(post-v1)*
 
 Distro repositories (apt, dnf, pkg) and a port in FreeBSD's ports tree, which
 fetches a release, for the packages every release already carries, and the readiness check that keeps an admin from stranding members
@@ -1811,7 +1972,7 @@ rpm and FreeBSD's pkg, in a stable and a dev channel:
   NixOS, juist installs from the repository, joins a network, upgrades from
   the previous release in place and removes cleanly, saying what it leaves.
 
-## M36 — A store, and a messenger on it *(post-v1)*
+## M37 — A store, and a messenger on it *(post-v1)*
 
 Members leave each other data while the other is offline, with no server: a
 key-value store replicated among the members' own devices, and a messenger on
@@ -1903,7 +2064,7 @@ code.
   exchange messages and a file both ways; (5) a member writing past its
   quota is cut at a holder, and the others' writes still land.
 
-## M37 — OpenBSD *(post-v1)*
+## M38 — OpenBSD *(post-v1)*
 
 juistd on OpenBSD as M7 has it on FreeBSD: a root helper, the daemon as
 `juist`, DNS, exit nodes and subnet routers, an rc.d script and a package.
@@ -1965,7 +2126,7 @@ Open decisions:
   does. pf is the lead, being one mechanism for both.
 - **Signing the package:** `pkg_add` checks signify(1) signatures against the
   keys in `/etc/signify`, so either a key of juist's that the user installs
-  once, or unsigned packages until a port in the ports tree, as M35 plans for
+  once, or unsigned packages until a port in the ports tree, as M36 plans for
   FreeBSD.
 - **Which releases:** the current one alone, or both that OpenBSD supports.
 
@@ -1977,7 +2138,7 @@ Open decisions:
   (5) the package installs and removes cleanly, and builds to the same bytes
   on two builders.
 
-## M38 — Family Link's lock, and a resting phone's keepalive *(post-v1)*
+## M39 — Family Link's lock, and a resting phone's keepalive *(post-v1)*
 
 What M30 left of a phone as it is used: Family Link's lock, and what the
 relay's keepalive costs on mobile data.
@@ -2060,7 +2221,7 @@ magicsock's.
 
 ## Later — Phones without a relay
 
-Not scheduled; moved out of M28 on 2026-11-08. M34's audit covers admin keys
+Not scheduled; moved out of M28 on 2026-11-08. M35's audit covers admin keys
 on a phone without what is here.
 
 1. **Governing from the app, the rest:** votes on changes carried to the

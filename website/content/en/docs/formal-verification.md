@@ -38,13 +38,13 @@ a test each that fails without the fix; those that are not are
 | Model | Code | Attacker | What holds |
 |---|---|---|---|
 | Joining (`enroll*.pv`) | `trust/enroll` | the network, active throughout; later, a quantum computer | An invite code cannot be guessed offline, and online costs the invite its one guess. What the new device receives stays secret while either SPAKE2 or ML-KEM-768 holds. Both sides agree on what was said, and only the keys whose words the admin compared are admitted. |
-| Pair keys (`pairkey*.pv`) | `internal/pairkey` | the network, and a third member holding the group secret | No one but the two devices learns their key, and both agree on key and epoch before either uses it. |
-| Pair key exchange (`PairKey.tla`) | `internal/pairkey` | the network, dropping, repeating and reordering every message; epoch changes, resets of a device's store | The key the follower uses is one the leader tries; two sides on one generation derived the same key; an old message moves no key back; no generation is used twice. |
+| Pair keys (`pairkey*.pv`) | `internal/pairkey` | the network, and a third member holding the group secret; later, a thief of both devices | No one but the two devices learns their key, and both agree on key and epoch before either uses it. Devices stolen later give away no key they no longer hold. |
+| Pair key exchange (`PairKey.tla`) | `internal/pairkey` | the network, dropping, repeating and reordering every message; epoch changes, resets of a device's store, restarts | The key the follower uses is one the leader tries; two sides on one generation derived the same key; an old message moves no key back; no generation is used twice; the key drawn for an exchange is gone once the exchange is answered. |
 | Catching up on missed keys (`catchup.pv`) | `gossip` | the network, and a removed device holding every key it ever had | Keys go only to a listed member that proved itself for this request; the removed device gets nothing. |
-| Changes waiting for votes (`waiting.pv`) | `internal/waiting` | the network and every daemon, admin devices' included | A waiting change opens only for the admin keys it is sealed to, and only as its signer proposed it. |
+| Changes waiting for votes (`waiting.pv`) | `internal/waiting` | the network and every daemon, admin devices' included | A waiting change opens only for the admin keys it is sealed to, and only as its signer proposed it. A daemon that carries it cannot tell which change it is by trying each candidate, even one that holds no new group secret, such as removing an admin key. |
 | Meeting an inviting device (`relay.pv`) | `relay/forward`, `internal/rendezvous` | the network, a relay of the attacker's, the DHT's nodes | The link's secret stays with the two devices; a relay takes a registration only from the member that made it; the new device dials only the addresses the inviting device published, which stay sealed. |
 | Replacing an outdated log (`rebase.pv`) | `internal/guest`, `trust/log` | the inviting daemon, the network, and a removed admin the device still trusts | A device replaces its log only by a chain that the admin named in the link checked and admitted it to. |
-| The membership log (`Log.tla`) | `trust/log` | the network, delivering any change in any order or not at all; a compromised admin below the quorum; a removed admin | Every change on a chain has its quorum; no device trusts a state below the epoch floor; a removed key undoes no removal, also for people holding several keys and for copies of one change. Devices that hear the same changes hold the same head, or all alarm, as long as none compacts. |
+| The membership log (`Log.tla`) | `trust/log` | the network, delivering any change in any order or not at all; a compromised admin below the quorum; a removed admin | Every change on a chain has its quorum; no device trusts a state below the epoch floor; a removed key undoes no removal, also for people holding several keys and for copies of one change, and admins a raised quorum left short cannot undo the raise. A change lost and redone stays settled. Devices that hear the same changes hold the same head, or all alarm, also where some compacted, unless a change released late below two checkpoints takes away authority that the changes after it relied on. |
 | Freshness (`Freshness.tla`) | `trust/log` | the network, keeping a removal from a member; up to M − 1 lying vouchers; clocks that differ | A member cut off from a removal refuses the removed device at the latest once its lease has run out and twice the clock difference has passed. |
 
 Each model file names its attacker and its simplifications in its first
@@ -56,24 +56,23 @@ ProVerif and TLC also find attacks. These are known limits of juist as it is,
 recorded as expected outcomes, so that the run fails if one disappears
 unnoticed or a new one appears:
 
-- **No forward secrecy for pair keys.** Whoever records a pair's traffic and
-  later steals both devices learns their pair key. With a quantum computer,
-  which breaks WireGuard's own handshake, that opens the recorded traffic.
-- **A waiting change can be guessed.** A daemon that carries a waiting change
-  that holds no new group secret, such as removing an admin key, can tell
-  which change it is by trying each candidate.
+- **No forward secrecy with an older release.** While one of two devices
+  runs a release from before schema 26, they keep the older exchange of pair
+  keys: whoever records their traffic and later steals both devices learns
+  their pair key. With a quantum computer, which breaks WireGuard's own
+  handshake, that opens the recorded traffic.
 - **A restored pairs file can cut a tunnel.** A device whose pairs file is
   restored from an older copy can hold a key its peer has moved past, until
   the file is removed.
-- **Compaction can split devices.** A change made below a checkpoint is
-  refused by devices that compacted and taken by those that did not. The two
-  then hold different members, and neither alarms.
-- **A raised quorum can be undone.** Admins who together had the quorum
-  before a change raised it can sign a removal at the same point in the log
-  and redraw it until theirs wins, undoing the raise and what followed it.
+- **Compaction can split devices.** A change released late below two
+  checkpoints, which removes an admin key or raises the quorum that the
+  changes after it relied on, is refused by devices that compacted and taken
+  by those that did not. The two then hold different members, and neither
+  alarms. Any other change released so late loses on every device and is
+  shown as one to redo.
 
 The [threat model](https://github.com/nning/juist/blob/main/docs/02-threat-model.md)
-lists the first four among its residual weaknesses, with what limits them.
+lists all of them among its residual weaknesses, with what limits them.
 
 ## How the models stay tied to the code
 
@@ -97,12 +96,13 @@ the two, and `make check` runs them on every push:
   signature, X25519 and ML-KEM-768 as one encryption. A flaw that needs one
   half broken is not seen.
 - TLC checks small networks: two devices, three admin keys, at most three
-  changes, and for the pair key three generations across two epochs. Changes
-  that alter a person's votes, schema upgrades, disabling a member and
-  identity rotation are not in the log's model.
+  changes, and for the pair key three generations across two epochs. Each
+  configuration takes the kinds of change its property needs, not all at
+  once. That every alarm can be cleared is argued, not checked, and one
+  cannot be: see the threat model's residual weakness 20.
 - WireGuard is not modelled; it has published proofs of its own. Nor are
   juist's encryption helpers, standard constructions read in review.
-- The models are run by hand, not on CI: all of them take about three hours
+- The models are run by hand, not on CI: all of them take about 16 hours
   on four cores. The last run, its revision and its tool versions are in
   [12-validating.md](https://github.com/nning/juist/blob/main/docs/12-validating.md).
 
