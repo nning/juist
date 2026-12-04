@@ -105,6 +105,8 @@ type network struct {
 	// cover is the network's prefixes, as the status last named them, which
 	// the VPN routes whole.
 	cover atomic.Pointer[[]netip.Prefix]
+	// claims is what the network claims, yielded to a lower slot or not.
+	claims atomic.Pointer[[]netip.Prefix]
 	// coverChanged has the VPN route a changed cover.
 	coverChanged func() error
 }
@@ -229,10 +231,11 @@ func (c *Core) startNetwork(slot int) (*network, error) {
 			Logf:       logf,
 			// A higher slot yields IPv4 to a lower one, as a higher instance
 			// does on Linux; the kernel shows a VPN app nothing of either.
-			Instance:     slot,
-			HostHoldings: func(int, string) ([]conn.Holding, error) { return nil, nil },
-			LowerStatus:  c.lowerStatus,
-			LowerHome:    c.homeOf,
+			Instance:      slot,
+			HostHoldings:  func(int, string) ([]conn.Holding, error) { return nil, nil },
+			OtherOverlays: n.otherOverlays,
+			LowerStatus:   c.lowerStatus,
+			LowerHome:     c.homeOf,
 		},
 	}
 	if meshForTests != nil {
@@ -333,12 +336,20 @@ var (
 // has a device established before they changed route them. A network that
 // yields IPv4 to a lower slot routes its IPv6 alone.
 func (n *network) follow(st *ipc.Status) {
-	var ps []netip.Prefix
+	var ps, claims []netip.Prefix
 	if st.InNetwork && !st.NotMember {
 		if st.HostConflict == nil {
 			ps = slices.Clone(st.V4Claims)
 		}
 		ps = append(ps, types.ULA(st.Network))
+		claims = append(slices.Clone(st.V4Claims), types.ULA(st.Network))
+	}
+	if old := n.claims.Swap(&claims); old == nil && len(claims) > 0 || old != nil && !slices.Equal(*old, claims) {
+		for _, o := range n.c.networks() {
+			if m := o.s.Mesh(); o != n && m != nil {
+				m.MarkDirty()
+			}
+		}
 	}
 	old := n.cover.Swap(&ps)
 	if old != nil && !slices.Equal(*old, ps) && n.coverChanged != nil {
@@ -353,6 +364,18 @@ func (n *network) networkPrefixes() []netip.Prefix {
 		return *ps
 	}
 	return nil
+}
+
+// otherOverlays is what the phone's other networks claim, which no subnet
+// route of this one's takes: the hub asks the lower slot first.
+func (n *network) otherOverlays() []netip.Prefix {
+	var out []netip.Prefix
+	for _, o := range n.c.networks() {
+		if ps := o.claims.Load(); o != n && ps != nil {
+			out = append(out, *ps...)
+		}
+	}
+	return out
 }
 
 // otherNames answers q from the other networks' names, so that the one

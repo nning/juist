@@ -34,6 +34,7 @@ import (
 	_ "golang.org/x/crypto/x509roots/fallback"
 
 	"github.com/nning/juist/cmd/internal/defaults"
+	"github.com/nning/juist/conn"
 	"github.com/nning/juist/daemon"
 	"github.com/nning/juist/internal/cliflag"
 	"github.com/nning/juist/internal/ingress"
@@ -63,6 +64,7 @@ func main() {
 
 // run runs the node args describe until ctx ends; help goes to out.
 func run(ctx context.Context, args []string, out, errOut io.Writer) error {
+	conn.IgnoreEnvironmentSOCKS()
 	opts, err := parse(args, out)
 	if errors.Is(err, errHelp) {
 		return nil

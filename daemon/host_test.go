@@ -14,6 +14,7 @@ import (
 	"github.com/nning/juist/conn"
 	"github.com/nning/juist/internal/instance"
 	"github.com/nning/juist/internal/keys"
+	"github.com/nning/juist/internal/names"
 	"github.com/nning/juist/ipc"
 	"github.com/nning/juist/types"
 )
@@ -76,7 +77,8 @@ func TestFindHostConflict(t *testing.T) {
 	auth, _ := nw.authorityFor(t)
 	state := auth.State()
 	ula := state.ULA()
-	ownV6 := netip.PrefixFrom(state.Addr6(nw.devices[1].record.Identity), 128)
+	own, other := nw.devices[1].record.Identity, nw.devices[0].record.Identity
+	ownV6 := netip.PrefixFrom(state.Addr6(own), 128)
 	kernel := func(n int, dev string, ps ...string) lowerInstance {
 		h := conn.Holding{Instance: n, Device: dev}
 		for _, s := range ps {
@@ -110,8 +112,21 @@ func TestFindHostConflict(t *testing.T) {
 			&ipc.HostConflict{Instance: 0, Device: "juist0", Held: p("198.18.0.0/16")}},
 		{"claims elsewhere", []lowerInstance{answering(0, ipc.Status{InNetwork: true, Network: types.Hash{9},
 			V4Claims: []netip.Prefix{p("198.18.4.0/22")}})}, nil},
-		{"this network, answering", []lowerInstance{answering(0, ipc.Status{InNetwork: true, Network: state.GenesisHash()})},
+		{"a subnet it routes over a member", []lowerInstance{answering(0, ipc.Status{InNetwork: true, Network: types.Hash{9},
+			V4Claims: []netip.Prefix{p("198.18.4.0/22")}, Subnets: &ipc.Subnets{Routes: []ipc.SubnetRoute{
+				{Prefix: p("198.18.0.0/24"), InUse: true}}}})},
+			&ipc.HostConflict{Instance: 0, Device: "juist0", Held: p("198.18.0.0/24")}},
+		{"a subnet over a member it does not route", []lowerInstance{answering(0, ipc.Status{InNetwork: true,
+			Network: types.Hash{9}, V4Claims: []netip.Prefix{p("198.18.4.0/22")}, Subnets: &ipc.Subnets{
+				Routes: []ipc.SubnetRoute{{Prefix: p("198.18.0.0/24"), Why: "subnets are off on this device"}}}})}, nil},
+		{"this network, answering", []lowerInstance{answering(0, ipc.Status{InNetwork: true, Network: state.GenesisHash(), Self: other})},
 			&ipc.HostConflict{Instance: 0, Device: "juist0", SameNetwork: true, Held: ula, Claim: ula}},
+		// A taken-over instance may claim this network unproved, but cannot
+		// name a member other than this device, which readers alone see.
+		{"this network, as no member", []lowerInstance{answering(0, ipc.Status{InNetwork: true, Network: state.GenesisHash(),
+			Self: types.Identity{7}})}, nil},
+		{"this network, as this device", []lowerInstance{answering(0, ipc.Status{InNetwork: true, Network: state.GenesisHash(),
+			Self: own})}, nil},
 		{"removed from it", []lowerInstance{answering(0, ipc.Status{InNetwork: true, Network: state.GenesisHash(),
 			Derived: ipc.Derived{NotMember: true}, V4Claims: []netip.Prefix{p("198.18.0.0/16")}})}, nil},
 		{"itself without IPv4", []lowerInstance{answering(0, ipc.Status{InNetwork: true, Network: types.Hash{9},
@@ -119,12 +134,12 @@ func TestFindHostConflict(t *testing.T) {
 		{"its mesh not up", []lowerInstance{answering(0, ipc.Status{InNetwork: true, Network: types.Hash{9},
 			V4Claims: []netip.Prefix{p("198.18.0.0/16")}, StartError: "no device"})}, nil},
 		{"this network, its mesh not up", []lowerInstance{answering(0, ipc.Status{InNetwork: true,
-			Network: state.GenesisHash(), StartError: "no device"})},
+			Network: state.GenesisHash(), Self: other, StartError: "no device"})},
 			&ipc.HostConflict{Instance: 0, Device: "juist0", SameNetwork: true, Held: ula, Claim: ula}},
 		{"no device", []lowerInstance{{n: 0, st: &ipc.Status{InNetwork: true, Network: types.Hash{9},
 			V4Claims: []netip.Prefix{p("198.18.0.0/16")}}}}, nil},
 	} {
-		got := findHostConflict(state, 0, tc.lower)
+		got := findHostConflict(state, own, 0, tc.lower)
 		if got != nil && tc.want != nil && !tc.want.Claim.IsValid() && got.Claim.Overlaps(got.Held) {
 			tc.want.Claim = got.Claim
 		}
@@ -156,8 +171,18 @@ func newHostFixture(t *testing.T, held ...conn.Holding) *hostFixture {
 // at lowerHome from the start.
 func newHostFixtureBeside(t *testing.T, lowerHome string, held ...conn.Holding) *hostFixture {
 	t.Helper()
+	return newHostFixtureWith(t, lowerHome, nil, held...)
+}
+
+// newHostFixtureWith is newHostFixtureBeside whose mesh options mutate
+// changes too.
+func newHostFixtureWith(t *testing.T, lowerHome string, mutate func(*Options), held ...conn.Holding) *hostFixture {
+	t.Helper()
 	h := &hostFixture{held: held, lowerHome: lowerHome}
 	h.serviceFixture = newServiceFixtureWith(t, func(o *Options) {
+		if mutate != nil {
+			mutate(o)
+		}
 		o.Instance = 1
 		o.HostHoldings = func(self int, own string) ([]conn.Holding, error) {
 			h.mu.Lock()
@@ -343,12 +368,66 @@ func TestALowerInstanceIsAskedFirst(t *testing.T) {
 	}
 
 	auth, _ := h.nw.authorityFor(t)
+	var other types.Identity
+	for _, d := range h.nw.devices {
+		if id := d.record.Identity; id != h.s.keys.Identity.Public() {
+			other = id
+		}
+	}
 	h.mu.Lock()
-	h.lower = &ipc.Status{InNetwork: true, Network: auth.State().GenesisHash(), Device: "juist0"}
+	h.lower = &ipc.Status{InNetwork: true, Network: auth.State().GenesisHash(), Device: "juist0", Self: other}
 	h.mu.Unlock()
 	h.s.checkHost()
 	if h.s.Mesh() != nil || !strings.Contains(h.s.Status().StartError, "runs on this host already") {
 		t.Fatalf("its own network answered below: mesh %v, %q", h.s.Mesh() != nil, h.s.Status().StartError)
+	}
+}
+
+// Two networks of one name would share its names domain on the host: the
+// higher instance leaves it to a lower one that resolves it, says so, and
+// takes it back once that one no longer does.
+func TestAnInstanceLeavesANamesDomainToOneBelow(t *testing.T) {
+	host, served := &domainsHostDNS{}, &fakeNames{}
+	h := newHostFixtureWith(t, "", func(o *Options) { o.HostDNS, o.ServeNames = host, served.start })
+	auth, _ := h.nw.authorityFor(t)
+	domain := names.Label(auth.State().Network()) + "." + types.NamesTLD
+	routed := func() []string {
+		if err := h.s.Mesh().Reconcile(); err != nil {
+			t.Fatal(err)
+		}
+		host.mu.Lock()
+		defer host.mu.Unlock()
+		return host.routing.Domains
+	}
+	if got := routed(); !slices.Contains(got, domain) {
+		t.Fatalf("alone on the host, routes %v", got)
+	}
+	lower := &ipc.Status{InNetwork: true, Network: types.Hash{9}, Device: "juist0",
+		Derived: ipc.Derived{Names: &ipc.Names{Domain: domain, Resolved: true}}}
+	h.mu.Lock()
+	h.lower = lower
+	h.mu.Unlock()
+	h.s.checkHost()
+	if got := routed(); slices.Contains(got, domain) {
+		t.Errorf("beside instance 0 resolving %s, routes %v", domain, got)
+	}
+	if n := h.s.Status().Names; n == nil || n.Resolved || n.Not != "instance juist0 on this host resolves it for another network" {
+		t.Errorf("the status says %+v", n)
+	}
+	h.mu.Lock()
+	h.lower = nil
+	h.mu.Unlock()
+	h.s.checkHost()
+	if got := routed(); slices.Contains(got, domain) {
+		t.Errorf("instance 0 not answering for a moment, routes %v", got)
+	}
+	h.mu.Lock()
+	h.lower = &ipc.Status{InNetwork: true, Network: types.Hash{9}, Device: "juist0",
+		Derived: ipc.Derived{Names: &ipc.Names{Domain: domain, Not: "DNS is off"}}}
+	h.mu.Unlock()
+	h.s.checkHost()
+	if got := routed(); !slices.Contains(got, domain) {
+		t.Errorf("instance 0 no longer resolving it, routes %v", got)
 	}
 }
 

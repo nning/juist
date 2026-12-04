@@ -117,3 +117,59 @@ func TestALocalAddressIsAnsweredInTheProcess(t *testing.T) {
 		t.Error("the local stack runs on after the manager closed")
 	}
 }
+
+// A member's packet to the device's local address, even from one that routes
+// it there, never reaches the stack holding it: it answers the device alone
+// (GAP-45, GAP-88).
+func TestALocalAddressAnswersNoMember(t *testing.T) {
+	t.Parallel()
+	host, hostNet, err := netstack.New([]netip.Addr{netip.MustParseAddr("100.64.0.1"), netip.MustParseAddr("fd7a:115c:a1e0::1")}, 1280)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolver := netip.MustParseAddr("fd7a:115c:a1e0::53")
+	local, localNet, err := netstack.New([]netip.Addr{resolver}, 1280)
+	if err != nil {
+		t.Fatal(err)
+	}
+	phone := startNode(t, 1, "100.64.0.1/32", "fd7a:115c:a1e0::1/128", func(o *Options) {
+		o.Tun, o.RespondToPing, o.Local, o.LocalAddrs = host, false, local, []netip.Addr{resolver}
+	})
+	member, memberNet := netstackNode(t, 2, "100.64.0.2/32", "fd7a:115c:a1e0::2/128")
+	routed := phone.peer()
+	routed.Addrs = append(routed.Addrs, netip.PrefixFrom(resolver, 128))
+	if err := member.mgr.SetPeers([]Peer{routed}); err != nil {
+		t.Fatal(err)
+	}
+	if err := phone.mgr.SetPeers([]Peer{member.peer()}); err != nil {
+		t.Fatal(err)
+	}
+	echoOn(t, hostNet, netip.MustParseAddrPort("[fd7a:115c:a1e0::1]:443"))
+	heard, err := localNet.ListenUDPAddrPort(netip.AddrPortFrom(resolver, 53))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer heard.Close()
+	for deadline := time.Now().Add(20 * time.Second); ; {
+		if _, err = askOn(memberNet, netip.MustParseAddrPort("[fd7a:115c:a1e0::1]:443"), 2*time.Second); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the member reached no phone: %v", err)
+		}
+	}
+	ask, err := memberNet.DialUDPAddrPort(netip.AddrPortFrom(resolver, 53))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ask.Close()
+	for range 3 {
+		if _, err := ask.Write([]byte("query")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = heard.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if n, from, err := heard.ReadFrom(make([]byte, 64)); err == nil {
+		t.Fatalf("a member's %d bytes from %v reached the phone's local address", n, from)
+	}
+}

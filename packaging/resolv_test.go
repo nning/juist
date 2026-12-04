@@ -155,6 +155,26 @@ func TestResolvScriptHandsResolvConfToJuistdAndBack(t *testing.T) {
 			t.Errorf("DNS off, the host's own stays beside it: %v", err)
 		}
 	})
+	t.Run("juistd's a link to a directory", func(t *testing.T) {
+		h, run := setup(t)
+		victim := filepath.Join(h.root, "victim")
+		os.MkdirAll(victim, 0o755)
+		os.WriteFile(h.conf, []byte(lan), 0o644)
+		run("start", "")
+		os.Remove(h.own)
+		os.Symlink(victim, h.own)
+		run("stop", "")
+		if fi, err := os.Lstat(h.conf); err != nil || !fi.Mode().IsRegular() || read(h.conf) != lan {
+			t.Errorf("stopped, resolv.conf reads %q (%v)", read(h.conf), err)
+		}
+		run("start", "")
+		if link(t, h.own) != h.saved || read(h.conf) != lan {
+			t.Errorf("started, resolv.conf reads %q", read(h.conf))
+		}
+		if names, _ := os.ReadDir(victim); len(names) != 0 {
+			t.Errorf("root wrote into juistd's directory: %v", names)
+		}
+	})
 	t.Run("an instance", func(t *testing.T) {
 		h, run := setup(t)
 		os.WriteFile(h.conf, []byte(lan), 0o644)

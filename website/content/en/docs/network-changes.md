@@ -157,7 +157,9 @@ both can both govern the network and end it.
   the old holder, which can read it, and juist warns about this: move a
   device to an old address once `juist status` names no device under
   `not told yet`. It names only devices the access policy lets this one
-  reach, as no other can tell it. Until `juist log upgrade` has
+  reach, as no other can tell it, and a device is told once it has said
+  so itself through the tunnel: on a device running without one
+  (`juistd --tun ""`), the list never empties. Until `juist log upgrade` has
   raised the network to the current record schema, retired addresses stay
   reserved until `juist network renumber --finish` without further arguments.
 - The new range must have room for every device. juist warns when it

@@ -110,6 +110,11 @@ type Options struct {
 	// TUN device and this is nil.
 	HostHoldings func(self int, own string) ([]conn.Holding, error)
 
+	// OtherOverlays is the overlay space the host's other juist networks
+	// use, which no subnet route here takes; nil reads their IPv6 from
+	// HostHoldings.
+	OtherOverlays func() []netip.Prefix
+
 	// LowerStatus asks instance n on the host for its status, which says
 	// what its network claims, where it answers; the service asks the
 	// sockets beside its own where this is nil. An instance that does not
@@ -551,6 +556,7 @@ type Daemon struct {
 	subnetConsent  bool
 	subnetsOff     bool
 	servingSubnets bool
+	otherOverlays  func() []netip.Prefix // [Options.OtherOverlays], nil for none
 	// servingPublished is whether this device serves what is published on
 	// it, which its announcement says.
 	servingPublished bool
@@ -578,7 +584,8 @@ type Daemon struct {
 	exitRefused atomic.Bool                      // the exit node chosen is refused, its internet blocked
 	namesRouted atomic.Bool                      // whether the host's resolver asks names
 
-	dnsOff      atomic.Bool // [Options.DNSOff]
+	dnsOff      atomic.Bool            // [Options.DNSOff]
+	namesHeld   atomic.Pointer[string] // [Daemon.yieldNames]
 	sole        soleState
 	hostRouting hostRoutingState
 
@@ -694,6 +701,7 @@ func New(opts Options) (*Daemon, error) {
 		serveConsent:     opts.ServeExit,
 		subnetConsent:    opts.ServeSubnets,
 		subnetsOff:       opts.SubnetsOff,
+		otherOverlays:    otherOverlaysOf(opts),
 		acceptNames:      opts.AcceptNames,
 		userEgress:       egressUserOf(opts.EgressUser),
 		changes:          waitStore{path: opts.WaitingPath, held: map[types.Hash]heldChange{}},
@@ -718,10 +726,15 @@ func New(opts Options) (*Daemon, error) {
 	now := d.now().Unix()
 	selfAddrs := d.overlayAddrs(state, self, now)
 	d.v4 = state.V4RangesAt(now)
-	d.kept = d.loadKeyring()
-	d.pairs = loadPairStore(opts.PairsPath, d.logf)
 	if d.logf == nil {
 		d.logf = func(string, ...any) {}
+	}
+	var err error
+	if d.kept, err = d.loadKeyring(); err != nil {
+		return nil, err
+	}
+	if d.pairs, err = loadPairStore(opts.PairsPath, d.logf); err != nil {
+		return nil, err
 	}
 	d.pub.mu.Lock()
 	d.flagTerminatorLocked()

@@ -1229,7 +1229,7 @@ func TestKeptSecretsAreSealedAsTheNodesKeys(t *testing.T) {
 	if !strings.Contains(string(b), keys.SealedTag) || strings.Contains(string(b), hex.EncodeToString(held[0][:])) {
 		t.Fatalf("the kept secrets are not sealed:\n%s", b)
 	}
-	if got := f.d.loadKeyring(); got[epochs[0]] != held[0] {
+	if got, _ := f.d.loadKeyring(); got[epochs[0]] != held[0] {
 		t.Errorf("the sealed secrets read back as %v", got)
 	}
 }

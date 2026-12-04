@@ -208,11 +208,8 @@ func (t *tray) update(nets []network) (notes []note) {
 	// A network the watcher dropped is news again once back.
 	seen := map[int]network{}
 	for _, nw := range nets {
-		alarms, warnings := news(t.nets[nw.n], nw)
-		for _, n := range []note{{"juist: alarm", alarms}, {"juist: warning", warnings}} {
-			if len(n.lines) == 0 {
-				continue
-			}
+		if alarms := news(t.nets[nw.n], nw); len(alarms) > 0 {
+			n := note{"juist: alarm", alarms}
 			if len(shown(nets)) > 1 {
 				n.summary += " in " + networkName(nw)
 			}

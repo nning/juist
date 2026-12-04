@@ -85,8 +85,16 @@ func TestARenumberedPeerIsReachedAtBothAddressesUntilTheDeadline(t *testing.T) {
 		t.Errorf("the device list has the peer retiring %q until %d", d.Retiring, d.RetiringUntil)
 	}
 
-	f.d.onHave(other.record.Identity, types.Hash{}, types.Hash{}, []types.Hash{{1}})
-	f.d.onHave(peer.record.Identity, types.Hash{}, types.Hash{}, []types.Hash{rec.Hash()})
+	// Any member can relay the peer's announcement in a hello of its own.
+	f.d.onHave(peer.record.Identity, false, types.Hash{}, types.Hash{}, []types.Hash{rec.Hash()})
+	if err := f.d.Reconcile(); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.d.Status().Unmoved; !slices.Contains(got, peer.record.Name) {
+		t.Errorf("a hello the tunnel does not vouch came from the peer has the status name %v as not moved", got)
+	}
+	f.d.onHave(other.record.Identity, true, types.Hash{}, types.Hash{}, []types.Hash{{1}})
+	f.d.onHave(peer.record.Identity, true, types.Hash{}, types.Hash{}, []types.Hash{rec.Hash()})
 	if err := f.d.Reconcile(); err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +113,7 @@ func TestARenumberedPeerIsReachedAtBothAddressesUntilTheDeadline(t *testing.T) {
 		t.Errorf("after the deadline the status has %v not moved, the peer retiring %q; want %v and none",
 			st.Unmoved, st.Devices[i].Retiring, other.record.Name)
 	}
-	f.d.onHave(other.record.Identity, types.Hash{}, types.Hash{}, []types.Hash{rec.Hash()})
+	f.d.onHave(other.record.Identity, true, types.Hash{}, types.Hash{}, []types.Hash{rec.Hash()})
 	if err := f.d.Reconcile(); err != nil {
 		t.Fatal(err)
 	}

@@ -77,3 +77,22 @@ func TestRefuseSharedWritable(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// Sweep removes what Writes to one file left and nothing else.
+func TestSweepRemovesOneFilesLeftoversAlone(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"f", ".f.tmp-1", ".f.tmp-2", ".g.tmp-1", "f.tmp-1"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	Sweep(filepath.Join(dir, "f"))
+	var left []string
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		left = append(left, e.Name())
+	}
+	if got := strings.Join(left, " "); got != ".g.tmp-1 f f.tmp-1" {
+		t.Fatalf("left %s", got)
+	}
+}

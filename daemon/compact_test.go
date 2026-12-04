@@ -195,17 +195,17 @@ func TestCompactionWaitsForEveryMemberOrOneThatCompacted(t *testing.T) {
 		}
 	}
 
-	f.d.onHave(one, newest.Hash(), genesis, nil)
+	f.d.onHave(one, true, newest.Hash(), genesis, nil)
 	settle()
 	if anchor() != genesis {
 		t.Fatal("compacted with a member not heard")
 	}
-	f.d.onHave(two, cp.Hash(), genesis, nil)
+	f.d.onHave(two, true, cp.Hash(), genesis, nil)
 	settle()
 	if anchor() != genesis {
 		t.Fatal("compacted with a member heard below the newest checkpoint")
 	}
-	f.d.onHave(one, newest.Hash(), cp.Hash(), nil)
+	f.d.onHave(one, true, newest.Hash(), cp.Hash(), nil)
 	settle()
 	if anchor() != cp.Hash() {
 		t.Fatal("a member that compacted to the checkpoint did not have this device follow")
@@ -237,7 +237,7 @@ func TestCompactionFollowsEveryMemberHeardPastIt(t *testing.T) {
 	cp, newest := checkpoint(), checkpoint()
 	genesis := f.nw.genesis.Hash()
 	for _, dev := range f.nw.devices[1:] {
-		f.d.onHave(dev.record.Identity, newest.Hash(), genesis, nil)
+		f.d.onHave(dev.record.Identity, true, newest.Hash(), genesis, nil)
 	}
 	if err := f.d.Reconcile(); err != nil {
 		t.Fatal(err)
@@ -318,6 +318,46 @@ func TestADeviceOvertakenByItsPeersSaysSo(t *testing.T) {
 	}
 	if f.d.Status().Overtaken {
 		t.Fatal("still overtaken once a peer brought the way")
+	}
+}
+
+// A checkpoint no admin key of this log signed, as any holder of the group
+// secret can send, does not have the device say it is overtaken.
+func TestAForgedCheckpointDoesNotSayTheDeviceIsBehind(t *testing.T) {
+	now := time.Now()
+	f := newReconcileFixtureWith(t, 2, func(o *Options) { o.Clock = func() time.Time { return now } })
+	ahead, _ := f.nw.authorityFor(t)
+	bump, err := ahead.Builder().EpochBump(f.nw.sealer())
+	if err == nil {
+		err = bump.Sign(f.nw.admin)
+	}
+	if err == nil {
+		err = ahead.Inform(bump)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp, err := ahead.Builder().Checkpoint()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stranger, err := types.GenerateIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp.Prev, cp.Signatures = &types.Hash{0x5e}, nil
+	if err := cp.Sign(stranger); err != nil {
+		t.Fatal(err)
+	}
+	if err := (*logAdapter)(f.d).Inform([]types.AUM{cp}); err == nil {
+		t.Fatal("a forged checkpoint was taken")
+	}
+	now = now.Add(overtakenAfter + time.Minute)
+	if err := f.d.Reconcile(); err != nil {
+		t.Fatal(err)
+	}
+	if f.d.Status().Overtaken {
+		t.Fatal("one checkpoint no admin signed has the device say it fell too far behind to catch up")
 	}
 }
 

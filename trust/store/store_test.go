@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/nning/juist/trust/log"
@@ -187,6 +188,43 @@ func TestSharedWritableDirRefused(t *testing.T) {
 	}
 	if _, err := Open(dir); err != nil {
 		t.Fatalf("Open after tightening the mode: %v", err)
+	}
+}
+
+// A records directory others can write is refused as the store's own is: a
+// writer there deletes records or plants ones that block Open.
+func TestSharedWritableRecordsDirRefused(t *testing.T) {
+	n := newNetwork(t)
+	if err := os.Chmod(filepath.Join(n.dir, recordsDir), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(n.dir); err == nil || !strings.Contains(err.Error(), "chmod 700") {
+		t.Fatalf("opened a store whose records directory is mode 777: %v", err)
+	}
+}
+
+// A store holding a name an earlier build wrote, which this one writes no
+// more, still opens.
+func TestAStoreHoldingANameAnEarlierBuildWroteOpens(t *testing.T) {
+	n := newNetwork(t)
+	alpha := n.addNode("alpha")
+	for _, name := range []string{"caf\u00ade", "tablet\u3000"} {
+		aum := types.AUM{Kind: types.KindRenameNode, Prev: new(n.auth.Head()), Subject: &alpha.Identity, NodeName: &name}
+		if err := aum.Sign(n.admin); err != nil {
+			t.Fatal(err)
+		}
+		if err := n.auth.Inform(aum); err != nil {
+			t.Fatalf("a rename to %+q: %v", name, err)
+		}
+		n.reopen()
+		auth, err := log.Open(n.store)
+		if err != nil {
+			t.Fatalf("a store holding a rename to %+q: %v", name, err)
+		}
+		if got, _ := auth.State().Node(alpha.Identity); got.Name != name {
+			t.Fatalf("reopened, the member is named %+q, want %+q", got.Name, name)
+		}
+		n.auth = auth
 	}
 }
 
@@ -553,8 +591,10 @@ func TestAStoreIsNoLink(t *testing.T) {
 // A crash between a batch's renames must not leave a store that refuses to
 // open. Here the batch is a fork that revokes: its first record wins fork
 // choice alone, at an epoch below the floor the rest of the batch clears.
-func TestABatchCutShortIsFinishedAtOpen(t *testing.T) {
-	n := newNetwork(t)
+// straddlingFork builds a fork from three epochs back: a removal below the
+// floor, then bumps to above it, and the state the whole fork resolves to.
+func straddlingFork(t *testing.T, n *network) ([]types.AUM, *log.State) {
+	t.Helper()
 	victim := n.addNode("victim")
 	fork := n.auth.State()
 	for range 3 {
@@ -597,6 +637,12 @@ func TestABatchCutShortIsFinishedAtOpen(t *testing.T) {
 	if want.Epoch() <= floor || batch[0].Epoch.Epoch >= floor {
 		t.Fatalf("the fork does not straddle the floor: %d then %d, floor %d", batch[0].Epoch.Epoch, want.Epoch(), floor)
 	}
+	return batch, want
+}
+
+func TestABatchCutShortIsFinishedAtOpen(t *testing.T) {
+	n := newNetwork(t)
+	batch, want := straddlingFork(t, n)
 
 	// The crash that hurts: the revocation is published, the rest are not.
 	revocation := batch[0].Hash()
@@ -620,6 +666,50 @@ func TestABatchCutShortIsFinishedAtOpen(t *testing.T) {
 	}
 	if got := auth.State(); got.Head() != want.Head() || got.Epoch() != want.Epoch() {
 		t.Fatalf("after reopening: head %v epoch %d, want %v epoch %d", got.Head(), got.Epoch(), want.Head(), want.Epoch())
+	}
+}
+
+// A batch whose publishing failed without a crash is finished by the next
+// Add, not overwritten by it: part of it can resolve below the floor.
+func TestABatchThatFailedIsFinishedByTheNextAdd(t *testing.T) {
+	n := newNetwork(t)
+	batch, _ := straddlingFork(t, n)
+	floor := n.auth.State().Epoch()
+	// The revocation is published, whatever the order; every other rename fails.
+	revocation := batch[0].Hash()
+	rename = func(from, _ string) error {
+		if err := os.Rename(filepath.Join(n.dir, recordsDir, tempPrefix+revocation.String()),
+			filepath.Join(n.dir, recordsDir, revocation.String()+recordExt)); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		if filepath.Base(from) == tempPrefix+revocation.String() {
+			return nil
+		}
+		return syscall.ENOSPC
+	}
+	err := n.auth.Inform(batch...)
+	rename = os.Rename
+	if err == nil {
+		t.Fatal("Inform succeeded though publishing failed")
+	}
+	bump, err := n.auth.Builder().EpochBump(n.sealer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := bump.Sign(n.admin); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.auth.Inform(bump); err != nil {
+		t.Fatal(err)
+	}
+
+	n.reopen()
+	auth, err := log.Open(n.store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if auth.Rollback() != nil || auth.State().Epoch() < floor {
+		t.Fatalf("reopened at epoch %d, floor %d: %v", auth.State().Epoch(), floor, auth.Rollback())
 	}
 }
 

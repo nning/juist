@@ -69,12 +69,29 @@ deadlock.
   start would stop log sync too, and the renumbering that ends the conflict
   would never reach this host. IPv6 carries log sync, so the fix arrives and
   IPv4 comes back by itself.
+- **Subnets.** No instance routes a subnet over the ULA /48 of an address
+  another instance's device or table holds (`daemon/subnet.go`), so no grant
+  takes another network's IPv6 on a client. A router granted such a route
+  serves it into the other network
+  ([02-threat-model.md](02-threat-model.md), residual weakness 22). A lower
+  instance's subnet that its status
+  says is in use counts as a claim of its own, so one over a higher
+  network's IPv4 yields that network's IPv4 as an overlap does. On Android
+  each slot leaves out what the others claim, IPv4 too. On macOS
+  `conn.InstanceHoldings` reads nothing, so the IPv6 half does not hold
+  there: see below.
+- **Names.** Two networks of one name share `<label>.juist`. A higher
+  instance leaves it to one below whose status says it resolves it: it
+  resolves none of its names and says why, until that one answers without
+  it.
 - **The same network: do not start.** An instance below in this very network,
   by its genesis hash or, read from the kernel, an address in this network's
   ULA, is this device's membership already; a second would be a second device
   in it. This is checked against every instance below before any IPv4, and a
   held route that merely covers the ULA, such as a default route, does not
-  count.
+  count. One below that answers and whose device this log does not list as a
+  member (not yet, or no longer), or lists as this device, raises no conflict,
+  and its kernel holdings are not read then.
 - **An instance below that is not routing yields nothing:** one the network
   removed, one without a device, one whose mesh did not start, or one that
   runs without IPv4 itself. For the same network, only membership counts.
@@ -103,6 +120,18 @@ On FreeBSD every instance shares the host's one routing table, with no FIB of
 its own: `conn.InstanceHoldings` knows an instance by its device's name and
 holds its addresses and the routes into it, so the IPv4 yield works as on
 Linux. A route pins its source by naming it as the gateway.
+
+On macOS `conn.InstanceHoldings` reads nothing, so a subnet one network grants
+inside another's ULA /48 is routed and `juist subnet` says it is in use. The
+host has one table, each instance routes its peers as /128 and the longest
+prefix decides, whichever instance is lower: a grant of the /48 or of a /64
+takes only the other network's addresses that network does not route yet, and
+a grant of one member's /128 takes it only where added first, either way
+round, the other's route failing to add. What comes back from that address
+through the wrong device, pf's guard drops. Reading the other instances'
+devices as on FreeBSD would end it; it is not done since it would also switch
+on the kernel-read half of the host check on macOS, which nothing here can
+run.
 
 ## Prefixes: a /22 each, drawn
 
@@ -249,7 +278,10 @@ pace, every five seconds with the screen on, every ten minutes saving.
   names off, the exit node's resolvers take every lookup, and no slot's
   names resolve.
 - **Exit nodes.** The internet goes to one slot's exit node at a time:
-  choosing one lets another slot's go, once the new one is chosen.
+  choosing one lets another slot's go, once the new one is chosen. While
+  the chosen one's slot runs no mesh, the hub still routes the internet
+  into the device, without bypass, and drops it, on placeholder addresses
+  where no slot gives any, as Linux's and FreeBSD's host firewall refuse it.
 
 ## Still open
 

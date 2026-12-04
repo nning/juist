@@ -90,7 +90,7 @@ func (ap *accessPlan) access(n *types.NodeRecord, ep gossip.Endpoint) *conn.Acce
 	}
 	switch {
 	case n.HasRole(types.RoleIngress):
-		a.Open, a.Through = ap.ingress, nil
+		a.Open, a.Through, a.GroupsFrom, a.GroupsTo = ap.ingress, nil, nil, nil
 	case n.HasRole(types.RoleService):
 		a.Open, a.Through = nil, nil
 	}

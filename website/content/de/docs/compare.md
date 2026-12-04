@@ -33,9 +33,10 @@ Vier Dinge hat von den Meshes hier nur juist:
 - **Durchgehend Post-Quantum.** Jeder Tunnel mischt einen Schlüssel ein,
   den ein Quantencomputer nicht herausfinden kann, und jede Änderung am Netz
   ist mit ML-DSA signiert. Keines der anderen signiert seine Mitglieder so.
-  Von den anderen Meshes bietet nur NetBird Post-Quantum-Tunnel an, als
-  experimentelle Option; reines WireGuard bekommt sie durch einen Preshared
-  Key, den du von Hand setzt.
+  Von den anderen Meshes macht Tailscale seine Tunnel zwischen Clients ab
+  Version 1.106 Post-Quantum, NetBird bietet es als experimentelle Option an,
+  und reines WireGuard bekommt es durch einen Preshared Key, den du von Hand
+  setzt.
 
 ## Auf einen Blick {#overview}
 
@@ -57,8 +58,10 @@ kontrolliert, könnte also ein eigenes Gerät einschleusen.
 [Tailnet Lock](https://tailscale.com/kb/1226/tailnet-lock) schließt diese
 Lücke: Geräte nehmen einen neuen Schlüssel nur an, wenn ein Schlüssel in
 deiner Hand ihn signiert hat. Das Entfernen eines Geräts und das Verteilen der
-Änderung laufen aber weiterhin über den Server. Seine Tunnel sind nicht
-Post-Quantum: Es setzt keinen Preshared Key und lässt dich keinen setzen.
+Änderung laufen aber weiterhin über den Server. Ab Version 1.106 machen seine
+Clients ihre Tunnel mit einem hybriden ML-KEM-Handshake Post-Quantum, sofern
+der Koordinationsserver das nicht abschaltet; ein Tunnel mit einem älteren
+Client an einem Ende ist es nicht.
 
 Mit Funnel stellt Tailscale einen lokalen Port mit einem Befehl ins
 Internet, mit Serve teilt es ihn im Tailnet. juist deckt mit
@@ -298,7 +301,7 @@ Server herum, der bestimmt, wer dazugehört.
   [Exit-Nodes bei rayfish](https://rayfish.xyz/docs/11-exit-nodes);
   [Magic DNS bei EasyTier](https://easytier.rs/en/guide/network/magic-dns.html)
 - Gegen einen Quantencomputer:
-  [Tailscale](https://tailscale.com/docs/concepts/post-quantum-cryptography),
+  [Tailscale 1.106](https://tailscale.com/changelog),
   [NetBird mit Rosenpass](https://docs.netbird.io/client/post-quantum-cryptography),
   [ZeroTier Quantum](https://www.zerotier.com/news/rsac-2026-zerotier-launches-zerotier-quantum-the-worlds-first-end-to-end-quantum-secure-networking-platform/),
   [Nebulas Feature-Request](https://github.com/slackhq/nebula/issues/1446),
@@ -314,7 +317,7 @@ Server herum, der bestimmt, wer dazugehört.
   [Nebula und Layer 2](https://github.com/slackhq/nebula/issues/1452),
   [EasyTier und Layer 2](https://github.com/EasyTier/EasyTier/issues/184)
 - Multicast und Broadcast:
-  [Paketfilter von Tailscale](https://github.com/tailscale/tailscale/blob/v1.104.0/wgengine/filter/filter.go#L703)
+  [Paketfilter von Tailscale](https://github.com/tailscale/tailscale/blob/v1.106.1/wgengine/filter/filter.go#L703)
   und [Feature-Request für mDNS](https://github.com/tailscale/tailscale/issues/1013),
   [Antwort von Headscale](https://github.com/juanfont/headscale/issues/1796),
   [Feature-Request bei NetBird](https://github.com/netbirdio/netbird/discussions/7825),

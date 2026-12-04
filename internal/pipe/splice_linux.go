@@ -70,7 +70,7 @@ func burst(wc, rc interface {
 		var n int64
 		var serr error
 		err := rc.Read(func(fd uintptr) bool {
-			n, serr = unix.Splice(int(fd), nil, p[1], nil, spliceMax, unix.SPLICE_F_MOVE|unix.SPLICE_F_NONBLOCK)
+			n, serr = spliceNonblock(int(fd), p[1], spliceMax)
 			return true
 		})
 		err = errors.Join(err, serr)
@@ -89,7 +89,7 @@ func burst(wc, rc interface {
 			var m int64
 			var werr error
 			err := wc.Write(func(fd uintptr) bool {
-				m, werr = unix.Splice(p[0], nil, int(fd), nil, int(n), unix.SPLICE_F_MOVE|unix.SPLICE_F_NONBLOCK)
+				m, werr = spliceNonblock(p[0], int(fd), int(n))
 				return !errors.Is(werr, unix.EAGAIN)
 			})
 			err = errors.Join(err, werr)
@@ -103,4 +103,11 @@ func burst(wc, rc interface {
 		}
 		moved.Store(true)
 	}
+}
+
+// spliceNonblock moves up to n bytes from in to out without blocking;
+// unix.Splice returns int on 32-bit platforms and int64 on 64-bit ones.
+func spliceNonblock(in, out, n int) (int64, error) {
+	m, err := unix.Splice(in, nil, out, nil, n, unix.SPLICE_F_MOVE|unix.SPLICE_F_NONBLOCK)
+	return int64(m), err
 }

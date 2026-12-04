@@ -326,6 +326,12 @@ func TestTheHostsOwnRoutes(t *testing.T) {
 	if _, keep := hostRoute(route("fd11:2233:4455::7/128", juistRouteTable, unix.RTPROT_BOOT, unix.RTN_UNICAST, 6), own, 1); !keep {
 		t.Error("a lower instance's route is not the host's to the higher")
 	}
+	// A higher instance's overlay is no subnet's, so its routes are watched.
+	if !otherInstances(route("fd11:2233:4455::7/128", juistRouteTable+1, unix.RTPROT_BOOT, unix.RTN_UNICAST, 6), inst) ||
+		otherInstances(route("fd11:2233:4455::7/128", juistRouteTable, unix.RTPROT_BOOT, unix.RTN_UNICAST, 6), inst) ||
+		otherInstances(route("10.0.0.0/8", exitTable(1), unix.RTPROT_BOOT, unix.RTN_UNICAST, 6), inst) {
+		t.Error("another instance's table is not told apart")
+	}
 	for _, tc := range []struct {
 		nr   netlink.Route
 		keep bool

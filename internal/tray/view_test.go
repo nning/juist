@@ -211,7 +211,7 @@ func TestNotRunningIsOff(t *testing.T) {
 func TestSeveralNetworksGetASubmenuEach(t *testing.T) {
 	work := operated()
 	work.NetworkName = "work"
-	v := render([]network{{n: 0, st: operated(), warnings: []string{"a"}, checked: true}, {n: 1, st: work}, {n: 2}})
+	v := render([]network{{n: 0, st: operated(), warnings: []string{"a"}}, {n: 1, st: work}, {n: 2}})
 	if got, want := labels(v.menu), []string{"home · connected", "work · connected", "juist2 · juistd not running", "Quit"}; !slices.Equal(got, want) {
 		t.Fatalf("menu %q, want %q", got, want)
 	}
@@ -240,26 +240,22 @@ func TestOutOfNetworkInstancesAreLeftOut(t *testing.T) {
 
 func TestNews(t *testing.T) {
 	st := operated()
-	first := network{st: st, checked: true, warnings: []string{"old"}}
-	if a, w := news(network{st: st}, first); len(a)+len(w) > 0 {
-		t.Errorf("a first check is news: %q %q", a, w)
-	}
-	later := network{st: st, checked: true, warnings: []string{"old", "new"}}
-	if a, w := news(first, later); len(a) > 0 || !slices.Equal(w, []string{"new"}) {
-		t.Errorf("news %q %q", a, w)
+	// A warning of juist health is no notification, new or not.
+	if a := news(network{st: st, warnings: []string{"old"}}, network{st: st, warnings: []string{"old", "new"}}); len(a) > 0 {
+		t.Errorf("a new warning is news: %q", a)
 	}
 	al := *st
 	al.Alarm = "fork"
-	if a, _ := news(network{}, network{st: &al}); !slices.Equal(a, []string{"fork"}) {
+	if a := news(network{}, network{st: &al}); !slices.Equal(a, []string{"fork"}) {
 		t.Errorf("a raised alarm is %q", a)
 	}
-	if a, _ := news(network{st: &al}, network{st: &al}); len(a) > 0 {
+	if a := news(network{st: &al}, network{st: &al}); len(a) > 0 {
 		t.Errorf("an alarm still raised is news: %q", a)
 	}
 	// Another alarm beside one that stands is news too.
 	both := al
 	both.Exit = &ipc.Exit{Node: fb, Name: "fb", Failed: "no route"}
-	if a, _ := news(network{st: &al}, network{st: &both}); !slices.Equal(a, []string{"internet traffic may leave directly: no route"}) {
+	if a := news(network{st: &al}, network{st: &both}); !slices.Equal(a, []string{"internet traffic may leave directly: no route"}) {
 		t.Errorf("an alarm beside another is %q", a)
 	}
 }

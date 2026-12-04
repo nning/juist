@@ -999,6 +999,9 @@ func printableValue(v reflect.Value) {
 	}
 }
 
+// Printable is s as [MakePrintable] leaves it, for a name from a record.
+func Printable(s string) string { return printable(s) }
+
 // printable turns line breaks into spaces, so that nothing the daemon says
 // starts a line of its own, such as one that reads as the CLI's hint, and
 // replaces other control, format and bidirectional-override characters.

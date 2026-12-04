@@ -256,7 +256,7 @@ func TestAnEncryptionKeysChangeReads(t *testing.T) {
 	c.mustRun("create", "home", "--device", "laptop", "--admin-name", "alice")
 	auth := openLog(t, c)
 	k := auth.State().Admins()[0]
-	aum, err := auth.Builder().SetAdminRecipient(k.Public, types.RecipientKey{X25519: types.X25519Key{1},
+	aum, err := auth.Builder().SetAdminRecipient(k.Public, types.RecipientKey{X25519: types.X25519Key{9},
 		MLKEM: k.Recipient.MLKEM})
 	if err != nil {
 		t.Fatal(err)

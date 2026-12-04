@@ -62,9 +62,9 @@ type Dir struct {
 var _ log.Storage = (*Dir)(nil)
 
 // Open opens or creates a store at path, verifying every record against its
-// name. Neither path nor its records directory may be a symbolic link: root
-// may open a store in another user's directory, and a planted link would
-// redirect its writes.
+// name. Neither path nor its records directory may be a symbolic link, or
+// writable by group or other: root may open a store in another user's
+// directory, and a planted link would redirect its writes.
 func Open(path string) (*Dir, error) {
 	if err := refuseLink(path); err != nil {
 		return nil, err
@@ -85,6 +85,9 @@ func Open(path string) (*Dir, error) {
 		return nil, fmt.Errorf("store: creating %s: %w", d.records, err)
 	}
 	if err := checkNotSharedWritable(path); err != nil {
+		return nil, err
+	}
+	if err := checkNotSharedWritable(d.records); err != nil {
 		return nil, err
 	}
 	if err := d.checkVersion(); err != nil {
@@ -225,11 +228,11 @@ var rename = os.Rename
 const batchHeader = "juist-batch-v1"
 
 // writeBatch journals the records a batch is about to publish.
-func (d *Dir) writeBatch(hashes []types.Hash) error {
+func (d *Dir) writeBatch(batch []staged) error {
 	var b strings.Builder
 	b.WriteString(batchHeader + "\n")
-	for _, h := range hashes {
-		b.WriteString(h.String() + "\n")
+	for _, s := range batch {
+		b.WriteString(s.hash.String() + "\n")
 	}
 	return writeFileSync(filepath.Join(d.path, batchFile), []byte(b.String()))
 }
@@ -256,9 +259,10 @@ func (d *Dir) publish(h types.Hash) error {
 	return fmt.Errorf("store: publishing record %v: %w", h, err)
 }
 
-// finishBatch publishes what a batch cut short by a crash left staged. Every
-// record it names was fsynced before the journal was written, so each is
-// either staged or in place; one that is neither is a store that lost it.
+// finishBatch publishes what a batch cut short left staged. Every record it
+// names was fsynced before the journal was written, so each is either staged
+// or in place, where the filesystem makes a new file's name durable with its
+// fsync, as the common ones do; one that is neither is a store that lost it.
 func (d *Dir) finishBatch() error {
 	name := filepath.Join(d.path, batchFile)
 	if err := refuseLink(name); err != nil {
@@ -305,9 +309,12 @@ type staged struct {
 
 // Add writes records durably: all are fsynced before any is renamed into
 // place, so no name points at a half-written record. The batch is journaled
-// before the first rename and finished at the next [Open] if cut short: part
-// of a batch can resolve below the floor the whole clears.
+// before the first rename and finished at the next [Open] or Add if cut short:
+// part of a batch can resolve below the floor the whole clears.
 func (d *Dir) Add(aums ...types.AUM) error {
+	if err := d.finishBatch(); err != nil {
+		return err
+	}
 	var pending []staged
 	cleanup := func() {
 		for _, s := range pending {
@@ -338,15 +345,11 @@ func (d *Dir) Add(aums ...types.AUM) error {
 	if len(pending) == 0 {
 		return nil
 	}
-	hashes := make([]types.Hash, len(pending))
-	for i := range pending {
-		hashes[i] = pending[i].hash
-	}
-	if err := d.writeBatch(hashes); err != nil {
+	if err := d.writeBatch(pending); err != nil {
 		cleanup()
 		return err
 	}
-	// A failure from here leaves the journal for the next Open to finish.
+	// A failure from here leaves the journal for the next Open or Add to finish.
 	for _, s := range pending {
 		if err := d.publish(s.hash); err != nil {
 			return err

@@ -103,7 +103,9 @@ Neustarts geht der Verkehr also kurz direkt ins Internet.
 - Ohne [Zugriffsregeln]({{< relref "docs/access" >}}) darf jedes Mitglied
   einen Exit-Node nutzen. Mit Zugriffsregeln nutzt ein Gerät nur die
   Exit-Nodes, die ihm eine Regel wie `pass from laptop to internet via vps`
-  erlaubt, und der Exit-Node leitet nur diesen Verkehr weiter.
+  erlaubt, und der Exit-Node leitet nur diesen Verkehr weiter. Seine eigenen
+  öffentlichen Adressen zählen als vps selbst: Eine Regel wie
+  `pass from laptop to vps` öffnet sie, `internet via vps` nicht.
 - Hast du die Firewall des Exit-Nodes von Hand eingerichtet, muss sie UDP und
   TCP 41646 auf `juist0` durchlassen. Dort beantwortet der Exit-Node die
   DNS-Anfragen seiner Mitglieder ([Relays, Ports und Firewalls]({{< relref "docs/relays" >}})).

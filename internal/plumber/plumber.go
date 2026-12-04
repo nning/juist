@@ -571,10 +571,14 @@ func handle(devs map[string]*device, h Host, req request, uid int, dev string) (
 			}
 		}
 		// Sources are masqueraded onto, and blocked coming in by, every
-		// other device: the overlay's alone, lest the LAN or the internet be.
+		// other device: the overlay's space, never the internet nor a
+		// prefix holding the host's own address, so not its LAN whole.
 		for _, p := range req.Serve.Sources {
 			if !within(p, overlaySpace) {
 				return nil, fmt.Errorf("a source %v outside any network's space", p)
+			}
+			if hostHolds(h.HostAddrs(), p) {
+				return nil, fmt.Errorf("a source %v holding the host's own address", p)
 			}
 		}
 		if err := validPrefixes(req.Serve.Local); err != nil {
@@ -621,10 +625,14 @@ func handle(devs map[string]*device, h Host, req request, uid int, dev string) (
 			return nil, errors.New("nothing to guard")
 		}
 		// Written into pf's rules, the device's ahead of being set: in the
-		// overlay's space alone, lest the LAN's be kept from the LAN.
+		// overlay's space, none the host's or its gateways'. Another LAN
+		// host's private address is not told from a member's.
 		for _, a := range slices.Concat(req.Guard.Own, req.Guard.Overlay) {
 			if !a.IsValid() || a.Zone() != "" || !within(netip.PrefixFrom(a, a.BitLen()), overlaySpace) {
 				return nil, fmt.Errorf("an address %q outside any network's space", a)
+			}
+			if hostHolds(h.HostAddrs(), netip.PrefixFrom(a, a.BitLen())) {
+				return nil, fmt.Errorf("the host's own address %v", a)
 			}
 		}
 		return nil, h.SetGuard(req.Device, *req.Guard)
@@ -691,6 +699,17 @@ var linkSpace = []netip.Prefix{
 // LAN.
 var hostSpace = append(slices.Clone(overlaySpace), linkSpace...)
 
+// localSpace is what egress passes out on every device: conn's offTunnel,
+// the host's space and documentation ranges, never the internet.
+var localSpace = append(slices.Clone(hostSpace), netip.MustParsePrefix("192.0.0.0/24"), netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("2001:db8::/32"))
+
+// hostHolds reports whether p holds one of hosts, the host's addresses and
+// gateways.
+func hostHolds(hosts []netip.Addr, p netip.Prefix) bool {
+	return slices.ContainsFunc(hosts, func(a netip.Addr) bool { return p.Contains(a.WithZone("")) })
+}
+
 // within reports whether p is a valid, masked prefix inside one of space.
 func within(p netip.Prefix, space []netip.Prefix) bool {
 	return p.IsValid() && p.Masked() == p &&
@@ -706,6 +725,9 @@ func validPrefixes(ps []netip.Prefix) error {
 	return nil
 }
 
+// Valid is what the helper says of e before it plumbs it.
+func (e EgressSpec) Valid() error { return checkEgress(e) }
+
 // checkEgress refuses an egress whose capture would take what the host keeps
 // to itself and its links, as the LAN, into the device.
 func checkEgress(e EgressSpec) error {
@@ -720,8 +742,10 @@ func checkEgress(e EgressSpec) error {
 			return fmt.Errorf("a capture of %v", p)
 		}
 	}
-	if err := validPrefixes(e.Local); err != nil {
-		return err
+	for _, p := range e.Local {
+		if !within(p, localSpace) {
+			return fmt.Errorf("a local prefix %v", p)
+		}
 	}
 	return validPrefixes(e.Subnets)
 }
@@ -787,6 +811,7 @@ var searchDomain = regexp.MustCompile(`^[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?(\.[a-z0
 
 func setAddrs(h Host, dev string, d *device, want []netip.Prefix) error {
 	var errs []error
+	hosts := h.HostAddrs()
 	for _, p := range slices.Clone(d.addrs) {
 		if !slices.Contains(want, p) {
 			if err := h.DelAddr(dev, p); err != nil {
@@ -808,6 +833,10 @@ func setAddrs(h Host, dev string, d *device, want []netip.Prefix) error {
 		if !within(p, overlaySpace) && !linkLocalOf(p, want) {
 			// One of the internet's, or the LAN's, would be the host's own.
 			errs = append(errs, fmt.Errorf("an address outside any network's space, %v", p))
+			continue
+		}
+		if hostHolds(hosts, p) {
+			errs = append(errs, fmt.Errorf("the host's own address, %v", p))
 			continue
 		}
 		if err := h.AddAddr(dev, p); err != nil {
@@ -856,7 +885,7 @@ func setRoutes(h Host, dev string, d *device, want []netip.Prefix, src4 netip.Ad
 		}
 		// The host's LAN whole holds its address. A part of a wider network
 		// it is on may be a subnet's, as a DHCP netmask too wide makes it.
-		if slices.ContainsFunc(hosts, func(a netip.Addr) bool { return p.Contains(a.WithZone("")) }) {
+		if hostHolds(hosts, p) {
 			errs = append(errs, fmt.Errorf("a route over the host's own LAN, %v", p))
 			continue
 		}

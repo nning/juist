@@ -173,6 +173,12 @@ func (s *Store) Close() error {
 // quiet is the library's logger with everything below critical dropped.
 var quiet = alog.Default.FilterLevel(alog.Critical)
 
+// The library also logs through alog.Default at a level no filter drops, each
+// malformed datagram whole, so a stranger could fill the host's log.
+func init() {
+	alog.Default.SetHandlers(alog.DiscardHandler)
+}
+
 // operation bounds one traversal. The traversals log through the context, not
 // the server's logger — every node that refuses a put is a warning on stderr
 // otherwise — so the context carries the quiet one.

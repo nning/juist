@@ -11,6 +11,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/nning/juist/internal/cliflag"
+	"github.com/nning/juist/ipc"
 	"github.com/nning/juist/trust/log"
 	"github.com/nning/juist/types"
 )
@@ -82,7 +83,7 @@ func (a *app) listAdmins(governs map[types.Identity][]string) error {
 	state := auth.State()
 	for _, k := range state.Admins() {
 		if here[k.Public] {
-			governs[k.Public] = append(governs[k.Public], state.Network())
+			governs[k.Public] = append(governs[k.Public], ipc.Printable(state.Network()))
 		}
 	}
 	tw := tabwriter.NewWriter(a.out, 0, 0, 2, ' ', 0)
@@ -211,7 +212,7 @@ one name cast that person's votes once. --on is not checked.`}
 	for _, k := range state.Admins() {
 		switch {
 		case k.Public == key:
-			a.ok("unchanged: key has %s, as %s", count(k.Votes, "vote"), orDash(cmp.Or(k.Holder, k.Name)))
+			a.ok("unchanged: key has %s, as %s", count(k.Votes, "vote"), orDash(keyPerson(k)))
 			return nil
 		// A key without a holder is shown and removed by its name; two alike
 		// would make both ambiguous.
@@ -229,10 +230,10 @@ one name cast that person's votes once. --on is not checked.`}
 	if same := holderKeys(state, pos[0]); len(same) > 0 {
 		p := same[0]
 		if votesSet && uint32(*votes) != p.Votes {
-			return fmt.Errorf("--votes: the other keys of %s cast %d", p.Holder, p.Votes)
+			return fmt.Errorf("--votes: the other keys of %s cast %d", keyPerson(p), p.Votes)
 		}
 		add.Holder, add.Votes, add.Needed = p.Holder, p.Votes, p.Needed
-		done = fmt.Sprintf("added a key of %s's; %s, %d signing", p.Holder, count(len(same)+1, "key"),
+		done = fmt.Sprintf("added a key of %s's; %s, %d signing", keyPerson(p), count(len(same)+1, "key"),
 			p.NeededKeys())
 	}
 	if add.Needed == 0 && len(holderKeys(state, pos[0])) == 0 {
@@ -344,18 +345,19 @@ exactly N, losing one device can lock the network.`}
 		return fmt.Errorf("no admin %q\nhint: juist admins", pos[0])
 	}
 	p := keys[0]
+	who := keyPerson(p)
 	switch {
 	case uint32(n) == p.NeededKeys():
-		a.ok("unchanged: %s needs %s", p.Holder, count(n, "key"))
+		a.ok("unchanged: %s needs %s", who, count(n, "key"))
 		return nil
 	case n > uint64(len(keys)):
-		return fmt.Errorf("%s holds only %s\nhint: juist admins add %s KEY", p.Holder, count(len(keys), "key"), p.Holder)
+		return fmt.Errorf("%s holds only %s\nhint: juist admins add %s KEY", who, count(len(keys), "key"), who)
 	case n == uint64(len(keys)) && n > 1:
 		if state.TotalVotes()-p.Votes >= state.Quorum() {
-			a.warn("%s needs every key they hold; losing one device loses their vote", p.Holder)
+			a.warn("%s needs every key they hold; losing one device loses their vote", who)
 			break
 		}
-		a.warn("%s needs every key they hold; losing one device locks the network", p.Holder)
+		a.warn("%s needs every key they hold; losing one device locks the network", who)
 		if err := a.proceed(*yes, "continue?"); err != nil {
 			return err
 		}
@@ -365,7 +367,7 @@ exactly N, losing one device can lock the network.`}
 		return err
 	}
 	_, err = a.submit(auth, &change{aum: aum, file: "admin-require-" + fileSafe(p.Holder) + ".rec",
-		done: fmt.Sprintf("%s: %d of %s must sign", p.Holder, n, count(len(keys), "key"))})
+		done: fmt.Sprintf("%s: %d of %s must sign", who, n, count(len(keys), "key"))})
 	return err
 }
 
@@ -398,7 +400,7 @@ the quorum.`}
 		if key.Holder != "" {
 			if others := len(holderKeys(state, key.Holder)) - 1; others > 0 && uint32(others) < key.NeededKeys() {
 				return fmt.Errorf("%s would hold %d keys but need %d; quorum unreachable\n"+
-					"hint: juist admins require %s %d", key.Holder, others, key.NeededKeys(), key.Holder, others)
+					"hint: juist admins require %s %d", keyPerson(key), others, key.NeededKeys(), keyPerson(key), others)
 			}
 		}
 		return fmt.Errorf("%s left for a quorum of %d\nhint: juist admins add NAME KEY", count(left, "vote"),
@@ -419,7 +421,7 @@ the quorum.`}
 func removedKeyText(state *log.State, key types.AdminKey, name string) string {
 	if key.Holder != "" {
 		if others := len(holderKeys(state, key.Holder)) - 1; others > 0 {
-			return fmt.Sprintf("removed a key of %s's; %s left", key.Holder, count(others, "key"))
+			return fmt.Sprintf("removed a key of %s's; %s left", keyPerson(key), count(others, "key"))
 		}
 	}
 	return fmt.Sprintf("removed %s's key", name)
@@ -534,18 +536,18 @@ func (a *app) listKeysHere(governs map[types.Identity][]string) error {
 	return tw.Flush()
 }
 
-// keyPerson is the admin a key belongs to: its holder, or before holders its
-// own name.
-func keyPerson(k types.AdminKey) string { return cmp.Or(k.Holder, k.Name) }
+// keyPerson is the admin a key belongs to, escaped: its holder, or before
+// holders its own name.
+func keyPerson(k types.AdminKey) string { return ipc.Printable(cmp.Or(k.Holder, k.Name)) }
 
-// keyMachine is the machine a key is kept on, as its holder named it. Before
-// holders, and for keys added before machines were named, the name is the
-// person's.
+// keyMachine is the machine a key is kept on, as its holder named it,
+// escaped. Before holders, and for keys added before machines were named,
+// the name is the person's.
 func keyMachine(k types.AdminKey) string {
 	if k.Holder == "" || k.Name == k.Holder {
 		return ""
 	}
-	return k.Name
+	return ipc.Printable(k.Name)
 }
 
 // machineName names this machine for the admin keys kept on it: its name in
@@ -579,7 +581,7 @@ func (a *app) localAdminName(state *log.State) string {
 	}
 	for _, k := range keys {
 		if admin, ok := state.Admin(k.Public()); ok {
-			return cmp.Or(admin.Holder, admin.Name)
+			return keyPerson(admin)
 		}
 	}
 	return ""
@@ -597,9 +599,9 @@ func adminPeople(keys []types.AdminKey) []adminPerson {
 	var out []adminPerson
 	at := map[string]int{}
 	for _, k := range keys {
-		name, id := k.Holder, "holder:"+k.Holder
+		name, id := keyPerson(k), "holder:"+k.Holder
 		if k.Holder == "" {
-			name, id = orDash(k.Name), "key:"+k.Public.String()
+			name, id = orDash(name), "key:"+k.Public.String()
 		}
 		if i, ok := at[id]; ok {
 			out[i].keys = append(out[i].keys, k)

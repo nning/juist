@@ -47,6 +47,7 @@ type hubMember struct {
 	part        *vpnPart // nil before its router first set addresses
 	stale       *time.Timer
 	hostChanged func()
+	held        bool // the internet routed in and refused, for a chosen exit node no mesh routes
 }
 
 // A vpnPart is what one network routes into the hub's device.
@@ -64,6 +65,12 @@ type vpnPart struct {
 // vpnStaleAfter is how long a network whose mesh stopped keeps its routes,
 // so that a mesh restarting establishes the device no more than once.
 const vpnStaleAfter = 10 * time.Second
+
+// heldAddrs and heldMTU bring the device up where only a hold asks for it:
+// RFC 7600's IPv4 dummy address and one of RFC 6666's discard-only block.
+var heldAddrs = prefixes("192.0.0.8/32", "100::1/128")
+
+const heldMTU = 1280
 
 // NewVPNHub is a hub establishing its device by v.
 func NewVPNHub(v VPN, logf logger.Logf) *VPNHub {
@@ -166,6 +173,32 @@ func (h *VPNHub) router(slot int) *vpnRouter {
 	return nil
 }
 
+// hold routes the internet into the device for slot's network, refused there
+// where no network's router carries it, or no longer.
+func (h *VPNHub) hold(slot int, held bool) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return nil
+	}
+	m := h.members[slot]
+	if m == nil && !held || m != nil && m.held == held {
+		return nil
+	}
+	m = h.memberLocked(slot)
+	m.held = held
+	if !held && m.dev == nil && m.part == nil {
+		delete(h.members, slot)
+	}
+	h.rebuildLocked()
+	if _, ok := h.configLocked(); !ok {
+		h.reestablishLocked()
+		return nil
+	}
+	_, err := h.establishLocked()
+	return err
+}
+
 func (h *VPNHub) file() *os.File { return h.fd.Load() }
 
 // source is the address of slot's network of the family asked for, where
@@ -223,7 +256,7 @@ func (h *VPNHub) detach(d *vpnTUN) {
 		return
 	}
 	m.dev = nil
-	if m.part == nil {
+	if m.part == nil && !m.held {
 		delete(h.members, d.slot) // gone before it routed anything
 	}
 	h.rebuildLocked()
@@ -246,7 +279,7 @@ func (h *VPNHub) dropStale(slot int, part *vpnPart) {
 		return
 	}
 	m.part = nil
-	if m.dev == nil {
+	if m.dev == nil && !m.held {
 		delete(h.members, slot)
 	}
 	h.rebuildLocked()
@@ -322,14 +355,17 @@ func (h *VPNHub) establishLocked() (*VPNConfig, error) {
 }
 
 // configLocked is the device every network's part makes together, false
-// where none has addresses.
+// where none has addresses and none holds the internet.
 func (h *VPNHub) configLocked() (VPNConfig, bool) {
 	var c VPNConfig
 	var routes, avoid []netip.Prefix
 	var parts []*vpnPart
 	var exit, named *vpnPart
+	held := false
 	for _, slot := range h.slotsLocked() {
-		p := h.members[slot].part
+		m := h.members[slot]
+		held = held || m.held
+		p := m.part
 		if p == nil {
 			continue
 		}
@@ -345,14 +381,17 @@ func (h *VPNHub) configLocked() (VPNConfig, bool) {
 			named = p
 		}
 	}
-	if len(parts) == 0 {
+	if len(parts) == 0 && !held {
 		return c, false
 	}
-	if exit != nil {
+	if len(parts) == 0 {
+		c.Addrs, c.MTU = heldAddrs, heldMTU
+	}
+	if exit != nil || held {
 		routes = append(routes, Internet(true, true, avoid)...)
 		c.Internet = true
 		// Lookups leave by the exit node as the rest does.
-		if len(exit.dns) > 0 {
+		if exit != nil && len(exit.dns) > 0 {
 			named = exit
 		}
 	}

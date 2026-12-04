@@ -75,7 +75,7 @@ func (n *Node) runSession(c net.Conn, so sessionOpts, ss *sessionSeal) error {
 		if so.initiator {
 			n.takePair(&peer)
 		}
-		changed := n.heard(&peer)
+		changed := n.heard(c, &peer)
 		return n.swapRecords(c, ss, &view, &peer, so.initiator, changed, so.extra)
 	case so.initiator:
 		return n.finishCatchUp(c, ss, &view, &peer)
@@ -227,7 +227,7 @@ func (n *Node) swapRecords(c net.Conn, ss *sessionSeal, view *View, peer *frame,
 		if err := n.writeSealed(c, ss, &reply); err != nil {
 			return err
 		}
-		n.handed(peer, sent)
+		n.handed(c, peer, sent)
 		if theirs, err = n.readRecords(c, ss, view); err != nil {
 			return err
 		}
@@ -241,7 +241,7 @@ func (n *Node) swapRecords(c net.Conn, ss *sessionSeal, view *View, peer *frame,
 		if err := n.writeSealed(c, ss, &reply); err != nil {
 			return err
 		}
-		n.handed(peer, sent)
+		n.handed(c, peer, sent)
 	}
 	changed = max(changed, n.takeEndpoints(theirs.Self, theirs.Endpoints, theirs.Keys))
 	applied, err := n.take(&theirs)
@@ -297,7 +297,7 @@ func keyBytes(keys []AddrKey) int {
 // hellos: its records go first, so the initiator speaks last, and only while
 // the log still lists the initiator.
 func (n *Node) answerCatchUp(c net.Conn, ss *sessionSeal, view *View, peer *frame) error {
-	changed := n.heard(peer)
+	changed := n.heard(c, peer)
 	if err := n.stillMember(ss.with); err != nil {
 		return err
 	}
@@ -319,7 +319,7 @@ func (n *Node) finishCatchUp(c net.Conn, ss *sessionSeal, view *View, peer *fram
 		}
 		return errors.Join(err, applyErr)
 	}
-	changed := max(n.heard(peer), n.takeEndpoints(theirs.Self, theirs.Endpoints, theirs.Keys))
+	changed := max(n.heard(c, peer), n.takeEndpoints(theirs.Self, theirs.Endpoints, theirs.Keys))
 	if after, err := n.opts.Log.View(); err == nil {
 		view = &after
 	}
@@ -335,9 +335,10 @@ func (n *Node) finishCatchUp(c net.Conn, ss *sessionSeal, view *View, peer *fram
 
 // heard takes what a peer's hello says: its head, its anchor and which records
 // it holds, and its announcements, reporting whether any were new.
-func (n *Node) heard(peer *frame) Change {
-	if n.opts.OnHave != nil && peer.Self != nil && peer.Self.Identity != n.opts.Self && peer.Self.Verify() == nil {
-		n.opts.OnHave(peer.Self.Identity, peer.Head, peer.Anchor, peer.Have)
+func (n *Node) heard(c net.Conn, peer *frame) Change {
+	if id, ok := n.claimed(peer); ok && n.opts.OnHave != nil {
+		_, vouched := n.vouched(c, peer)
+		n.opts.OnHave(id, vouched, peer.Head, peer.Anchor, peer.Have)
 	}
 	return n.takeEndpoints(peer.Self, peer.Endpoints, peer.Keys)
 }

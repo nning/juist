@@ -115,6 +115,24 @@ func contains(ps []netip.Prefix, a string) bool {
 	return slices.ContainsFunc(ps, func(p netip.Prefix) bool { return p.Contains(netip.MustParseAddr(a)) })
 }
 
+// An exit node's routes leave out every overlay prefix of the network, its
+// IPv4 ranges and its IPv6 prefix alike (GAP-13).
+func TestAnExitNodesRoutesHoldNoOverlay(t *testing.T) {
+	f := exitFixture(t, 1, -1, nil)
+	state := f.auth.State()
+	routes := exitRoutesOf(state, f.nw.devices[1].record, false)
+	if !contains(routes, "8.8.8.8") || !contains(routes, "2001:4860:4860::8888") {
+		t.Fatalf("the exit node carries %v", routes)
+	}
+	for _, o := range overlaySpace(state) {
+		for _, r := range routes {
+			if r.Overlaps(o) {
+				t.Errorf("the exit route %v overlaps the overlay %v", r, o)
+			}
+		}
+	}
+}
+
 // A client routes the internet, and only the internet, through the exit node
 // it chose, and gives no other peer a route.
 func TestAClientRoutesThroughItsExitNode(t *testing.T) {

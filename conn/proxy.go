@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 
@@ -30,6 +31,14 @@ var nowhere = &url.URL{Scheme: "http", Host: "0.0.0.0:0"}
 func init() {
 	feature.HookProxyFromEnvironment.Set(proxyFor)
 	feature.HookProxyGetAuthHeader.Set(proxyAuth)
+}
+
+// IgnoreEnvironmentSOCKS keeps ALL_PROXY's SOCKS proxy off every relay's
+// connection, which netns would dial through it. Call it before the first
+// [New]: netns reads the variable once.
+func IgnoreEnvironmentSOCKS() {
+	os.Unsetenv("ALL_PROXY")
+	os.Unsetenv("all_proxy")
 }
 
 func registerProxied(m *tsManager) {

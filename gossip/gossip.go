@@ -153,6 +153,8 @@ type Options struct {
 
 	// OverlayOnly tries only OverlayAddrs, not the announced addresses: log
 	// sync through the tunnel alone, where peers listen on no other network.
+	// Only then does a connection from a member's overlay IPv6 address vouch
+	// that the member speaks; nothing else in a session does.
 	OverlayOnly bool
 
 	// Overlay is the network's overlay IPv6 prefix, each address of which
@@ -192,10 +194,11 @@ type Options struct {
 	OnPair func(m *pairkey.Msg)
 
 	// OnHave receives the head, the anchor and the record hashes a peer's
-	// hello says it holds, under the identity its announcement names. Any
-	// member can forge that, so it decides nothing a record is needed for. It
-	// runs on the session's goroutine.
-	OnHave func(from types.Identity, head, anchor types.Hash, have []types.Hash)
+	// hello says it holds, under the identity its announcement names, and
+	// whether the tunnel vouches that this member sent it. Any member can
+	// forge one not vouched for, and the hashes in any, so it decides nothing
+	// a record is needed for. It runs on the session's goroutine.
+	OnHave func(from types.Identity, vouched bool, head, anchor types.Hash, have []types.Hash)
 
 	// Logf receives diagnostics. Nil discards them.
 	Logf func(format string, args ...any)

@@ -18,6 +18,7 @@ package mdns
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base32"
 	"encoding/base64"
 	"errors"
@@ -154,13 +155,46 @@ type Beacon struct {
 	closing   bool
 	wg        sync.WaitGroup
 
-	// mu guards the two maps below, both keyed by epoch. nameCache holds
-	// derived rendezvous names, so the keyed HKDF does not run per datagram —
-	// the group carries every other service on the LAN. lastSent enforces
-	// [minAnswerInterval].
+	// mu guards the maps below. nameCache holds derived rendezvous names, so
+	// the keyed HKDF does not run per datagram — the group carries every
+	// other service on the LAN. lastSent enforces [minAnswerInterval].
 	mu        sync.Mutex
 	nameCache map[uint64]cachedName
 	lastSent  map[uint64]time.Time
+	// opened holds answers already handed on, until they expire.
+	opened map[[sha256.Size]byte]time.Time
+}
+
+// Every answer is sealed afresh, so an exact repeat is a replay.
+const (
+	replayWindow = ttl * time.Second
+	maxOpened    = 256
+)
+
+// replayed reports whether the answer with digest sum was handed on within
+// [replayWindow].
+func (b *Beacon) replayed(sum [sha256.Size]byte) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	at, ok := b.opened[sum]
+	return ok && time.Since(at) < replayWindow
+}
+
+func (b *Beacon) rememberOpened(sum [sha256.Size]byte) {
+	now := time.Now()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.opened) >= maxOpened {
+		for k, at := range b.opened {
+			if now.Sub(at) >= replayWindow {
+				delete(b.opened, k)
+			}
+		}
+		if len(b.opened) >= maxOpened {
+			clear(b.opened)
+		}
+	}
+	b.opened[sum] = now
 }
 
 // A cachedName is one epoch's derived rendezvous name, remembered together
@@ -189,6 +223,7 @@ func New(opts Options) (*Beacon, error) {
 		wake:      make(chan struct{}, 1),
 		nameCache: map[uint64]cachedName{},
 		lastSent:  map[uint64]time.Time{},
+		opened:    map[[sha256.Size]byte]time.Time{},
 	}
 	if b.interval == 0 {
 		b.interval = DefaultInterval
@@ -599,6 +634,10 @@ func (b *Beacon) handle(raw []byte) {
 		if !matched {
 			continue
 		}
+		sum := sha256.Sum256([]byte(strings.Join(txt.TXT, "")))
+		if b.replayed(sum) {
+			continue
+		}
 		ep, err := b.openAnnouncement(epoch, txt.TXT)
 		if err != nil {
 			// Silent: the name is public on the wire, so a log line per
@@ -607,6 +646,7 @@ func (b *Beacon) handle(raw []byte) {
 			// name holds the key that opens the payload.
 			continue
 		}
+		b.rememberOpened(sum)
 		if b.opts.OnPeer != nil {
 			b.opts.OnPeer(ep)
 		}

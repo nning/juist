@@ -94,7 +94,8 @@ juist bittet den Proxy nur um `CONNECT relay.example.org:443`, und der Proxy
 löst den Namen selbst auf. Das Gerät braucht dann also kein eigenes DNS. Ohne
 `--proxy` nimmt juistd das `HTTPS_PROXY` aus seiner Umgebung, und
 `--proxy ""` kehrt dazu zurück. `juist status` zeigt den Proxy ohne sein
-Passwort.
+Passwort. `ALL_PROXY` beachtet juistd nicht: Kein SOCKS-Proxy trägt seine
+Verbindungen.
 
 ## Gut zu wissen
 

@@ -26,15 +26,17 @@ type compaction struct {
 type peerBeacon struct{ head, anchor types.Hash }
 
 // onHave notes a peer's head and anchor, for compaction, and a peer holding
-// the newest renumbering.
-func (d *Daemon) onHave(from types.Identity, head, anchor types.Hash, have []types.Hash) {
+// the newest renumbering, on the tunnel's word alone that the peer spoke.
+func (d *Daemon) onHave(from types.Identity, vouched bool, head, anchor types.Hash, have []types.Hash) {
 	member := d.endpoints.IsMember(from)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if member {
 		d.peerBeacons[from] = peerBeacon{head, anchor}
 	}
-	d.seenRenumbering(from, have)
+	if vouched {
+		d.seenRenumbering(from, have)
+	}
 }
 
 // compactWhenSettled moves the anchor to the checkpoint before the newest on
@@ -186,8 +188,9 @@ func (d *Daemon) Rebase(records []types.AUM) error {
 
 // noteBehind follows whether peers answer this device from a checkpoint it
 // cannot reach, as one that compacted past all it holds does: a batch that
-// starts at a checkpoint whose parent this log lacks, refused, and none since
-// that brought news. The caller holds authMu.
+// starts at a checkpoint whose parent this log lacks and which an admin key
+// of this log signed, refused, and none since that brought news. The caller
+// holds authMu.
 func (d *Daemon) noteBehind(records []types.AUM, news bool, err error) {
 	switch {
 	case news:
@@ -195,7 +198,8 @@ func (d *Daemon) noteBehind(records []types.AUM, news bool, err error) {
 		d.behindSince = time.Time{}
 		d.mu.Unlock()
 	case belowAnchor(err) && records[0].Kind == types.KindCheckpoint && records[0].Prev != nil &&
-		records[0].State.Epoch > d.authority.State().Epoch():
+		records[0].State.Epoch > d.authority.State().Epoch() &&
+		d.authority.State().SignatureStatus(&records[0]).Votes > 0: // else any member could forge it
 		if _, err := d.storage.AUM(*records[0].Prev); !errors.Is(err, log.ErrNotFound) {
 			return
 		}

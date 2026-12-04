@@ -1,6 +1,7 @@
 package types
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"unicode"
@@ -21,9 +22,8 @@ func FoldName(s string) string {
 	return b.String()
 }
 
-// ValidateName checks a human label: valid UTF-8, no control or bidi
-// characters, no surrounding whitespace, within [MaxNameLen]. Names are
-// attacker-supplied and reach operators' screens unescaped.
+// ValidateName checks a human label as the log takes it: valid UTF-8, no
+// control or bidi characters, no surrounding space, within [MaxNameLen].
 func ValidateName(s string) error { return ValidateText("name", s, MaxNameLen) }
 
 // ValidateText applies [ValidateName]'s rules with its own limit; what names
@@ -44,19 +44,23 @@ func ValidateText(what, s string, limit int) error {
 			return fmt.Errorf("%s contains the control or formatting character U+%04X", what, r)
 		}
 	}
-	if trimmed := trimSpace(s); trimmed != s {
+	if strings.Trim(s, " \t") != s {
 		return fmt.Errorf("%s has leading or trailing whitespace", what)
 	}
 	return nil
 }
 
-func trimSpace(s string) string {
-	start, end := 0, len(s)
-	for start < end && (s[start] == ' ' || s[start] == '\t') {
-		start++
+// ValidateNewName is [ValidateName] for a name this build writes into a
+// record: also none that ipc's printable replaces (Unicode Cc, Cf, Zl, Zp),
+// nor surrounding Unicode space. Logs hold such names from earlier builds.
+func ValidateNewName(s string) error {
+	for _, r := range s {
+		if unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) {
+			return fmt.Errorf("name contains the control or formatting character U+%04X", r)
+		}
 	}
-	for end > start && (s[end-1] == ' ' || s[end-1] == '\t') {
-		end--
+	if strings.TrimSpace(s) != s {
+		return errors.New("name has leading or trailing whitespace")
 	}
-	return s[start:end]
+	return ValidateName(s)
 }

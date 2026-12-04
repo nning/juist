@@ -513,6 +513,60 @@ func TestRejectsMembershipChangeWithoutEpochBump(t *testing.T) {
 	h.mustReject("AddNode with the epoch bump stripped", RuleMalformed, aum)
 }
 
+// A removal's epoch reaches every remaining member and not the removed one:
+// without it, or with a wrap for the removed device beside the rest or in a
+// remaining one's place, a quorum-signed removal is refused (GAP-1).
+func TestARemovalsEpochLeavesTheRemovedOut(t *testing.T) {
+	h := newHarness(t, 1, 1)
+	alpha, bravo := h.addNode("alpha"), h.addNode("bravo")
+	removal := func(wrapFor ...types.NodeRecord) types.AUM {
+		t.Helper()
+		aum, err := h.auth.Builder().RemoveNode(bravo.Identity, h.sealer())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if wrapFor == nil {
+			aum.Epoch = nil
+		} else if _, aum.Epoch, err = secrets.NewEpoch(aum.Epoch.Epoch, wrapFor); err != nil {
+			t.Fatal(err)
+		}
+		aum.Signatures = nil
+		h.signQuorum(&aum)
+		return aum
+	}
+	h.mustReject("a removal without its epoch", RuleMalformed, removal())
+	h.mustReject("a removal still wrapping for the removed", RuleState, removal(alpha, bravo))
+	h.mustReject("a removal wrapping for the removed alone", RuleState, removal(bravo))
+	if !h.auth.State().IsMember(bravo.Identity) {
+		t.Fatal("a refused removal removed the device")
+	}
+}
+
+// A record's hash covers its signatures, each with its key, so a stored
+// record cannot lose one and keep its name (GAP-5).
+func TestARecordsHashCoversItsSignatures(t *testing.T) {
+	h := newHarness(t, 2, 2)
+	aum, err := h.auth.Builder().EpochBump(h.sealer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.signQuorum(&aum)
+	if len(aum.Signatures) != 2 {
+		t.Fatalf("%d signatures", len(aum.Signatures))
+	}
+	fewer := aum
+	fewer.Signatures = aum.Signatures[1:]
+	if fewer.Hash() == aum.Hash() || fewer.SigHash() != aum.SigHash() {
+		t.Fatal("a record that lost a signature keeps its hash")
+	}
+	other := aum
+	other.Signatures = slices.Clone(aum.Signatures)
+	other.Signatures[0].KeyID = types.Identity{0xee}
+	if other.Hash() == aum.Hash() {
+		t.Fatal("a signature's key is outside the record's hash")
+	}
+}
+
 // --- collisions ------------------------------------------------------------
 
 func TestRejectsDuplicateMember(t *testing.T) {

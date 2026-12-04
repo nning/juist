@@ -116,7 +116,7 @@ func (a *app) offlineStatus(n node) error {
 		return err
 	}
 	state := auth.State()
-	a.printf("%s · %s\n", a.bold(state.Network()), "juistd not running")
+	a.printf("%s · %s\n", a.bold(ipc.Printable(state.Network())), "juistd not running")
 	k, err := a.home.optionalNodeKeys()
 	if err != nil {
 		return err
@@ -959,7 +959,11 @@ func logNotes(n *notes, s *ipc.Status) {
 	}
 	for _, u := range s.Unrevoked {
 		n.note(lineWarn, "%s lost to a concurrent change and is not in effect", u)
-		n.note(lineHint, "an admin must redo it")
+		if s.Alarm != "" {
+			n.note(lineHint, "redoing it adopts the chain juist log shows; check who signed it first")
+		} else {
+			n.note(lineHint, "an admin must redo it")
+		}
 	}
 	if s.SchemaAlarm != "" {
 		n.note(lineAlarm, "%s; no changes, removals included, apply until juist is updated", s.SchemaAlarm)

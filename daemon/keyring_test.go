@@ -25,7 +25,7 @@ func TestConcurrentKeyringSavesKeepTheNewest(t *testing.T) {
 			})
 		}
 		wg.Wait()
-		kept := f.d.loadKeyring()
+		kept, _ := f.d.loadKeyring()
 		epochs, _ := f.d.keyring.Held()
 		for _, e := range epochs {
 			if _, ok := kept[e]; !ok {

@@ -1,7 +1,6 @@
 package gossip
 
 import (
-	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -133,15 +132,18 @@ func (n *Node) openSealed(blob []byte, ss *sessionSeal) (frame, error) {
 }
 
 // readBlob reads one length-prefixed blob off the stream.
-func readBlob(c net.Conn) ([]byte, error) {
+func readBlob(c net.Conn) ([]byte, error) { return readBlobUpTo(c, maxSealedSize) }
+
+// readBlobUpTo reads one length-prefixed blob of at most limit bytes.
+func readBlobUpTo(c net.Conn, limit uint32) ([]byte, error) {
 	var hdr [4]byte
 	if _, err := io.ReadFull(c, hdr[:]); err != nil {
 		return nil, fmt.Errorf("gossip: reading a frame header: %w", err)
 	}
 	size := binary.BigEndian.Uint32(hdr[:])
-	if size > maxSealedSize {
+	if size > limit {
 		return nil, fmt.Errorf("gossip: peer announced a %d-byte frame, over the %d limit",
-			size, maxSealedSize)
+			size, limit)
 	}
 	// Grown as bytes arrive, never allocated from the announced size: that
 	// size is an unauthenticated claim, and trusting it lets a peer hold
@@ -154,12 +156,19 @@ func readBlob(c net.Conn) ([]byte, error) {
 }
 
 // readN reads exactly n bytes, growing its buffer as they arrive, so an
-// announced size costs nothing until bytes back it.
+// announced size costs nothing until bytes back it, and never past n.
 func readN(r io.Reader, n int) ([]byte, error) {
-	var buf bytes.Buffer
-	buf.Grow(min(n, 32<<10))
-	if _, err := io.CopyN(&buf, r, int64(n)); err != nil {
-		return nil, err
+	buf := make([]byte, 0, min(n, 32<<10))
+	for len(buf) < n {
+		if len(buf) == cap(buf) {
+			grown := make([]byte, len(buf), len(buf)+min(len(buf), n-len(buf)))
+			buf = grown[:copy(grown, buf)]
+		}
+		got, err := io.ReadFull(r, buf[len(buf):min(cap(buf), n)])
+		buf = buf[:len(buf)+got]
+		if err != nil {
+			return nil, err
+		}
 	}
-	return buf.Bytes(), nil
+	return buf, nil
 }

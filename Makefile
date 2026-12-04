@@ -38,11 +38,12 @@ GO_PKG_DIRS = $(shell $(GO) list -f '{{.Dir}}' ./...)
 BUILDDIR ?= build
 CMDS     ?= juist juistd
 
-# Platforms v1 commits to (docs/05-roadmap.md M35). Building for each catches
+# Platforms v1 commits to (docs/05-roadmap.md M37). Building for each catches
 # build-tag rot in the embedded Tailscale stack.
 CROSS_PLATFORMS ?= linux/amd64 linux/arm64 freebsd/amd64 android/arm64
-# Platforms that build but do not ship yet: macOS, until M29.
-CROSS_UNSHIPPED ?= darwin/arm64 darwin/amd64
+# Platforms that build but do not ship yet: macOS, until M29, and 32-bit
+# Linux, which make deb DEB_ARCH=armhf or i386 builds by hand.
+CROSS_UNSHIPPED ?= darwin/arm64 darwin/amd64 linux/arm linux/386
 
 # -count=1 defeats the test cache: several tests here assert on external state
 # (open sockets, /proc) that the cache cannot see.
@@ -71,7 +72,7 @@ FUZZLONGWORKERS ?= 4
 
 # The trusted computing base's core is held to a budget; audit-scope places
 # every package in or out of the audit (docs/06-verification.md §5, §6).
-TCB_BUDGET ?= 8500
+TCB_BUDGET ?= 8600
 
 .DEFAULT_GOAL := help
 
@@ -125,7 +126,7 @@ build-test: ## Compile every package as a check, producing no binaries
 	$(GO) build $(GOFLAGS) ./...
 
 .PHONY: cross
-cross: ## Compile for every v1 target platform, and macOS
+cross: ## Compile for every v1 target platform, macOS and 32-bit Linux
 	@for p in $(CROSS_PLATFORMS) $(CROSS_UNSHIPPED); do \
 		echo "==> $$p"; \
 		CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} $(GO) build $(GOFLAGS) ./... || exit 1; \

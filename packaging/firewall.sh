@@ -1,8 +1,8 @@
 #!/bin/sh
 # Lets traffic arriving on a juist device through the host firewall, or takes
 # that back. What reaches the device has already passed WireGuard and juist's
-# own packet filter, which admits only members and only to this device's
-# overlay addresses — the same arrangement Tailscale makes for tailscale0.
+# own packet filter, which admits only members, and under an access policy
+# only what it passes — the same arrangement Tailscale makes for tailscale0.
 # Only the firewall's own tools are used, so its configuration stays its own.
 #
 #   firewall.sh allow [DEVICE] | revoke [DEVICE] | reload

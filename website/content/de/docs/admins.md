@@ -189,8 +189,26 @@ Quorum brauchen das Log, also bestätige sie auf einem Gerät im Netz.
   Stimme; `juist create --admin-votes N` tut das für den ersten Schlüssel.
 - `juist admins remove NAME|KEY` entzieht einem Schlüssel die Stimme. Das wird
   abgelehnt, wenn die übrigen Schlüssel das Quorum nicht mehr erreichen.
+- Ein entfernter Schlüssel ändert von sich aus nichts mehr auf einem Gerät,
+  das die Entfernung kennt. Konnte er aber allein Änderungen signieren
+  (Quorum 1), kann sein Besitzer das Netz nach dem Entfernen noch eine Zeit
+  lang anhalten: Jedes Gerät schlägt dann Alarm und baut seine Tunnel ab,
+  und bei nur zwei Admin-Schlüsseln lässt sich das nicht mehr auflösen.
+  Wiederhole unter einem solchen Alarm eine verlorene Entfernung erst, wenn
+  `juist log` zeigt, dass die Kette von Schlüsseln signiert ist, denen du
+  noch traust: Auf den Änderungen des entfernten Schlüssels übernimmt die
+  Wiederholung sie. Ein Gerät, das seit vor der Entfernung aus war, können
+  die eigenen Änderungen des entfernten Schlüssels übernehmen; es lehnt die
+  Entfernung dann ab, ohne Alarm: Führe darauf `juist reset` aus und lade
+  es neu ein. Ab Quorum 2 kann ein einzelner entfernter Schlüssel beides
+  nicht. Siehe die verbleibende Schwäche 21 im
+  [Bedrohungsmodell](https://github.com/nning/juist/blob/main/docs/02-threat-model.md).
 - `juist admins quorum` warnt, wenn jede Änderung alle Admins braucht, denn
   dann sperrt der Verlust der Schlüssel eines Admins das Netz.
+- Erhöhen zwei Admins gleichzeitig das Quorum, oder erhöht einer es, während
+  ein anderer einen seiner Schlüssel entfernt, kann jedes Gerät mit einem
+  Alarm zurückbleiben, den nichts auflöst. Sprecht das Erhöhen des Quorums
+  vorher ab.
 - Admin-Schlüssel verlassen ihren Rechner nur als Sicherungszeile
   ([Schlüssel]({{< relref "docs/keys" >}}#admin-schlüssel-sichern)). Dieser
   Rechner muss zu keinem Netz gehören: `juist create --no-device` legt ein

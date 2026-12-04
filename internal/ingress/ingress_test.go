@@ -246,6 +246,30 @@ func TestTheIngressRedirectsToHTTPS(t *testing.T) {
 	}
 }
 
+// The redirect refuses a request head past 16 KiB.
+func TestTheRedirectBoundsARequestsHead(t *testing.T) {
+	tg := newTarget(t)
+	src := &source{p: &ipc.Published{Names: []ipc.PublishedTarget{tg.published("immich.pub.example.org", false)}}}
+	_, httpAddr := startIngress(t, src)
+	c, err := net.Dial("tcp", httpAddr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	go func() {
+		_, _ = fmt.Fprintf(c, "GET / HTTP/1.1\r\nHost: immich.pub.example.org\r\nX-Pad: %0*d\r\n\r\n", 900<<10, 0)
+	}()
+	resp, err := http.ReadResponse(bufio.NewReader(c), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusRequestHeaderFieldsTooLarge {
+		t.Fatalf("a head of 900 KiB is answered %q", resp.Status)
+	}
+}
+
 // A juistd that stops answering takes the names down after two asks, and
 // one that answers again brings them back.
 func TestASilentJuistdPublishesNothing(t *testing.T) {

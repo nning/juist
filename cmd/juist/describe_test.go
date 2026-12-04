@@ -70,3 +70,33 @@ func TestEveryKindIsDescribed(t *testing.T) {
 		}
 	}
 }
+
+// A grant of public space says so to the admins who approve it, as it does
+// to the one who proposes it.
+func TestAGrantOfPublicSpaceSaysSo(t *testing.T) {
+	id := types.Identity{1}
+	aum := types.AUM{Kind: types.KindSetNodeRoutes, Subject: &id, Grant: &types.RouteGrant{
+		Routes: []netip.Prefix{netip.MustParsePrefix("1.0.0.0/8"), netip.MustParsePrefix("192.168.50.0/24")}}}
+	lines := strings.Join(effect(&aum, nil, 0), "\n")
+	if !strings.Contains(lines, "1.0.0.0/8 is public space: every member reaches it through ") ||
+		strings.Contains(lines, "192.168.50.0/24 is public space") {
+		t.Errorf("the change says:\n%s", lines)
+	}
+}
+
+// An admission's approvers are shown when its membership expires and a digest
+// covering its ML-DSA key, which a sub-quorum admin could otherwise set unseen.
+func TestAnAdmissionShowsItsExpiryAndSigningKey(t *testing.T) {
+	id := types.Identity{1}
+	plain := types.AUM{Kind: types.KindAddNode, Node: &types.NodeRecord{Name: "laptop", Identity: id}}
+	expiring := types.AUM{Kind: types.KindAddNode, Node: &types.NodeRecord{Name: "laptop", Identity: id, Expiry: 1}}
+	signing := types.AUM{Kind: types.KindAddNode, Node: &types.NodeRecord{Name: "laptop", Identity: id,
+		Signing: &types.SigningKey{1}}}
+	was := strings.Join(effect(&plain, nil, 0), "\n")
+	if got := strings.Join(effect(&expiring, nil, 0), "\n"); got == was || !strings.Contains(got, "expir") {
+		t.Errorf("an admission expiring at once reads as one that never does:\n%s", got)
+	}
+	if got := strings.Join(effect(&signing, nil, 0), "\n"); got == was {
+		t.Errorf("an admission's ML-DSA key is not shown:\n%s", got)
+	}
+}

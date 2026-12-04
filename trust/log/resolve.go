@@ -95,7 +95,11 @@ func resolve(st reader, anchor types.Hash) (*resolution, error) {
 		records []orphanRecord
 		window  *State
 		won     *branchKeys
-		mutual  bool
+		// lost is what a mutual branch withdraws, and clean the chain past
+		// the fork without the records standing only by that: no other
+		// settles its records.
+		lost  *branchKeys
+		clean *State
 	}
 	var orphans []*pendingOrphan
 	var open []*pendingOrphan
@@ -124,8 +128,8 @@ func resolve(st reader, anchor types.Hash) (*resolution, error) {
 				return nil, fmt.Errorf("log: more than %d forks off the chain; refusing to resolve",
 					maxOrphanBranches)
 			}
-			po := &pendingOrphan{orphan: Orphan{Root: c.hash}, mutual: mutual[c.hash]}
-			if !po.mutual {
+			po := &pendingOrphan{orphan: Orphan{Root: c.hash}, lost: mutual[c.hash]}
+			if po.lost == nil {
 				po.won = won
 			}
 			if po.records, err = branchRecords(r, c, state.at(*c.aum.Prev), &po.orphan, &budget, res); err != nil {
@@ -135,7 +139,8 @@ func resolve(st reader, anchor types.Hash) (*resolution, error) {
 		}
 		// The chain names the copy the record that won hangs from.
 		res.chain[len(res.chain)-1] = *primary.aum.Prev
-		next, err := state.at(*primary.aum.Prev).apply(&primary.aum, primary.hash, applyChain)
+		parent := state.at(*primary.aum.Prev)
+		next, err := parent.apply(&primary.aum, primary.hash, applyChain)
 		if err != nil {
 			var tooNew *SchemaTooNewError
 			if errors.As(err, &tooNew) {
@@ -155,10 +160,34 @@ func resolve(st reader, anchor types.Hash) (*resolution, error) {
 		state = next
 		for _, po := range orphans[found:] {
 			po.window = state
+			if po.lost != nil && po.lost.withdraws() {
+				po.clean = parent
+			}
 			open = append(open, po)
 		}
+		var signed *signedRecord
+		for _, po := range open {
+			if po.clean == nil {
+				continue
+			}
+			if signed == nil {
+				sr, err := signaturesOf(r, &primary, nil)
+				if err != nil {
+					return nil, err
+				}
+				signed = &sr
+			}
+			signed.at = po.clean
+			if !signed.undoneBy(po.lost) {
+				po.clean = probed(po.clean, &primary.aum, primary.hash)
+			}
+		}
 		open = slices.DeleteFunc(open, func(po *pendingOrphan) bool {
-			settle(state, po.records, &settleBudget)
+			at := state
+			if po.clean != nil {
+				at = po.clean
+			}
+			settle(at, po.records, &settleBudget)
 			return !slices.ContainsFunc(po.records, func(o orphanRecord) bool { return !o.settled })
 		})
 		res.noteListed(state, &primary.aum)
@@ -187,7 +216,8 @@ func resolve(st reader, anchor types.Hash) (*resolution, error) {
 			return nil, err
 		}
 		// Fork choice does not weigh it, so its removals stand until redone.
-		if po.mutual && len(o.Unrevoked) > 0 && o.Conflict == "" {
+		unsettled := slices.ContainsFunc(po.records, func(o orphanRecord) bool { return o.revokes && !o.settled })
+		if po.lost != nil && (len(o.Unrevoked) > 0 || po.clean != nil && unsettled) && o.Conflict == "" {
 			o.Conflict = fmt.Sprintf("fork choice cannot weigh record %v against the chosen chain: admin keys removed on these branches signed them", o.Root)
 		}
 		res.orphans = append(res.orphans, *o)

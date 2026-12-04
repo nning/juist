@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nning/juist/internal/atomicfile"
 	"github.com/nning/juist/internal/keyring"
 	"github.com/nning/juist/internal/keys"
 	"github.com/nning/juist/internal/statedir"
@@ -61,20 +62,24 @@ func (d *Daemon) saveKeyring() {
 
 // loadKeyring reads the kept epoch secrets. They are taken back only where
 // the chain's epoch record commits to them, so a damaged or planted file
-// costs nothing.
-func (d *Daemon) loadKeyring() map[uint64]secrets.Secret {
+// costs nothing; one that cannot be read or unsealed is an error, since the
+// next save would overwrite it.
+func (d *Daemon) loadKeyring() (map[uint64]secrets.Secret, error) {
 	out := map[uint64]secrets.Secret{}
 	if d.keyringPath == "" {
-		return out
+		return out, nil
 	}
-	b, err := os.ReadFile(d.keyringPath)
-	if err != nil {
-		return out
+	atomicfile.Sweep(d.keyringPath)
+	b, err := keys.ReadPrivate(d.keyringPath)
+	if os.IsNotExist(err) {
+		return out, nil
 	}
-	text, err := keys.OpenText(d.keyringPath, string(b))
+	var text string
+	if err == nil {
+		text, err = keys.OpenText(d.keyringPath, string(b))
+	}
 	if err != nil {
-		d.logf("daemon: reading the kept epoch secrets: %v", err)
-		return out
+		return nil, fmt.Errorf("daemon: reading the kept epoch secrets: %w", err)
 	}
 	for line := range strings.Lines(text) {
 		epochText, secretText, ok := strings.Cut(strings.TrimSpace(line), " ")
@@ -90,7 +95,7 @@ func (d *Daemon) loadKeyring() map[uint64]secrets.Secret {
 		copy(s[:], raw)
 		out[epoch] = s
 	}
-	return out
+	return out, nil
 }
 
 // adoptEpoch opens this node's wrap of the current group secret and puts it in

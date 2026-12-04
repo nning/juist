@@ -122,10 +122,11 @@ func (p *vpnPlumber) SetServe(_ string, s plumber.ServeSpec) error {
 	return nil
 }
 
-// SetEgress takes what leaves the host directly alone: the router routes the
-// internet into the tunnel, refused there or carried, as the exit node's use
-// is set on it.
-func (p *vpnPlumber) SetEgress(string, plumber.EgressSpec) error { return nil }
+// SetEgress keeps the internet routed into the device, refused there, while
+// e does not leave it direct and no mesh's router routes it.
+func (p *vpnPlumber) SetEgress(_ string, e plumber.EgressSpec) error {
+	return p.hub.hold(p.slot, e.Mode != plumber.EgressDirect)
+}
 
 // SetDNS has the device take the host's lookups to servers, searching
 // search, or none.

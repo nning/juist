@@ -92,6 +92,7 @@ type Service struct {
 	hostConflict *hostConflictError
 	hostErr      string
 	clearChecks  int        // checks in a row that found the conflict gone
+	namesHeldBy  int        // 1 + the instance below holding the names domain, 0 for none
 	meshStarted  bool       // a mesh ran in this process: the host is known
 	exitUnkept   ExitChoice // the rotated choice last not kept, logged once
 
@@ -891,6 +892,7 @@ func (s *Service) startMeshLocked() error {
 		return err
 	}
 	s.meshErr = nil
+	d.yieldNames(s.namesHolderLocked())
 	if err := d.Reconcile(); err != nil {
 		s.logf("daemon: initial reconcile: %v", err)
 	}

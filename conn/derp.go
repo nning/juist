@@ -55,9 +55,8 @@ const HTTPSPort = 443
 // peer's home region to 16 bits, so a larger one would alias another relay's.
 const MaxRegionID = 65535
 
-// stunRegionScore makes a STUN-only region the least preferred home by far:
-// the data plane picks its home by latency, and a public STUN server is often
-// nearer than any member relay while being nothing to reach a peer through.
+// stunRegionScore makes a STUN-only region the least preferred home by far,
+// should the engine take one again: v1.106.1 takes none.
 const stunRegionScore = 1e6
 
 // derpMap renders relays and STUN servers as the map the data plane consumes,

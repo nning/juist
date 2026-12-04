@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -141,6 +142,22 @@ func TestNoBusIsNoResolved(t *testing.T) {
 	ln.Close()
 	if _, err := Dial(); !errors.Is(err, ErrNotRunning) {
 		t.Errorf("a socket no one listens on: %v", err)
+	}
+}
+
+// Without a bus address, a host with no system bus socket has no resolved.
+func TestNoDefaultBusIsNoResolved(t *testing.T) {
+	for _, p := range []string{"/run/dbus/system_bus_socket", "/var/run/dbus/system_bus_socket"} {
+		if _, err := os.Stat(p); err == nil {
+			t.Skipf("%s exists", p)
+		}
+	}
+	t.Setenv("DBUS_SYSTEM_BUS_ADDRESS", "")
+	if _, err := Dial(); !errors.Is(err, ErrNotRunning) {
+		t.Errorf("Dial: %v", err)
+	}
+	if _, err := DialContext(context.Background()); !errors.Is(err, ErrNotRunning) {
+		t.Errorf("DialContext: %v", err)
 	}
 }
 

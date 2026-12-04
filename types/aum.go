@@ -1,6 +1,7 @@
 package types
 
 import (
+	"crypto/ecdh"
 	"crypto/mlkem"
 	"errors"
 	"fmt"
@@ -184,10 +185,23 @@ func (r *RecipientKey) validate() error {
 		return errors.New("encryption key has no ML-KEM key")
 	}
 	if _, err := mlkem.NewEncapsulationKey768(r.MLKEM[:]); err != nil {
-		return fmt.Errorf("encryption key: %w", err)
+		return errors.New("encryption key has an unusable ML-KEM key")
 	}
 	return nil
 }
+
+// Sealable refuses a key that nothing can be sealed to, which this build
+// writes into no record; logs hold such keys from earlier builds.
+func (r *RecipientKey) Sealable() error {
+	x, _ := ecdh.X25519().NewPublicKey(r.X25519[:]) // takes any 32 bytes
+	if _, err := x25519Probe.ECDH(x); err != nil {
+		return errors.New("encryption key has an unusable X25519 key")
+	}
+	return r.validate()
+}
+
+// x25519Probe finds a small-order X25519 key, to which nothing can be sealed.
+var x25519Probe, _ = ecdh.X25519().NewPrivateKey(make([]byte, 32))
 
 // A RouteGrant is the roles and routes [KindSetNodeRoutes] assigns, replacing
 // the current set; an empty one withdraws everything.
@@ -528,8 +542,9 @@ func (a *AUM) presentFields() fieldSet {
 	return f
 }
 
-// MaxSignatures caps a record's signature set: every admin key, plus the one
-// node self-signature some kinds require.
+// MaxSignatures caps a record's signature set: every admin key, plus one node
+// self-signature. An identity rotation needs two, so it cannot be signed where
+// every one of MaxAdmins keys is needed.
 const MaxSignatures = MaxAdmins + 1
 
 // StaticValidate checks what the record alone decides: known kind, exactly its
@@ -593,11 +608,8 @@ func (a *AUM) ValidateUnsigned() error {
 		if a.Keys.WireGuard.IsZero() {
 			return errors.New("replacement keys have no WireGuard key")
 		}
-		if a.Keys.X25519.IsZero() {
-			return errors.New("replacement keys have no X25519 key")
-		}
-		if a.Keys.MLKEM.IsZero() {
-			return errors.New("replacement keys have no ML-KEM key")
+		if a.Keys.X25519.IsZero() || a.Keys.MLKEM.IsZero() {
+			return errors.New("replacement keys lack their X25519 or their ML-KEM key")
 		}
 	}
 	if a.Grant != nil {

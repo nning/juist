@@ -65,7 +65,84 @@ func Genesis(network string, quorum uint32, admins []types.AdminKey,
 	if err := aum.ValidateUnsigned(); err != nil {
 		return types.AUM{}, reject(RuleMalformed, fmt.Errorf("log: genesis: %w", err))
 	}
+	if err := (&Builder{}).Writes(&aum); err != nil {
+		return types.AUM{}, reject(RuleMalformed, err)
+	}
 	return aum, nil
+}
+
+// Writes refuses what this build writes into no record, though logs hold it
+// from earlier builds: a name ipc's printable would change, an encryption
+// key nothing can be sealed to, a test of a member or an address by an exit
+// node. What the builder's state holds already passes.
+func (b *Builder) Writes(a *types.AUM) error {
+	held := map[any]bool{}
+	if b.state != nil {
+		for _, p := range partsOf(&types.AUM{State: b.state.Snapshot()}) {
+			held[p.key] = true
+		}
+	}
+	for _, p := range partsOf(a) {
+		if err := p.check(); err != nil && !held[p.key] {
+			return fmt.Errorf("log: %w", err)
+		}
+	}
+	return nil
+}
+
+// A part is a name, an encryption key or a policy test of a record, and the
+// rule it is written by.
+type part struct {
+	key   any
+	check func() error
+}
+
+func partsOf(a *types.AUM) (out []part) {
+	names, keys := []*string{a.Network, a.NodeName}, []*types.RecipientKey{a.Recipient}
+	nodes, admins, policy := []*types.NodeRecord{a.Node}, []*types.AdminKey{a.Admin}, a.Policy
+	if s := a.State; s != nil {
+		names, policy = append(names, &s.Network), s.Policy
+		for i := range s.Nodes {
+			nodes = append(nodes, &s.Nodes[i])
+		}
+		for i := range s.Admins {
+			admins = append(admins, &s.Admins[i])
+		}
+	}
+	if k := a.Keys; k != nil {
+		nodes = append(nodes, &types.NodeRecord{X25519: k.X25519, MLKEM: k.MLKEM})
+	}
+	if a.Holder != nil {
+		names = append(names, &a.Holder.Name)
+	}
+	for _, n := range nodes {
+		if n != nil {
+			names, keys = append(names, &n.Name), append(keys, &types.RecipientKey{X25519: n.X25519, MLKEM: n.MLKEM})
+		}
+	}
+	for _, k := range admins {
+		if k != nil {
+			names, keys = append(names, &k.Name, &k.Holder), append(keys, k.Recipient)
+		}
+	}
+	for _, s := range names {
+		if s != nil {
+			out = append(out, part{*s, func() error { return types.ValidateNewName(*s) }})
+		}
+	}
+	for _, k := range keys {
+		if k != nil {
+			out = append(out, part{*k, k.Sealable})
+		}
+	}
+	for i := 0; policy != nil && i < len(policy.Tests); i++ {
+		if to := policy.Tests[i].To; !to.Internet && len(to.ViaNodes) > 0 {
+			out = append(out, part{fmt.Sprint(policy.Tests[i]), func() error {
+				return errors.New("a policy test of a member or an address names an exit node")
+			}})
+		}
+	}
+	return out
 }
 
 // AddNode builds a record admitting a member, which must name its signing
@@ -309,6 +386,9 @@ func (b *Builder) finish(aum types.AUM) (types.AUM, error) {
 	aum.Prev = &head
 	if err := aum.ValidateUnsigned(); err != nil {
 		return types.AUM{}, reject(RuleMalformed, fmt.Errorf("log: %w", err))
+	}
+	if err := b.Writes(&aum); err != nil {
+		return types.AUM{}, reject(RuleMalformed, err)
 	}
 	if _, err := b.state.apply(&aum, types.Hash{}, applyChain); err != nil {
 		return types.AUM{}, err

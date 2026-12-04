@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/nning/juist/gossip"
+	"github.com/nning/juist/internal/atomicfile"
 	"github.com/nning/juist/internal/keys"
 	"github.com/nning/juist/internal/pairkey"
 	"github.com/nning/juist/internal/statedir"
@@ -34,11 +35,16 @@ type pairStore struct {
 }
 
 // loadPairStore reads the preshared keys kept at path, or starts a store of
-// its own, which every peer reads as this node having given up the keys it
-// held.
-func loadPairStore(path string, logf func(string, ...any)) *pairStore {
+// its own where there is none or none decodes, which every peer reads as
+// this node having given up the keys it held. A file it cannot read or
+// unseal is an error: the first change would overwrite it.
+func loadPairStore(path string, logf func(string, ...any)) (*pairStore, error) {
 	p := &pairStore{path: path}
-	s, err := p.readFile()
+	text, err := p.readText()
+	if err != nil {
+		return nil, fmt.Errorf("daemon: reading the preshared keys kept: %w", err)
+	}
+	s, err := decodePairStore(text)
 	if err != nil {
 		logf("daemon: reading the preshared keys kept, starting over: %v", err)
 	}
@@ -47,24 +53,29 @@ func loadPairStore(path string, logf func(string, ...any)) *pairStore {
 	}
 	p.Store = s
 	p.kept, _ = s.Encode()
-	return p
+	return p, nil
 }
 
-// readFile is the store the file holds, nil where there is none.
-func (p *pairStore) readFile() (*pairkey.Store, error) {
+// readText is the file's text, unsealed, "" where there is none.
+func (p *pairStore) readText() (string, error) {
 	if p.path == "" {
-		return nil, nil
+		return "", nil
 	}
-	b, err := os.ReadFile(p.path)
+	atomicfile.Sweep(p.path)
+	b, err := keys.ReadPrivate(p.path)
 	if os.IsNotExist(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return keys.OpenText(p.path, string(b))
+}
+
+// decodePairStore is the store text holds, nil where text is empty.
+func decodePairStore(text string) (*pairkey.Store, error) {
+	if text == "" {
 		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	text, err := keys.OpenText(p.path, string(b))
-	if err != nil {
-		return nil, err
 	}
 	for line := range strings.Lines(text) {
 		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {

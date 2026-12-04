@@ -129,7 +129,7 @@ func TestTailscalesRegionsAreThePinnedOnes(t *testing.T) {
 	want := []string{"1 derp1c.tailscale.com", "1 derp1d.tailscale.com", "1 derp1e.tailscale.com",
 		"2 derp2d.tailscale.com", "2 derp2e.tailscale.com", "2 derp2f.tailscale.com", "3 derp3.tailscale.com",
 		"4 derp4c.tailscale.com", "4 derp4d.tailscale.com", "4 derp4e.tailscale.com", "5 derp5.tailscale.com",
-		"6 derp6.tailscale.com", "7 derp7.tailscale.com", "8 derp8b.tailscale.com", "8 derp8c.tailscale.com",
+		"7 derp7.tailscale.com", "8 derp8b.tailscale.com", "8 derp8c.tailscale.com",
 		"8 derp8d.tailscale.com", "9 derp9.tailscale.com", "9 derp9b.tailscale.com", "9 derp9c.tailscale.com",
 		"10 derp10.tailscale.com", "11 derp11.tailscale.com", "12 derp12.tailscale.com",
 		"12 derp12b.tailscale.com", "12 derp12c.tailscale.com"}

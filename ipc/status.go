@@ -1,6 +1,7 @@
 package ipc
 
 import (
+	"fmt"
 	"net"
 	"net/netip"
 	"slices"
@@ -426,7 +427,7 @@ func (s *Status) ForReader() Status {
 			Vouchers: s.Vouchers, Vouching: s.Vouching, Stale: s.Stale,
 			Relays: s.Relays, Relaying: s.Relaying, RelayCapable: s.RelayCapable, PublicDERP: s.PublicDERP,
 			Conflicted: s.Conflicted, NoKey: p.all(s.NoKey),
-			Alarm: s.Alarm, Disabled: s.Disabled, NotMember: s.NotMember, StaleKeys: s.StaleKeys, Exit: s.Exit.forReader(p),
+			Alarm: alarmForReader(s.Alarm), Disabled: s.Disabled, NotMember: s.NotMember, StaleKeys: s.StaleKeys, Exit: s.Exit.forReader(p),
 			Subnets: s.Subnets.forReader(), Names: s.Names.forReader(), HTTPS: s.HTTPS.forReader(p),
 			Multicast:      s.Multicast,
 			DataPlaneError: s.DataPlaneError, LastReconcile: s.LastReconcile,
@@ -445,7 +446,7 @@ func (s *Status) ForReader() Status {
 		CanOperate: s.CanOperate, Operator: s.Operator,
 		EpochError: s.EpochError, SchemaAlarm: s.SchemaAlarm,
 		ListenPort: s.ListenPort, GossipPort: s.GossipPort,
-		Instance: s.Instance, HostConflict: s.HostConflict, Device: s.Device, V4Claims: coarseClaims(s.V4Claims),
+		Instance: s.Instance, HostConflict: s.HostConflict.forReader(), Device: s.Device, V4Claims: coarseClaims(s.V4Claims),
 		DNSRoutingUnread: s.DNSRoutingUnread, DNSRefused: s.DNSRefused, DNSRefusedAt: s.DNSRefusedAt,
 	}
 }
@@ -499,6 +500,24 @@ func changes(names []string) []string {
 		out[i] = "a change"
 	}
 	return out
+}
+
+// alarmForReader is an alarm without its text, which names members.
+func alarmForReader(alarm string) string {
+	if alarm == "" {
+		return ""
+	}
+	return "log: an alarm needs an admin"
+}
+
+// forReader is h with a member's address widened as [coarseClaims] does.
+func (h *HostConflict) forReader() *HostConflict {
+	if h == nil {
+		return nil
+	}
+	r := *h
+	r.Claim = coarseClaims([]netip.Prefix{h.Claim})[0]
+	return &r
 }
 
 // coarseClaims is claims with each single address widened to the /22 it is
@@ -818,15 +837,32 @@ func (e *Exit) forReader(p pseudonyms) *Exit {
 	}
 	r := *e
 	r.Offering, r.Node, r.Name = nil, types.Identity{}, p.of(e.Name)
+	for _, f := range []string{ExitCarriesV4Alone, ExitCarriesV6Alone, ExitHasNoV4, ExitAnswersNoDNS} {
+		if e.Name != "" && e.Partly == fmt.Sprintf(f, e.Name) {
+			r.Partly = fmt.Sprintf(f, r.Name)
+		}
+		if e.Name != "" && e.DNSNot == fmt.Sprintf(f, e.Name) {
+			r.DNSNot = fmt.Sprintf(f, r.Name)
+		}
+	}
 	return &r
 }
+
+// The daemon's sentences that name the exit node in use, which a reader is
+// shown by pseudonym.
+const (
+	ExitCarriesV4Alone = "IPv6 refused: %s carries IPv4 alone"
+	ExitCarriesV6Alone = "IPv4 refused: %s carries IPv6 alone"
+	ExitHasNoV4        = "IPv4 refused: %s has no IPv4 in the network"
+	ExitAnswersNoDNS   = "%s answers no DNS"
+)
 
 // DevicesOf lists the members as the log has them at unix time now.
 func DevicesOf(state *log.State, now int64) []Device {
 	nodes := state.Nodes()
 	out := make([]Device, 0, len(nodes))
 	for _, n := range nodes {
-		dev := Device{Identity: n.Identity, Name: n.Name, V6: state.Addr6(n.Identity).String(),
+		dev := Device{Identity: n.Identity, Name: printable(n.Name), V6: state.Addr6(n.Identity).String(),
 			Roles: slices.Clone(n.Roles), Subnets: n.SubnetRoutes(), Names: slices.Clone(n.Names)}
 		for _, p := range n.Published {
 			name := p.Under(state.Domain())

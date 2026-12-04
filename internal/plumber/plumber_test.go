@@ -538,6 +538,81 @@ func TestTheHelperRoutesNothingOverTheHostsOwnLAN(t *testing.T) {
 	}
 }
 
+// The device takes no address of the host's or its gateways', and so binds
+// no 53 there.
+func TestAnAddressIsNotTheHostsOrItsGateways(t *testing.T) {
+	h := &fakeHost{held: []netip.Addr{netip.MustParseAddr("192.168.1.50"), netip.MustParseAddr("192.168.1.1")}}
+	c, _ := pair(t, h)
+	f, err := c.OpenTUN("juist0", 1280)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	err = c.SetAddrs("juist0", prefixes("192.168.1.1/32", "192.168.1.50/32", "10.11.11.11/32"))
+	if err == nil || !strings.Contains(err.Error(), "the host's own") {
+		t.Errorf("the host's addresses: %v", err)
+	}
+	if _, _, err := c.ListenDNS("juist0", netip.MustParseAddr("192.168.1.1")); err == nil {
+		t.Error("53 was bound at the host's gateway's address")
+	}
+	if got := h.took(); !slices.Equal(got, []string{"addr+ juist0 10.11.11.11/32", "open juist0 1280"}) {
+		t.Errorf("the host saw %q", got)
+	}
+}
+
+// Neither a guard nor serving names the host's own LAN: an address of the
+// host's or its gateways', or a source holding one.
+func TestAGuardAndServingLeaveTheHostsLANBe(t *testing.T) {
+	h := &fakeHost{held: []netip.Addr{netip.MustParseAddr("192.168.1.50"), netip.MustParseAddr("192.168.1.1")}}
+	c, _ := pair(t, h)
+	f, err := c.OpenTUN("juist0", 1280)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	if err := c.SetAddrs("juist0", prefixes("198.19.44.1/32")); err != nil {
+		t.Fatal(err)
+	}
+	a := netip.MustParseAddr
+	for _, g := range []GuardSpec{{Own: []netip.Addr{a("192.168.1.50")}}, {Overlay: []netip.Addr{a("192.168.1.1")}}} {
+		if err := c.SetGuard("juist0", g); err == nil || !strings.Contains(err.Error(), "the host's own") {
+			t.Errorf("guarding %v: %v", g, err)
+		}
+	}
+	err = c.SetServe("juist0", ServeSpec{Sources: prefixes("198.19.44.0/22", "192.168.0.0/16"), DNSPort: 41646})
+	if err == nil || !strings.Contains(err.Error(), "the host's own") {
+		t.Errorf("serving the host's LAN: %v", err)
+	}
+	if got := h.took(); slices.ContainsFunc(got, func(s string) bool {
+		return strings.HasPrefix(s, "guard") || strings.HasPrefix(s, "serve")
+	}) {
+		t.Errorf("the host saw %q", got)
+	}
+}
+
+// What egress passes out on every device is what conn leaves to the host's
+// routes, its private and special space, never the internet.
+func TestEgressPassesNoMoreThanLocalSpace(t *testing.T) {
+	h := &fakeHost{}
+	c, _ := pair(t, h)
+	for _, local := range [][]netip.Prefix{prefixes("0.0.0.0/0"), prefixes("::/0"), prefixes("8.0.0.0/8"), prefixes("2000::/3")} {
+		err := c.SetEgress("juist0", EgressSpec{Mode: EgressRefused, Local: local})
+		if err == nil || !strings.Contains(err.Error(), "a local prefix") {
+			t.Errorf("passing %v: %v", local, err)
+		}
+	}
+	// conn.offTunnel's.
+	honest := prefixes("0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
+		"172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24", "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24",
+		"203.0.113.0/24", "224.0.0.0/3", "2001:db8::/32", "fc00::/7", "fe80::/10", "ff00::/8")
+	if err := c.SetEgress("juist0", EgressSpec{Mode: EgressRefused, Local: honest}); err != nil {
+		t.Errorf("passing conn's local space: %v", err)
+	}
+	if got := h.took(); !slices.Equal(got, []string{"egress juist0 refused uid 870"}) {
+		t.Errorf("the host saw %q", got)
+	}
+}
+
 // A helper plumbs its own daemon's device alone: another network's daemon,
 // taken over, lifts no refusal of this one's while it is stopped, nor sets
 // its DNS or opens its device.

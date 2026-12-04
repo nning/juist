@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/nning/juist/internal/govern"
+	"github.com/nning/juist/ipc"
 	"github.com/nning/juist/trust/log"
 	"github.com/nning/juist/types"
 )
@@ -44,7 +45,7 @@ func resolveDevice(state *log.State, arg string) (types.NodeRecord, error) {
 
 func displayMember(n types.NodeRecord) string {
 	if n.Name != "" {
-		return n.Name
+		return ipc.Printable(n.Name)
 	}
 	return n.Identity.ShortString()
 }

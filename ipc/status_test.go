@@ -88,8 +88,9 @@ const statusGolden = "b858015820010000000000000000000000000000000000000000000000
 var operatorOnly = map[string]bool{"Devices": true, "Builds": true, "Unmoved": true, "Waiting": true, "Publish": true, "Ingress": true,
 	"Shares": true, "Terminator": true}
 
-// byPseudonym are the fields a reader is shown with other members renamed.
-var byPseudonym = map[string]bool{"Silent": true, "Unrevoked": true, "Lost": true, "NoKey": true, "TunnelsDown": true,
+// byPseudonym are the fields a reader is shown with other members renamed,
+// or not named at all.
+var byPseudonym = map[string]bool{"Alarm": true, "Silent": true, "Unrevoked": true, "Lost": true, "NoKey": true, "TunnelsDown": true,
 	"Reach": true, "HomeRelay": true, "Seeking": true, "Absent": true, "NotAtRelay": true, "SyncFailing": true,
 	"SyncNewer": true, "SyncBroken": true, "Outdated": true, "OlderBuild": true}
 
@@ -192,6 +193,63 @@ func TestAReaderSeesNoMembersNames(t *testing.T) {
 	}
 	if st.TunnelsDown[0] != "phone" || st.Reach[0].Identity != phone || st.Exit.Name != "laptop" {
 		t.Error("the operator's status lost its names")
+	}
+}
+
+// Nor is a reader shown a name or identity inside a sentence: the exit
+// node's in what it refuses, a holder's or a device's in a fork alarm, or a
+// member's address in a conflict with another instance.
+func TestAReaderSeesNoNameInFreeText(t *testing.T) {
+	p := netip.MustParsePrefix
+	st := Status{Derived: Derived{
+		Exit:  &Exit{Name: "laptop", Partly: "IPv6 refused: laptop carries IPv4 alone", DNSNot: "laptop answers no DNS"},
+		Alarm: "log: fork alarm: branch at X (1 records): sets the holder alice beside nid:QUJDREVGR0g… — admin action required"},
+		HostConflict: &HostConflict{Instance: 1, Held: p("198.18.0.0/16"), Claim: p("198.18.0.5/32")}}
+	read := st.ForReader()
+	b, err := encode(&read, MaxResponse)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"laptop", "alice", "nid:QUJD"} {
+		if bytes.Contains(b, []byte(secret)) {
+			t.Errorf("a reader is shown %q", secret)
+		}
+	}
+	if read.Exit.Partly == "" || read.Exit.DNSNot == "" || read.Alarm == "" {
+		t.Errorf("a reader is not told what is wrong: %+v, %q", read.Exit, read.Alarm)
+	}
+	if read.HostConflict.Claim != p("198.18.0.0/22") {
+		t.Errorf("a reader is shown the claim %v", read.HostConflict.Claim)
+	}
+	if st.Exit.Partly != "IPv6 refused: laptop carries IPv4 alone" || st.HostConflict.Claim != p("198.18.0.5/32") {
+		t.Error("the operator's status lost its names")
+	}
+}
+
+// An exit node's short name is replaced where it stands in the sentence, not
+// inside the sentence's words.
+func TestAReaderSeesTheExitLinesWhole(t *testing.T) {
+	for _, name := range []string{"IP", "e", "v", "refused"} {
+		st := Status{Derived: Derived{Exit: &Exit{Name: name, Partly: "IPv6 refused: " + name + " carries IPv4 alone",
+			DNSNot: name + " answers no DNS"}}}
+		read := st.ForReader().Exit
+		if want := "IPv6 refused: " + read.Name + " carries IPv4 alone"; read.Partly != want {
+			t.Errorf("%s: a reader is shown %q, want %q", name, read.Partly, want)
+		}
+		if want := read.Name + " answers no DNS"; read.DNSNot != want {
+			t.Errorf("%s: a reader is shown %q, want %q", name, read.DNSNot, want)
+		}
+	}
+	// Sentences that do not name the exit node stay whole.
+	for _, c := range []struct{ name, partly, dnsNot string }{
+		{"juistd", "", "juistd runs without a device of its own"},
+		{"Private", "", "Private DNS sends every lookup to dns.example"},
+		{"this", "IPv4 refused: this device has no IPv4 in the network", ""},
+	} {
+		st := Status{Derived: Derived{Exit: &Exit{Name: c.name, Partly: c.partly, DNSNot: c.dnsNot}}}
+		if read := st.ForReader().Exit; read.Partly != c.partly || read.DNSNot != c.dnsNot {
+			t.Errorf("exit node %q: a reader is shown %q and %q", c.name, read.Partly, read.DNSNot)
+		}
 	}
 }
 

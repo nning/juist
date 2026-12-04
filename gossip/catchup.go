@@ -187,7 +187,7 @@ func writeCatchUp(c net.Conn, m *catchUpMsg) error {
 }
 
 func readCatchUp(c net.Conn) (catchUpMsg, error) {
-	blob, err := readBlob(c)
+	blob, err := readBlobUpTo(c, aead.EpochLen+maxCatchUpMsg)
 	if err != nil {
 		return catchUpMsg{}, err
 	}

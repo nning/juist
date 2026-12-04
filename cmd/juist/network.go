@@ -14,6 +14,7 @@ import (
 
 	"github.com/nning/juist/internal/cliflag"
 	"github.com/nning/juist/internal/govern"
+	"github.com/nning/juist/ipc"
 	"github.com/nning/juist/trust/log"
 	"github.com/nning/juist/types"
 )
@@ -66,9 +67,9 @@ func (a *app) showNetwork() error {
 	state := auth.State()
 	now := a.now().Unix()
 	if a.listing != "" {
-		a.printf("%s · %s\n", a.bold(state.Network()), a.dim(a.listing))
+		a.printf("%s · %s\n", a.bold(ipc.Printable(state.Network())), a.dim(a.listing))
 	} else {
-		a.printf("%s\n", a.bold(state.Network()))
+		a.printf("%s\n", a.bold(ipc.Printable(state.Network())))
 	}
 	line := state.V4Range().String()
 	if r, ok := state.V4Retiring(); ok && r.Live(now) {

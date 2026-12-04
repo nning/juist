@@ -626,3 +626,49 @@ func TestAMoveAtOnceReachesEveryDevice(t *testing.T) {
 		return slices.Contains(addrs, host("198.18.4.9/32")) && !slices.Contains(addrs, host("198.18.4.2/32"))
 	})
 }
+
+// hookReader runs before before answering, as a person who leaves the prompt
+// open while the network moves on.
+type hookReader struct {
+	before func()
+	reply  *strings.Reader
+}
+
+func (r *hookReader) Read(p []byte) (int, error) {
+	if r.before != nil {
+		r.before()
+		r.before = nil
+	}
+	return r.reply.Read(p)
+}
+
+// A change that a later one outdated while its admin was asked is not signed:
+// completed, it would fork the log and might undo the later one.
+func TestAChangeOutdatedWhileAskedIsNotSigned(t *testing.T) {
+	t.Parallel()
+	alice, bob := twoAdmins(t)
+	alice.mustRun("network", "rename", "office")
+	eventually(t, "the rename waits on bob's device", func() bool { return len(heldCopies(t, bob)) == 1 })
+	var out syncBuffer
+	a := bob.app(&out, "y\n")
+	// Runs on the prompt's reading goroutine, where t.Fatal would hang it.
+	a.in = &hookReader{reply: strings.NewReader("y\n"), before: func() {
+		proposed, err := alice.run("rotate", "group-secret")
+		file := regexp.MustCompile(`juist approve (\S+\.rec)`).FindStringSubmatch(proposed)
+		if err != nil || file == nil {
+			t.Errorf("rotate: %v\n%s", err, proposed)
+			return
+		}
+		if out, err := bob.run("approve", "--yes", file[1]); err != nil || !strings.Contains(out, "applied") {
+			t.Errorf("approving the rotation: %v\n%s", err, out)
+		}
+	}}
+	err := a.main([]string{"--home", bob.home, "--socket", bob.sock, "approve"})
+	if err != nil {
+		t.Fatalf("approve: %v\n%s", err, out.String())
+	}
+	if strings.Contains(out.String(), "signed as bob") {
+		t.Fatalf("a change outdated while asked was signed:\n%s", out.String())
+	}
+	mustContain(t, out.String(), "outdated by a later change")
+}

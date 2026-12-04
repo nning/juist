@@ -101,6 +101,7 @@ On a device that cannot reach a subnet, `juist subnet` gives the reason after
 | `its router's operator has not agreed to route it` | run `juist subnet serve` on the router |
 | `subnets are off on this device` | run `juist subnet on` |
 | `the access policy passes none of it to this device` | add a rule for the subnet ([Access policy]({{< relref "docs/access" >}})) |
+| `another network on this host uses it` | nothing: the subnet overlaps the addresses of another network this device is in ([Several networks]({{< relref "docs/networks" >}}#overlapping-address-ranges)) |
 | `this device's view of the network is stale` | bring a [voucher]({{< relref "docs/how-it-works" >}}#freshness-and-vouchers) back online |
 
 On the router itself, `not routed: not agreed to on this device` means

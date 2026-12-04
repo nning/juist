@@ -336,7 +336,7 @@ func TestSessionReportsWhatThePeerHolds(t *testing.T) {
 		return func(o *Options) {
 			o.Log.(*fakeLog).have = []types.Hash{h}
 			o.Log.(*fakeLog).head = types.Hash{h[0] + 1}
-			o.OnHave = func(from types.Identity, head, anchor types.Hash, have []types.Hash) {
+			o.OnHave = func(from types.Identity, _ bool, head, anchor types.Hash, have []types.Hash) {
 				got <- heard{from, head, anchor, have}
 			}
 		}
@@ -356,6 +356,64 @@ func TestSessionReportsWhatThePeerHolds(t *testing.T) {
 		default:
 			t.Errorf("heard %v at %v holding %v", h.from.ShortString(), h.head, h.have)
 		}
+	}
+}
+
+// A hello is heard as its announcement's member's only where the tunnel
+// delivers it from that member's address: any member can relay another's
+// announcement.
+func TestOnlyTheTunnelVouchesForWhoSpeaks(t *testing.T) {
+	net1 := types.Hash{1}
+	s, err := secrets.NewSecret()
+	if err != nil {
+		t.Fatal(err)
+	}
+	type heard struct {
+		from    types.Identity
+		vouched bool
+	}
+	got := make(chan heard, 4)
+	var from atomic.Pointer[types.Identity]
+	a := newTestNodeTimeout(t, net1, 3, s, 2*time.Second, throughTunnel(net1, &from), func(o *Options) {
+		o.OnHave = func(id types.Identity, vouched bool, _, _ types.Hash, _ []types.Hash) { got <- heard{id, vouched} }
+	})
+	b, m := newTestNode(t, net1, 3, s), newTestNode(t, net1, 3, s)
+	next := func() heard {
+		select {
+		case h := <-got:
+			return h
+		case <-time.After(5 * time.Second):
+			t.Fatal("a heard no hello")
+			return heard{}
+		}
+	}
+	claim, _ := b.announce()
+	m.node.opts.Announce = func() (Endpoint, bool) { return claim, true }
+	from.Store(&m.id)
+	if err := m.node.SyncWith(t.Context(), a.addr(), a.id); err != nil {
+		t.Fatal(err)
+	}
+	if h := next(); h.from != b.id || h.vouched {
+		t.Fatalf("m's hello relaying b's announcement was heard from %v, vouched %v", h.from.ShortString(), h.vouched)
+	}
+	from.Store(&b.id)
+	if err := b.node.SyncWith(t.Context(), a.addr(), a.id); err != nil {
+		t.Fatal(err)
+	}
+	if h := next(); h.from != b.id || !h.vouched {
+		t.Fatalf("b's own hello through the tunnel was heard from %v, vouched %v", h.from.ShortString(), h.vouched)
+	}
+
+	// On the underlay, anyone may send from any address.
+	u := newTestNodeTimeout(t, net1, 3, s, 2*time.Second, func(o *Options) {
+		o.Listener = tunnelListener{o.Listener, net1, &from}
+		o.OnHave = func(id types.Identity, vouched bool, _, _ types.Hash, _ []types.Hash) { got <- heard{id, vouched} }
+	})
+	if err := b.node.SyncWith(t.Context(), u.addr(), u.id); err != nil {
+		t.Fatal(err)
+	}
+	if h := next(); h.from != b.id || h.vouched {
+		t.Fatalf("a hello on the underlay was heard from %v, vouched %v", h.from.ShortString(), h.vouched)
 	}
 }
 
@@ -826,6 +884,42 @@ type remoteConn struct {
 }
 
 func (c remoteConn) RemoteAddr() net.Addr { return c.remote }
+
+// throughTunnel has a node sync through the tunnel alone, every connection
+// it accepts or dials coming from the overlay address of the member from
+// names.
+func throughTunnel(network types.Hash, from *atomic.Pointer[types.Identity]) func(*Options) {
+	return func(o *Options) {
+		o.OverlayOnly, o.Overlay = true, types.ULA(network)
+		o.Listener = tunnelListener{o.Listener, network, from}
+		dial := o.Dial
+		o.Dial = func(ctx context.Context, addr netip.AddrPort) (net.Conn, error) {
+			c, err := dial(ctx, addr)
+			if err != nil {
+				return nil, err
+			}
+			return remoteConn{c, overlayAddr(network, *from.Load())}, nil
+		}
+	}
+}
+
+type tunnelListener struct {
+	net.Listener
+	network types.Hash
+	from    *atomic.Pointer[types.Identity]
+}
+
+func (l tunnelListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return remoteConn{c, overlayAddr(l.network, *l.from.Load())}, nil
+}
+
+func overlayAddr(network types.Hash, id types.Identity) net.Addr {
+	return &net.TCPAddr{IP: types.Addr6(network, id).AsSlice(), Port: 1}
+}
 
 // TestSilentConnectionsCannotHoldEveryInboundSlot: a peer that opens
 // connections and says nothing must not be able to shut inbound sync down for

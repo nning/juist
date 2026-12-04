@@ -1,6 +1,7 @@
 package conn
 
 import (
+	"context"
 	"net"
 	"net/netip"
 	"os"
@@ -292,8 +293,7 @@ func TestTheSTUNServersComeBackOnceTheNamesWereTried(t *testing.T) {
 }
 
 // Without the STUN servers, a report reaching no relay leaves the node
-// homeless at once, as a STUN server taken for the nearest region would: a
-// saving node asks for no other report soon.
+// homeless at once: a saving node asks for no other report soon.
 func TestARelayGoneWithoutTheSTUNServersLeavesTheNodeHomeless(t *testing.T) {
 	t.Parallel()
 	srv := newSTUNCounter(t)
@@ -316,9 +316,8 @@ func TestARelayGoneWithoutTheSTUNServersLeavesTheNodeHomeless(t *testing.T) {
 	waitUntil(t, 4*time.Second, "homeless with the relay gone, after the one report asked", m.homeless.Load)
 }
 
-// The report that has the STUN servers left out names theirs for the nearest
-// region, which the map no longer holds: followed again, it keeps the node
-// homeless, not homed at a region it does not know.
+// The report that has the STUN servers left out measured no relay and names
+// the dead home kept, or none: followed again, it keeps the node homeless.
 func TestTheReportThatLeavesTheSTUNServersOutKeepsTheNodeHomeless(t *testing.T) {
 	t.Parallel()
 	srv := newSTUNCounter(t)
@@ -345,7 +344,7 @@ func TestTheReportThatLeavesTheSTUNServersOutKeepsTheNodeHomeless(t *testing.T) 
 	}
 	m.followReport()
 	if !m.homeless.Load() {
-		t.Error("homed by the report naming the STUN servers' region, left out of the map")
+		t.Error("homed by a report that measured no relay")
 	}
 }
 
@@ -372,6 +371,77 @@ func TestARelayAnsweringUDPBringsTheSTUNServersBack(t *testing.T) {
 		m.magic.ReSTUN("test")
 		return !m.walls.stunAside.Load()
 	})
+}
+
+// A home relay heard from during a report that missed it, as one restarting
+// under traffic, stays the home.
+func TestAnActiveHomeOutlivesARelayRestart(t *testing.T) {
+	t.Parallel()
+	srv := newSTUNCounter(t)
+	n := startNode(t, 1, "100.64.0.1/32", "fd7a:115c:a1e0::1/128", func(o *Options) { o.STUN = []string{srv.addr()} })
+	m := n.mgr.(*tsManager)
+	s := startRelay(t, 0)
+	live := Relay{Region: 8, HostName: s.HostName(), Addrs: []netip.AddrPort{netip.AddrPortFrom(hostAddr(t), s.Port())},
+		STUNPort: s.STUNPort(), CertHash: s.CertHash()}
+	if err := m.SetRelays([]Relay{live}); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, 30*time.Second, "a home at the relay", func() bool { return m.HomeRelay() == 8 && !m.homeless.Load() })
+	time.Sleep(homedAgain)
+	s.Close()
+	before := m.magic.GetLastNetcheckReport(context.Background())
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		for {
+			m.health.NoteDERPRegionReceivedFrame(8)
+			select {
+			case <-stop:
+				return
+			case <-time.After(time.Second):
+			}
+		}
+	}()
+	m.magic.ReSTUN("test")
+	waitUntil(t, 20*time.Second, "a report with the relay down", func() bool {
+		r := m.magic.GetLastNetcheckReport(context.Background())
+		if r == before || r == nil || len(r.RegionLatency) == 0 {
+			return false
+		}
+		_, measured := r.RegionLatency[8]
+		return !measured
+	})
+	m.followReport()
+	if m.homeless.Load() {
+		t.Error("homeless while its home relay was heard from during the report")
+	}
+}
+
+// A report that measured the STUN servers alone reaches no relay, though the
+// engine keeps naming a home it heard from lately.
+func TestAReportMeasuringNoRelayReachesNone(t *testing.T) {
+	relays := map[tailcfg.DERPRegionID]bool{8: true, 9: true}
+	ms := time.Millisecond
+	now := time.Now()
+	long, lately, edge := now.Add(-time.Minute), now.Add(-time.Second), now.Add(-netcheck.PreferredDERPFrameTime)
+	for _, c := range []struct {
+		name  string
+		r     netcheck.Report
+		heard time.Time
+		want  bool
+	}{
+		{"the dead home kept", netcheck.Report{PreferredDERP: 8, RegionLatency: map[tailcfg.DERPRegionID]time.Duration{65535: ms}}, long, true},
+		{"the live home kept", netcheck.Report{PreferredDERP: 8, RegionLatency: map[tailcfg.DERPRegionID]time.Duration{65535: ms}}, lately, false},
+		{"the home heard from just too long ago", netcheck.Report{PreferredDERP: 8, RegionLatency: map[tailcfg.DERPRegionID]time.Duration{65535: ms}}, edge, true},
+		{"no home", netcheck.Report{RegionLatency: map[tailcfg.DERPRegionID]time.Duration{65535: ms}}, lately, true},
+		{"a STUN server's home", netcheck.Report{PreferredDERP: 65535, RegionLatency: map[tailcfg.DERPRegionID]time.Duration{65535: ms, 8: ms}}, lately, true},
+		{"the home measured", netcheck.Report{PreferredDERP: 8, RegionLatency: map[tailcfg.DERPRegionID]time.Duration{65535: ms, 8: ms}}, long, false},
+		{"the home kept beside another measured", netcheck.Report{PreferredDERP: 9, RegionLatency: map[tailcfg.DERPRegionID]time.Duration{8: ms}}, long, false},
+	} {
+		if got := reachesNoRelay(&c.r, relays, c.heard, now); got != c.want {
+			t.Errorf("%s: reaches no relay %v, want %v", c.name, got, c.want)
+		}
+	}
 }
 
 // A home is announced where the last report measured it, or it is the one

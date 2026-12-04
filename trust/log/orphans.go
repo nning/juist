@@ -123,7 +123,8 @@ func settle(s *State, records []orphanRecord, budget *int) {
 // record it lost to: whether it disagrees with what was made at once, not
 // with what came after. A record settled is neither. won is what the
 // winner's branch withdraws, nil where fork choice could not weigh it: a
-// revocation standing only by that authority is lost, not to be redone.
+// record standing only by that authority is lost, neither redone nor a
+// conflict.
 func judgeOrphan(r reader, records []orphanRecord, window, head *State, won *branchKeys, o *Orphan) error {
 	windows := make([]*State, len(records))
 	heads := make([]*State, len(records))
@@ -138,7 +139,7 @@ func judgeOrphan(r reader, records []orphanRecord, window, head *State, won *bra
 			o.Settled = append(o.Settled, h)
 		}
 		withdrawn := false
-		if rec.revokes && won != nil {
+		if won != nil {
 			sr, err := signersOf(r, rec)
 			if err != nil {
 				return err
@@ -172,7 +173,7 @@ func judgeOrphan(r reader, records []orphanRecord, window, head *State, won *bra
 		switch {
 		case w == nil:
 			// Already conflicting further up; nothing more to learn.
-		case rec.revokes || rec.settled:
+		case rec.revokes || rec.settled || withdrawn:
 			w = probed(w, &aum, h)
 		case aum.Kind == types.KindSchemaUpgrade && *aum.Schema > types.CurrentSchema:
 			// Past this build: nothing here to disagree with.
@@ -199,23 +200,27 @@ func probed(s *State, a *types.AUM, h types.Hash) *State {
 	return s
 }
 
-// signersOf is a branch record's signatures, every copy's.
-func signersOf(r reader, rec orphanRecord) (signedRecord, error) {
+// signaturesOf is a record's signatures, every copy's, applying to at.
+func signaturesOf(r reader, c *candidate, at *State) (signedRecord, error) {
 	signed := map[types.Identity]bool{}
-	for _, h := range rec.c.copies {
-		c, err := r.AUM(h)
+	for _, h := range c.copies {
+		cp, err := r.AUM(h)
 		if err != nil {
 			return signedRecord{}, fmt.Errorf("log: reading %v: %w", h, err)
 		}
-		for j := range c.Signatures {
-			signed[c.Signatures[j].KeyID] = true
+		for j := range cp.Signatures {
+			signed[cp.Signatures[j].KeyID] = true
 		}
 	}
-	sr := signedRecord{aum: &rec.c.aum, signed: signed}
+	return signedRecord{aum: &c.aum, signed: signed, at: at}, nil
+}
+
+// signersOf is a branch record's signatures, as fork choice weighs them.
+func signersOf(r reader, rec orphanRecord) (signedRecord, error) {
 	if byContent(rec.branch) {
-		sr.at = rec.branch
+		return signaturesOf(r, &rec.c, rec.branch)
 	}
-	return sr, nil
+	return signaturesOf(r, &rec.c, nil)
 }
 
 func revocationSubject(a *types.AUM) string {

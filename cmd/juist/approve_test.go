@@ -143,6 +143,40 @@ func TestApproveRefusesAChangeStartedBeforeTheLatest(t *testing.T) {
 	}
 }
 
+// A record a later change outdated while its admin was asked is not signed
+// either.
+func TestApproveRefusesAChangeOutdatedWhileAsked(t *testing.T) {
+	t.Parallel()
+	dir := workDir(t)
+	first, second := newCLI(t), newCLI(t)
+	key := regexp.MustCompile(`(nid:\S+)`).FindString(second.mustRun("admins", "new", "second"))
+	first.mustRun("create", "home", "--admin", "second="+key)
+	first.mustRun("admins", "quorum", "2", "--yes")
+	first.mustRun("rotate", "group-secret")
+	first.mustRun("network", "rename", "office")
+	copyTree(t, filepath.Join(first.home, logDir), filepath.Join(second.home, logDir))
+	stale := filepath.Join(dir, "rotate-group-secret.rec")
+	before, err := os.ReadFile(stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out syncBuffer
+	a := second.app(&out, "y\n")
+	a.in = &hookReader{reply: strings.NewReader("y\n"), before: func() {
+		if out, err := second.run("approve", "--yes", filepath.Join(dir, "rename.rec")); err != nil ||
+			!strings.Contains(out, "applied") {
+			t.Errorf("approving the rename: %v\n%s", err, out)
+		}
+	}}
+	err = a.main([]string{"--home", second.home, "approve", stale})
+	if err == nil || !strings.Contains(err.Error(), "outdated by a later change") {
+		t.Fatalf("approving a record outdated while asked: %v\n%s", err, out.String())
+	}
+	if after, _ := os.ReadFile(stale); !bytes.Equal(before, after) {
+		t.Fatal("the outdated record was signed")
+	}
+}
+
 // An admin sees what a record does before signing it, whatever the file is
 // called: here a member hands over an admin key for itself as its "rotation".
 func TestApproveShowsWhatItSigns(t *testing.T) {
@@ -173,6 +207,88 @@ func TestApproveShowsWhatItSigns(t *testing.T) {
 	}
 	if _, err := admin.run("approve", disguised); err == nil {
 		t.Fatal("approve signed without a terminal to ask on and without --yes")
+	}
+}
+
+// A change that reached the log while its admin was asked is said to be
+// there, as it is before the question, not a failure.
+func TestApproveSaysAChangeAppliedWhileAskedIsInTheLog(t *testing.T) {
+	t.Parallel()
+	dir := workDir(t)
+	first, second := newCLI(t), newCLI(t)
+	key := regexp.MustCompile(`(nid:\S+)`).FindString(second.mustRun("admins", "new", "second"))
+	first.mustRun("create", "home", "--admin", "second="+key)
+	first.mustRun("admins", "quorum", "2", "--yes")
+	first.mustRun("rotate", "group-secret")
+	copyTree(t, filepath.Join(first.home, logDir), filepath.Join(second.home, logDir))
+	pending := filepath.Join(dir, "rotate-group-secret.rec")
+	var out syncBuffer
+	a := second.app(&out, "y\n")
+	a.in = &hookReader{reply: strings.NewReader("y\n"), before: func() {
+		if out, err := second.run("approve", "--yes", pending); err != nil || !strings.Contains(out, "applied") {
+			t.Errorf("approving it meanwhile: %v\n%s", err, out)
+		}
+	}}
+	if err := a.main([]string{"--home", second.home, "approve", pending}); err != nil {
+		t.Fatalf("approving a change applied while asked: %v\n%s", err, out.String())
+	}
+	mustContain(t, out.String(), pending+": in the log already")
+}
+
+// A name juist writes into no record, which the log takes from an earlier
+// build, is not signed either.
+func TestApproveRefusesANameJuistDoesNotWrite(t *testing.T) {
+	t.Parallel()
+	dir := workDir(t)
+	admin := newCLI(t)
+	admin.mustRun("create", "home")
+	auth := openLog(t, admin)
+	aum := types.AUM{Kind: types.KindRenameNetwork, Prev: new(auth.Head()), Network: new("off\u00adice")}
+	path := filepath.Join(dir, "rename.rec")
+	if err := writeNewRecordFile(path, &aum); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := admin.run("approve", "--yes", path); err == nil || !strings.Contains(err.Error(), "U+00AD") {
+		t.Fatalf("approving a rename to a name with a soft hyphen: %v\n%s", err, out)
+	}
+	if got := openLog(t, admin).State().Network(); got != "home" {
+		t.Fatalf("the network is named %+q", got)
+	}
+}
+
+// A genesis, and any change on a machine without the network, is held to
+// what juist writes too, with no state to exempt a name from.
+func TestApproveWithoutALogRefusesANameJuistDoesNotWrite(t *testing.T) {
+	t.Parallel()
+	dir := workDir(t)
+	first, second := newCLI(t), newCLI(t)
+	key := regexp.MustCompile(`(nid:\S+)`).FindString(second.mustRun("admins", "new", "second"))
+	first.mustRun("create", "home", "--admin", "second="+key, "--quorum", "2")
+	genesis := filepath.Join(first.home, genesisFileFor("home"))
+	g, err := readRecordFile(genesis)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.State.Network, g.Signatures = "ho\u00adme", nil
+	renamed := filepath.Join(dir, "genesis.rec")
+	if err := writeNewRecordFile(renamed, &g); err != nil {
+		t.Fatal(err)
+	}
+	second.mustRun("approve", "--yes", genesis)
+	first.mustRun("apply", genesis)
+	auth := openLog(t, first)
+	rename := filepath.Join(dir, "rename.rec")
+	if err := writeNewRecordFile(rename, &types.AUM{Kind: types.KindRenameNetwork, Prev: new(auth.Head()),
+		Network: new("off\u00adice")}); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{renamed, rename} {
+		if out, err := second.run("approve", "--yes", path); err == nil || !strings.Contains(err.Error(), "U+00AD") {
+			t.Errorf("approving %s, a name with a soft hyphen: %v\n%s", filepath.Base(path), err, out)
+		}
+		if aum, err := readRecordFile(path); err != nil || len(aum.Signatures) != 0 {
+			t.Errorf("%s: %d signatures, %v", filepath.Base(path), len(aum.Signatures), err)
+		}
 	}
 }
 

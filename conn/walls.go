@@ -371,9 +371,9 @@ func (m *tsManager) followSTUN() {
 		if r.UDP || public || measuresRelay(r, m.relays, pinged) {
 			m.walls.emptyAside = 0
 		} else if m.walls.emptyAside++; m.walls.emptyAside >= 2 {
-			// Without the STUN servers no report names one for the nearest
-			// region, which is what makes a node whose relays went homeless;
-			// two in a row, as one alone may follow a link change.
+			// Without the STUN servers such a report measured nothing, which
+			// followReport passes over; two in a row, as one alone may follow
+			// a link change.
 			if !m.relayMissing.Swap(true) {
 				m.relayLost.Add(1)
 			}

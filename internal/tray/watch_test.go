@@ -169,7 +169,7 @@ func TestWatcherFollowsJuistd(t *testing.T) {
 
 	w.round(ctx, out)
 	nets := drain(out)
-	if len(nets) != 1 || nets[0].st == nil || !nets[0].checked || len(nets[0].warnings) > 0 {
+	if len(nets) != 1 || nets[0].st == nil || len(nets[0].warnings) > 0 {
 		t.Fatalf("first round: %+v", nets)
 	}
 	if got := nets[0].summary; !slices.Equal(got, []string{"home · connected", "This device laptop 100.70.0.1"}) {

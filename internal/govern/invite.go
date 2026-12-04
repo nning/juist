@@ -13,6 +13,7 @@ import (
 	"github.com/nning/juist/internal/host"
 	"github.com/nning/juist/ipc"
 	"github.com/nning/juist/trust/enroll"
+	"github.com/nning/juist/trust/log"
 	"github.com/nning/juist/types"
 )
 
@@ -159,6 +160,32 @@ func Words(req *enroll.JoinRequest, compare func(enroll.Salt) (enroll.Nonce, err
 			"juistd here may be compromised")
 	}
 	return enroll.Fingerprint(salt, nonce, req), nil
+}
+
+// Unsettled is why nothing is to be signed on auth: an alarm in it or in
+// st, juistd's status where one runs. A log rebuilt from juistd's chain
+// alone shows none of its alarms.
+func Unsettled(st *ipc.Status, auth *log.Authority) error {
+	switch {
+	case st == nil:
+	case st.Disabled != "":
+		return errors.New("the network is disabled")
+	case st.Alarm != "":
+		return fmt.Errorf("the log is under an alarm: %s", st.Alarm)
+	case st.SchemaAlarm != "":
+		return fmt.Errorf("the log is under an alarm: %s", st.SchemaAlarm)
+	}
+	switch {
+	case auth.Disabled() != nil:
+		return auth.Disabled()
+	case auth.Alarm() != nil:
+		return auth.Alarm()
+	case auth.Rollback() != nil:
+		return auth.Rollback()
+	case auth.SchemaAlarm() != nil:
+		return auth.SchemaAlarm()
+	}
+	return nil
 }
 
 // SameKeys reports whether n, a member's record, holds the keys req asked

@@ -91,7 +91,8 @@ juist asks the proxy only for `CONNECT relay.example.org:443`, and the proxy
 resolves the name itself, so the device does not need DNS of its own. Without
 `--proxy`, juistd uses the `HTTPS_PROXY` from its environment, and
 `--proxy ""` goes back to that. `juist status` shows the proxy without its
-password.
+password. juistd ignores `ALL_PROXY`: no SOCKS proxy carries its
+connections.
 
 ## Good to know
 

@@ -13,7 +13,8 @@ import (
 
 // A Msg is one member's state of the exchange with one peer, sent in every
 // log sync between the two. It says the whole state, so a lost one costs
-// nothing the next does not carry, and a stale one moves nothing back.
+// nothing the next does not carry, and a stale one moves nothing back, but
+// one from before the first key, saying none is held, starts a generation.
 type Msg struct {
 	From types.Identity `cbor:"1,keyasint"`
 	To   types.Identity `cbor:"2,keyasint"`

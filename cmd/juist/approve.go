@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/nning/juist/internal/changelog"
@@ -171,13 +172,22 @@ func (r *approval) file(path string) error {
 // with one the log holds already.
 func (r *approval) check(path string, aum *types.AUM) (done bool, err error) {
 	a := r.a
+	// Without the network's state, nothing is exempt as held already.
+	writes := log.NewBuilder(nil).Writes(aum)
 	if aum.Kind == types.KindGenesis {
+		if writes != nil {
+			return false, fmt.Errorf("%s: %s; not signed", path, strings.TrimPrefix(writes.Error(), "log: "))
+		}
 		return false, nil
 	}
 	if !r.haveNetwork {
 		if changesAuthority(aum) {
 			return false, fmt.Errorf("%s (%s) may change who approves or vouches; approve it on a device in the network",
 				path, describeKind(aum.Kind))
+		}
+		if writes != nil {
+			return false, fmt.Errorf("%s: %s; approve it on a device in the network", path,
+				strings.TrimPrefix(writes.Error(), "log: "))
 		}
 		if !r.warnedUnchecked {
 			a.warn("no network here, so records are not checked; signing a record of a network your key does not govern spoils it")
@@ -208,6 +218,19 @@ func (r *approval) sign(path string, aum *types.AUM) (ok bool, err error) {
 				a.printf("  not approved\n")
 			}
 			return false, err
+		}
+		// The log may have moved on while the person was asked.
+		if r.haveNetwork && aum.Kind != types.KindGenesis {
+			if r.auth, err = a.freshLog(); err != nil {
+				return false, err
+			}
+			switch err := a.checkApplicable(path, r.auth, aum); {
+			case errors.Is(err, errInLog):
+				a.ok("%v", err)
+				return false, nil
+			case err != nil:
+				return false, err
+			}
 		}
 	}
 	added, err := a.signLocally(aum, r.auth)

@@ -53,12 +53,13 @@ devices behind NAT with no relay-capable member learn no reflexive address and
 never meet. juistd asks public STUN servers (`--stun`, Google's and
 Cloudflare's by default, `--no-stun` for none; Tailscale's DERP nodes, where
 a network names them, answer STUN regardless, as netcheck measures them so). They enter the data plane's map
-as STUN-only regions at the top of the region space, with a home score that
-keeps any member relay preferred. With no member relay a STUN server becomes
-the engine's home: the engine then retries a relay connection that fails
-before sending anything, which juist leaves alone and keeps out of the log,
-and `onNetInfo` tells peers of no home. `SetHomeless` would end the retries
-and also the periodic STUN that keeps the public address current.
+as STUN-only regions at the top of the region space. The engine never takes a STUN-only region
+for its home: where no relay answered, it keeps the last home it heard from
+within two minutes, or takes none. juist reads a report that measured no relay
+as no relay reached, unless the home it names sent a frame within the last
+8 s (`followReport`), sets the engine
+homeless, asks STUN itself to keep the public address current
+(`stunWhileHomeless`), and `onNetInfo` tells peers of no home.
 
 ## Relay regions are derived, not assigned
 

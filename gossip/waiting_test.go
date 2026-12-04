@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -151,7 +152,7 @@ func framesIn(t *testing.T, tn *testNode, stream []byte) []frame {
 
 // waitingNodes is a network of nodes that list each other, each with a store
 // of waiting changes, and each dialer recording what it exchanged.
-func waitingNodes(t *testing.T, n int) ([]*testNode, []*fakeWaiting, *[]*recordingConn) {
+func waitingNodes(t *testing.T, n int, mutate ...func(i int, o *Options)) ([]*testNode, []*fakeWaiting, *[]*recordingConn) {
 	t.Helper()
 	s, err := secrets.NewSecret()
 	if err != nil {
@@ -161,7 +162,7 @@ func waitingNodes(t *testing.T, n int) ([]*testNode, []*fakeWaiting, *[]*recordi
 	var stores []*fakeWaiting
 	var mu sync.Mutex
 	var conns []*recordingConn
-	for range n {
+	for i := range n {
 		w := &fakeWaiting{to: map[types.Identity]bool{}}
 		tn := newTestNodeTimeout(t, types.Hash{1}, 3, s, DefaultTimeout, func(o *Options) {
 			o.Waiting = w
@@ -176,6 +177,9 @@ func waitingNodes(t *testing.T, n int) ([]*testNode, []*fakeWaiting, *[]*recordi
 				conns = append(conns, rc)
 				mu.Unlock()
 				return rc, nil
+			}
+			for _, m := range mutate {
+				m(i, o)
 			}
 		})
 		nodes, stores = append(nodes, tn), append(stores, w)
@@ -290,8 +294,14 @@ func TestHandedChangesFitTheirBudget(t *testing.T) {
 
 // Only what a records frame did hand over counts as handed.
 func TestOnlyWhatWasSentCountsAsHanded(t *testing.T) {
-	nodes, stores, _ := waitingNodes(t, 2)
+	var from atomic.Pointer[types.Identity]
+	nodes, stores, _ := waitingNodes(t, 2, func(i int, o *Options) {
+		if i == 0 {
+			throughTunnel(types.Hash{1}, &from)(o)
+		}
+	})
 	a, b := nodes[0], nodes[1]
+	from.Store(&b.id)
 	stores[0].to[b.id] = true
 	stores[0].held = [][]byte{[]byte("small"), bytes.Repeat([]byte{1}, 1<<20)}
 	hello, _ := b.announce()
@@ -304,5 +314,40 @@ func TestOnlyWhatWasSentCountsAsHanded(t *testing.T) {
 	}
 	if got := stores[0].handedTo(b.id); len(got) != 2 {
 		t.Fatalf("a session that handed both over counted %d", len(got))
+	}
+}
+
+// A change counts as handed to the admin device a hello names only where the
+// tunnel delivers that hello from the device: any member can relay its
+// announcement, and what it is handed, sealed to that device, is lost.
+func TestARelayedAnnouncementIsNotHandedChanges(t *testing.T) {
+	var from atomic.Pointer[types.Identity]
+	nodes, stores, _ := waitingNodes(t, 3, func(i int, o *Options) {
+		if i == 0 {
+			throughTunnel(types.Hash{1}, &from)(o)
+		}
+	})
+	a, b, m := nodes[0], nodes[1], nodes[2]
+	stores[0].to[b.id] = true
+	stores[0].held = [][]byte{[]byte("change from a")}
+	claim, _ := b.announce()
+	m.node.opts.Announce = func() (Endpoint, bool) { return claim, true }
+	from.Store(&m.id)
+	if err := m.node.SyncWith(t.Context(), a.addr(), a.id); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond) // the responder's side
+	if got := stores[0].handedTo(b.id); len(got) != 0 {
+		t.Fatalf("a counts %d changes as handed to b, which only m's session got", len(got))
+	}
+	from.Store(&b.id)
+	if err := b.node.SyncWith(t.Context(), a.addr(), a.id); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); len(stores[0].handedTo(b.id)) == 0 && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := stores[0].handedTo(b.id); len(got) != 1 {
+		t.Fatalf("b's own session through the tunnel counts %d changes as handed to it", len(got))
 	}
 }

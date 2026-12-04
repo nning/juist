@@ -6,7 +6,8 @@
    Attacker (docs/02-threat-model.md): the log-transport attacker, who
    delivers any record to any validator in any order, or not at all; a
    compromised admin, below quorum, and an evicted one, whose keys
-   (Compromised) sign anything on any record they are admins at; and a member
+   (Compromised) sign anything on any record they are admins at, a key that
+   was a quorum alone and is removed among them; and a member
    that has devices compact early (residual weakness 14), which Compact
    allows whenever trust/log does unless CompactPolicy is juistd's. Admins
    sign on the head their device holds, so concurrent changes fork the log.
@@ -85,6 +86,7 @@ Bumps(k) == k \in {"AddNode", "RemoveNode", "EpochBump", "RotateIdentity"}
 Applies(s, r) ==
   CASE r.kind = "AddNode"        -> r.subj \notin s.nodes
     [] r.kind = "RemoveNode"     -> r.subj \in s.nodes
+    [] r.kind = "AddAdmin"       -> r.subj \notin s.admins
     [] r.kind = "RemoveAdmin"    -> r.subj \in s.admins /\ Achievable([s EXCEPT !.admins = @ \ {r.subj}]) >= s.quorum
     [] r.kind = "SetQuorum"      -> r.q >= 1 /\ r.q <= Achievable(s)
     [] r.kind = "SetHolder"      -> PairedKeys \cap s.admins # {} /\ Achievable([s EXCEPT !.need = r.q]) >= s.quorum
@@ -100,7 +102,9 @@ Authorized(s, r) == r.signers \subseteq s.admins /\ Votes(s, r.signers) >= s.quo
 Valid(s, r) == Authorized(s, r) /\ Applies(s, r)
 
 Apply(s, r) ==
-  [admins   |-> IF r.kind = "RemoveAdmin" THEN s.admins \ {r.subj} ELSE s.admins,
+  [admins   |-> CASE r.kind = "RemoveAdmin" -> s.admins \ {r.subj}
+                  [] r.kind = "AddAdmin"    -> s.admins \cup {r.subj}
+                  [] OTHER                  -> s.admins,
    quorum   |-> IF r.kind = "SetQuorum" THEN r.q ELSE s.quorum,
    nodes    |-> CASE r.kind = "AddNode"        -> s.nodes \cup {r.subj}
                   [] r.kind = "RemoveNode"     -> s.nodes \ {r.subj}
@@ -206,8 +210,9 @@ Ranked(S, s, G, H) ==
 
 (* resolve's walk, over copies, each step's losers kept with whether fork
    choice could weigh them against the winner, where on the chain the winner
-   is, and what the winner's branch withdraws. A winner raising the schema
-   past b, what this build reads, ends the chain before it. *)
+   is, what the winner's branch withdraws, what its own does, and whether
+   the chain stopped there. A winner raising the schema past b, what this
+   build reads, ends the chain before it. *)
 RECURSIVE Walk(_, _, _, _)
 Walk(S, ch, lost, b) ==
   LET C == ChildGroups(S, ch[Len(ch)])
@@ -220,7 +225,7 @@ Walk(S, ch, lost, b) ==
               W    == CHOOSE G \in E : \A H \in E \ {G} : Ranked(S, s, G, H)
               stop == Rec(W).after.schema > b
               at   == IF stop THEN Len(ch) ELSE Len(ch) + 1
-              more == lost \cup {<<G, cyc \/ (U[G][W] /\ U[W][G]), at, Withdrawn(S, W)>> : G \in C \ {W}}
+              more == lost \cup {<<G, cyc \/ (U[G][W] /\ U[W][G]), at, Withdrawn(S, W), Withdrawn(S, G), stop>> : G \in C \ {W}}
           IN IF stop THEN <<ch, more, TRUE>> ELSE Walk(S, Append(ch, W), more, b)
 
 (* State.inEffect: what r does holds in s already, for a revocation what it
@@ -228,6 +233,7 @@ Walk(S, ch, lost, b) ==
 InEffect(s, r, rv) ==
   CASE r.kind = "AddNode"        -> r.subj \in s.nodes
     [] r.kind = "RemoveNode"     -> r.subj \notin s.nodes
+    [] r.kind = "AddAdmin"       -> r.subj \in s.admins
     [] r.kind = "RemoveAdmin"    -> r.subj \notin s.admins
     [] r.kind = "SetQuorum"      -> IF rv THEN s.quorum >= r.q ELSE s.quorum = r.q
     [] r.kind = "SetHolder"      -> IF rv THEN s.need >= r.q ELSE s.need = r.q
@@ -242,14 +248,16 @@ Probed(p, r) == IF p.ok /\ ProbeApplies(p.s, r) THEN [ok |-> TRUE, s |-> ProbeAp
 (* judgeOrphan: a conflict, and the revocations to reissue. A revocation is
    probed against hd, from the head, a change that withdraws nothing against
    w, from the state after the record it lost to; a record in effect in a
-   chain state of L.states, past the fork, is settled, and a revocation that
-   stands only by what L.won withdraws is lost. *)
+   state of L.states is settled, and a record that stands only by what L.won
+   withdraws is lost, neither redone nor a conflict. n says that a
+   revocation is not settled. *)
 RECURSIVE WalkOrphan(_, _, _, _, _)
 WalkOrphan(S, G, w, hd, L) ==
   LET r      == Rec(G)
       rv     == Revokes(StateAt(r.parent), r)
       st     == \E s \in L.states : InEffect(s, r, rv)
-      judged == rv /\ ~st /\ ~UndoneBy(StateAt(r.parent), SignersOf(G), L.won)
+      gone   == UndoneBy(StateAt(r.parent), SignersOf(G), L.won)
+      judged == rv /\ ~st /\ ~gone
       h == CASE judged /\ ~hd.ok ->
                   [c |-> TRUE, u |-> {}, p |-> NoProbe]
              [] judged /\ AlreadyRevoked(hd.s, r) ->
@@ -261,25 +269,40 @@ WalkOrphan(S, G, w, hd, L) ==
              [] OTHER ->
                   [c |-> FALSE, u |-> {}, p |-> Probed(hd, r)]
       x == CASE ~w.ok -> [c |-> FALSE, p |-> NoProbe]
-             [] rv \/ st -> [c |-> FALSE, p |-> Probed(w, r)]
+             [] rv \/ st \/ gone -> [c |-> FALSE, p |-> Probed(w, r)]
              [] ProbeApplies(w.s, r) -> [c |-> FALSE, p |-> [ok |-> TRUE, s |-> ProbeApply(w.s, r)]]
              [] OTHER -> [c |-> TRUE, p |-> NoProbe]
       kids == {WalkOrphan(S, H, x.p, h.p, L) : H \in ChildGroups(S, G)}
-  IN [c |-> h.c \/ x.c \/ \E k \in kids : k.c, u |-> h.u \cup UNION {k.u : k \in kids}]
+  IN [c |-> h.c \/ x.c \/ \E k \in kids : k.c, u |-> h.u \cup UNION {k.u : k \in kids},
+      n |-> (rv /\ ~st) \/ \E k \in kids : k.n]
+
+(* The chain ch from its record at from up to k, without the records that
+   stand only by what W withdraws: what settles a branch fork choice could
+   not weigh. *)
+RECURSIVE Clean(_, _, _, _, _)
+Clean(S, ch, from, k, W) ==
+  IF k < from THEN StateAt(ParentOf(ch[from]))
+  ELSE LET c == Clean(S, ch, from, k - 1, W)
+       IN IF UndoneBy(c, SignersOf(ch[k]), W) \/ ~ProbeApplies(c, Rec(ch[k])) THEN c
+          ELSE ProbeApply(c, Rec(ch[k]))
 
 (* resolve: the chain, naming the copy each next record hangs from, and each
    branch off it judged as an orphan; one the winner's and it each undo, or
-   beside a cycle, is a conflict while a revocation of it is still to redo. *)
+   beside a cycle, is a conflict while a revocation of it is still to redo,
+   or, where it withdraws authority, not settled by the chain's records
+   that stand without it. *)
 Resolve(S, a, b) ==
   LET walk  == Walk(S, <<Copies(S, a)>>, {}, b)
       ch    == walk[1]
       n     == Len(ch)
       ids   == [k \in 1..n |-> IF k = n THEN Rep(ch[k]) ELSE ParentOf(ch[k + 1])]
       final == StateAt(ids[n])
-      walks == {LET L == [states |-> {StateAt(ids[j]) : j \in r[3]..n},
+      walks == {LET clean == r[2] /\ ~r[6] /\ (r[5].removed # {} \/ r[5].q > 0 \/ r[5].need > 0)
+                    L == [states |-> IF clean THEN {Clean(S, ch, r[3], j, r[5]) : j \in r[3]..n}
+                                     ELSE {StateAt(ids[j]) : j \in r[3]..n},
                           won    |-> IF r[2] THEN NoneWithdrawn ELSE r[4]]
                     w == WalkOrphan(S, r[1], [ok |-> TRUE, s |-> StateAt(ids[r[3]])], [ok |-> TRUE, s |-> final], L)
-                IN [c |-> w.c \/ (r[2] /\ w.u # {}), u |-> w.u] : r \in walk[2]}
+                IN [c |-> w.c \/ (r[2] /\ (w.u # {} \/ (clean /\ w.n))), u |-> w.u] : r \in walk[2]}
   IN [chain     |-> ids,
       onChain   |-> UNION {ch[k] : k \in 1..n},
       head      |-> ids[n],
@@ -313,7 +336,7 @@ Init ==
 Subjects(kind) ==
   CASE kind = "AddNode"                        -> Nodes \ Spares
     [] kind \in {"RemoveNode", "RotateIdentity"} -> Nodes
-    [] kind = "RemoveAdmin"                     -> Keys
+    [] kind \in {"AddAdmin", "RemoveAdmin"}     -> Keys
     [] OTHER                                    -> {"-"}
 
 Quorums(kind) ==
@@ -487,6 +510,39 @@ RemovedKeyUndoesNoRevocation ==
         IN \A H \in SubG(store[v], b[2]) :
              Votes(StateAt(ParentOf(H)), SignersOf(H) \ gone) >= StateAt(ParentOf(H)).quorum
 
+(* The keys a removal of which a chain record cannot stand by: those the
+   branch beside removes (gone), and those added past the fork, from the
+   chain's record at from up to k, by records standing only by such keys. *)
+RECURSIVE Tainted(_, _, _, _, _)
+Tainted(S, chain, from, k, gone) ==
+  IF k < from THEN gone
+  ELSE LET T == Tainted(S, chain, from, k - 1, gone)
+           r == rec[chain[k]]
+           s == StateAt(r.parent)
+       IN IF r.kind = "AddAdmin" /\ Votes(s, SignersOf(Copies(S, chain[k])) \ T) < s.quorum THEN T \cup {r.subj} ELSE T
+
+(* On a trusted chain, an admin key a branch beside it removes, and that is
+   no admin at its head, was removed there by a record that keeps its quorum
+   without the keys that branch removes and those they added: a removed key
+   settles no removal, its own included, by removing its remover. Stated
+   apart from Clean, which the code's rule mirrors, and for configurations
+   in which no record changes the quorum. *)
+RemovedKeySettlesNoRemoval ==
+  \A v \in Validators :
+    Trusted(v) => \A b \in Beside(v) :
+      LET S     == store[v]
+          chain == Res(v).chain
+          gone  == BranchRemoves(S, b[1])
+      IN \A H \in SubG(S, b[1]) :
+           (/\ Rec(H).kind = "RemoveAdmin"
+            /\ Rec(H).subj \in StateAt(chain[b[3] - 1]).admins
+            /\ Rec(H).subj \notin Res(v).state.admins) =>
+             \E j \in b[3]..Len(chain) :
+               LET r == rec[chain[j]]
+                   s == StateAt(r.parent)
+               IN /\ r.kind = "RemoveAdmin" /\ r.subj = Rec(H).subj
+                  /\ Votes(s, SignersOf(Copies(S, chain[j])) \ Tainted(S, chain, b[3], j - 1, gone)) >= s.quorum
+
 (* A raised quorum, or more keys asked of a holder, beside a trusted chain
    lost to no branch the attacker's keys signed with fewer votes than it
    leaves, those it stripped (M33, "A raise undone by a ground revocation"),
@@ -532,8 +588,27 @@ Convergence ==
   Quiescent => /\ Agreement
                /\ \A u, v \in Validators : Build(u) = Build(v) => Res(u).alarm = Res(v).alarm
 
+(* A branch that stands only by keys the attacker holds and withdraws no
+   authority, beside a chain no record of which they signed and whose branch
+   removes them all, raises no fork alarm: what it says is lost. *)
+RemovedKeysBranchRaisesNoAlarm ==
+  \A v \in Validators :
+    (/\ Beside(v) # {}
+     /\ \A i \in Res(v).onChain \ {0} : rec[i].signers \cap Compromised = {}
+     /\ \A b \in Beside(v) :
+          /\ Compromised \subseteq BranchRemoves(store[v], b[2])
+          /\ BranchRemoves(store[v], b[1]) = {} /\ BranchRaise(store[v], b[1]) = 0 /\ BranchNeed(store[v], b[1]) = 0
+          /\ \A H \in SubG(store[v], b[1]) : SignersOf(H) \subseteq Compromised) => ~Res(v).alarm
+
 (* Witnesses: each is broken by the shortest behaviour reaching a rule of
    fork choice, whose trace trust/log then replays. *)
+WitnessRemovedKeyAlarms ==
+  ~\E v \in Validators : \E b \in Beside(v) :
+     /\ Res(v).alarm
+     /\ \E H \in SubG(store[v], b[1]) :
+          /\ Rec(H).kind = "RemoveAdmin" /\ Rec(H).signers \cap Compromised = {}
+          /\ Rec(H).subj \in Compromised \ Res(v).state.admins
+
 WitnessCheckpointsOutrank ==
   ~\E v \in Validators : \E b \in Beside(v) :
      Compacted(store[v], b[2]) /\ ~Compacted(store[v], b[1]) /\ Revokes(StateAt(ParentOf(b[1])), Rec(b[1]))

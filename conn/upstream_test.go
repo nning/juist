@@ -9,10 +9,14 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"tailscale.com/health"
 	"tailscale.com/net/dns"
+	"tailscale.com/net/netmon"
+	"tailscale.com/net/netns"
 	"tailscale.com/types/key"
+	"tailscale.com/util/clientmetric"
 	"tailscale.com/util/eventbus"
 	"tailscale.com/util/usermetric"
 	"tailscale.com/wgengine"
@@ -264,6 +268,67 @@ func TestUpstreamLinesAndTheHomelessUpdate(t *testing.T) {
 	} {
 		if !strings.Contains(upstreamSource(t, c.rel), c.want) {
 			t.Errorf("%s no longer holds %s", c.rel, c.want)
+		}
+	}
+}
+
+// No peer takes the engine's hybrid handshake: its retries carry a type bit
+// older builds drop and go through the home relay beside a direct path.
+func TestNoHandshakeIsHybrid(t *testing.T) {
+	a := newNode(t, 1, "100.64.0.1/32", "fd7a:115c:a1e0::1/128")
+	b := newNode(t, 2, "100.64.0.2/32", "fd7a:115c:a1e0::2/128")
+	if err := a.mgr.SetPeers([]Peer{b.peer()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.mgr.SetPeers([]Peer{a.peer()}); err != nil {
+		t.Fatal(err)
+	}
+	const plain = "wireguard_message_initiation_tx_attempt_initial"
+	hybrid := []string{"wireguard_message_hybrid_initiation_tx_attempt_initial",
+		"wireguard_message_hybrid_initiation_tx_attempt_retry", "wireguard_message_hybrid_response_tx_attempt"}
+	counts := func() map[string]int64 {
+		c := map[string]int64{}
+		for _, mt := range clientmetric.Metrics() {
+			c[mt.Name()] = mt.Value()
+		}
+		for _, n := range append(hybrid, plain) {
+			if _, ok := c[n]; !ok {
+				t.Fatalf("no metric %s", n)
+			}
+		}
+		return c
+	}
+	before := counts()
+	if _, ok := pingUntil(t, a, b.pingAddr(), 30*time.Second); !ok {
+		t.Fatal("a could not ping b")
+	}
+	after := counts()
+	for _, n := range hybrid {
+		if after[n] != 0 {
+			t.Errorf("%s = %d", n, after[n])
+		}
+	}
+	if after[plain] == before[plain] && !t.Failed() {
+		t.Error("no handshake counted")
+	}
+}
+
+// A SOCKS proxy in the environment takes no relay's connection, with the
+// host's namespace control on or off.
+func TestAnEnvironmentsSOCKSProxyTakesNoRelay(t *testing.T) {
+	if os.Getenv("JUIST_TEST_ALL_PROXY") == "" {
+		cmd := exec.Command(os.Args[0], "-test.run", "^TestAnEnvironmentsSOCKSProxyTakesNoRelay$", "-test.count", "1", "-test.v")
+		cmd.Env = append(os.Environ(), "JUIST_TEST_ALL_PROXY=1", "ALL_PROXY=socks5://127.0.0.1:1", "all_proxy=socks5://127.0.0.1:1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return
+	}
+	IgnoreEnvironmentSOCKS()
+	for _, on := range []bool{true, false} {
+		netns.SetEnabled(on)
+		if netns.IsSOCKSDialer(netns.NewDialer(t.Logf, netmon.NewStatic())) {
+			t.Errorf("namespace control %v: a relay is dialled through ALL_PROXY", on)
 		}
 	}
 }

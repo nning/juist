@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nning/juist/internal/plumber"
 	"go4.org/netipx"
 	"tailscale.com/net/packet"
 	"tailscale.com/types/ipproto"
@@ -24,6 +25,14 @@ func setOf(t *testing.T, ps []netip.Prefix) *netipx.IPSet {
 		t.Fatal(err)
 	}
 	return s
+}
+
+// The helper of FreeBSD and macOS takes every prefix offTunnel passes, else
+// it refuses every egress there while Linux's tests pass.
+func TestTheHelperTakesWhatOffTunnelPasses(t *testing.T) {
+	if err := (plumber.EgressSpec{Mode: plumber.EgressRefused, Local: offTunnel()}).Valid(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // The internet an exit node carries is public space alone: never the
@@ -315,6 +324,52 @@ func (r *recordingExits) setServe(s Serve) error {
 }
 func (r *recordingExits) lans() ([]netip.Prefix, []netip.Addr) { return nil, nil }
 func (r *recordingExits) answersThrough() string               { return "" }
+
+// hostExits is an OS router's egress side on a host with the given networks
+// and addresses.
+type hostExits struct {
+	recordingExits
+	nets  []netip.Prefix
+	hosts []netip.Addr
+}
+
+func (r *hostExits) lans() ([]netip.Prefix, []netip.Addr) { return r.nets, r.hosts }
+
+// A peer the policy passes the internet through an exit node opens the
+// host's own public addresses only as it may open the node itself.
+func TestAnExitGrantOpensNotTheExitHost(t *testing.T) {
+	a := newNode(t, 1, "100.64.0.1/32", "fd7a:115c:a1e0::1/128")
+	b := newNode(t, 2, "100.64.0.2/32", "fd7a:115c:a1e0::2/128")
+	m := a.mgr.(*tsManager)
+	m.apply.Lock()
+	m.exits = &hostExits{nets: []netip.Prefix{netip.MustParsePrefix("2a02:810d::/64")},
+		hosts: []netip.Addr{netip.MustParseAddr("2a02:810d::5"), netip.MustParseAddr("20.0.0.5")}}
+	m.serve = Serve{Routes: Internet(true, true, nil)}
+	m.apply.Unlock()
+	peer := b.peer()
+	peer.Access = &Access{Open: []Ports{{Proto: ipproto.TCP, First: 41641, Last: 41641}}}
+	for _, p := range Internet(true, true, nil) {
+		peer.Access.Through = append(peer.Access.Through, Through{Prefix: p, Ports: []Ports{{}}})
+	}
+	if err := m.SetPeers([]Peer{peer}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		src, dst string
+		want     filter.Response
+	}{
+		{"[fd7a:115c:a1e0::2]:5000", "[2a02:810d::5]:22", filter.Drop},
+		{"100.64.0.2:5000", "20.0.0.5:22", filter.Drop},
+		{"[fd7a:115c:a1e0::2]:5000", "[fd7a:115c:a1e0::1]:22", filter.Drop},
+		{"[fd7a:115c:a1e0::2]:5000", "[2a02:810d::5]:41641", filter.Accept},
+		{"[fd7a:115c:a1e0::2]:5000", "[2a00:1450::1]:22", filter.Accept},
+		{"100.64.0.2:5000", "20.0.0.6:22", filter.Accept},
+	} {
+		if got := m.confiner.in(parsed(tcpPacket(ap(tc.src), ap(tc.dst), tcpSyn)), nil); got != tc.want {
+			t.Errorf("a SYN to %s: %v, want %v", tc.dst, got, tc.want)
+		}
+	}
+}
 
 // The router is told to redirect DNS as the node serves it, and again where
 // only that changes.

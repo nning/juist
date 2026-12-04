@@ -370,7 +370,8 @@ Overlay-Adressen und Rollen deiner Geräte. Mit `all` sieht er auch, wer welche
 
 - Ein Ingress leitet bis zu 16384 Verbindungen gleichzeitig weiter: 256 von
   einer IPv4-Adresse oder einem IPv6-/64, 1024 von einem IPv4-/24 oder
-  IPv6-/48. Ein Gerät, auf dem juist TLS beendet, nimmt 8192 an.
+  IPv6-/48. Ein Gerät, auf dem juist TLS beendet, nimmt 8192 an, höchstens
+  die Hälfte davon über Ingresse.
 - `--max-conns N` und auf dem Ingress `--max-per-source N` ändern diese
   Grenzen: unter Linux in einem Drop-in für `juist-ingress` oder
   `juist-serve`, unter FreeBSD in `juist_ingress_args` oder `juist_serve_args`.

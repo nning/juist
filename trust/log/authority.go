@@ -545,13 +545,21 @@ func FromRecords(st Storage, records []types.AUM) (*Authority, error) {
 	return auth, nil
 }
 
-// Rebase moves the log to a whole chain, as [FromRecords] takes it, at a
-// later epoch and anchored at a record a quorum of this log's admins signed.
-// The caller must hold something that vouches for the chain, as an
-// admission does.
+// Rebase moves the log to a whole chain, as [FromRecords] takes it, whose
+// anchor a quorum of this log's admins signed at a later epoch than the log
+// has held and which gives admin keys no vote this log does not: the log
+// cannot tell a key added since from one it removed. The caller must hold
+// something that vouches for the chain, as an admission does.
 func (a *Authority) Rebase(records []types.AUM) error {
 	if a.disabled != nil {
 		return a.disabled
+	}
+	// Under an alarm a.state may be a removed key's branch.
+	if a.alarm != nil {
+		return a.alarm
+	}
+	if a.rollback != nil {
+		return a.rollback
 	}
 	fresh, err := FromRecords(NewMemStorage(), records)
 	if err != nil {
@@ -570,9 +578,12 @@ func (a *Authority) Rebase(records []types.AUM) error {
 		return errors.New("log: the chain does not start at a record this log's admins signed")
 	case s.schema < schemaFloor:
 		return fmt.Errorf("log: the chain is at %v, below this log's %v", s.schema, schemaFloor)
-	case s.epoch <= a.state.epoch || s.epoch < floor:
-		return fmt.Errorf("log: the chain does not continue this log, and is at epoch %d, not past its %d",
-			s.epoch, max(a.state.epoch, floor))
+	case !a.state.grantsAll(records[0].State):
+		return errors.New("log: the chain does not continue this log, and starts with admin keys, votes or a " +
+			"quorum this log does not have")
+	case records[0].State.Epoch <= max(a.state.epoch, floor):
+		return fmt.Errorf("log: the chain does not continue this log, and starts at epoch %d, not past its %d",
+			records[0].State.Epoch, max(a.state.epoch, floor))
 	}
 	keep := slices.DeleteFunc(slices.Clone(records), func(r types.AUM) bool { return !fresh.reachable[r.Hash()] })
 	if err := a.storage.Add(keep...); err != nil {
@@ -590,6 +601,22 @@ func (a *Authority) Rebase(records []types.AUM) error {
 		return err
 	}
 	return a.settle(res)
+}
+
+// grantsAll reports whether every set of keys that is a quorum in anchor is
+// one in s.
+func (s *State) grantsAll(anchor *types.Snapshot) bool {
+	if anchor.Quorum < s.quorum {
+		return false
+	}
+	for i := range anchor.Admins {
+		k := &anchor.Admins[i]
+		held, ok := s.admins[k.Public]
+		if !ok || k.Votes > held.Votes || k.Holder != held.Holder || k.NeededKeys() < held.NeededKeys() {
+			return false
+		}
+	}
+	return true
 }
 
 // below reports whether a hangs, through records r holds that res did not

@@ -43,6 +43,7 @@ func logShow(a *app, args []string) error {
 		return err
 	}
 	entries := changelog.Of(chain, auth.State().Admins())
+	ipc.MakePrintable(entries)
 	if len(pos) == 1 {
 		return a.showChange(chain, entries, pos[0])
 	}
@@ -130,7 +131,7 @@ group secret. With FILEs, say what each change needs and whether it applies.`}
 	if err != nil {
 		return err
 	}
-	a.field("Network", "%s", state.Network())
+	a.field("Network", "%s", ipc.Printable(state.Network()))
 	a.field("Genesis", "%v", state.GenesisHash())
 	a.field("Head", "%v", state.Head())
 	a.field("Chain", "%s from %v", count(len(chain), "change"), auth.Anchor().String()[:12])
@@ -338,7 +339,10 @@ its own history. juist records one by itself every 256 changes.`}
 
 func (a *app) reportLogHealth(auth *log.Authority) {
 	for _, o := range auth.Orphans() {
-		if len(o.Unrevoked) > 0 {
+		if len(o.Unrevoked) > 0 && auth.Alarm() != nil {
+			a.warn("%s lost to a concurrent change, not in effect; redoing it adopts the chain shown, so check who signed it first",
+				count(len(o.Unrevoked), "revocation"))
+		} else if len(o.Unrevoked) > 0 {
 			a.warn("%s lost to a concurrent change, not in effect; an admin must redo it",
 				count(len(o.Unrevoked), "revocation"))
 		}

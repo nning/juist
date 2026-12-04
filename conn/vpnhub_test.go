@@ -556,3 +556,46 @@ func TestAHubFollowsEachDatagramsFirstFragment(t *testing.T) {
 	b.send(t, frag4("10.1.0.7", "10.1.0.2", 5, 160, false, []byte("later")))
 	expectHost(t, host, frag4("10.1.0.7", "10.1.0.2", 5, 160, false, []byte("later")), "the native datagram's later fragment")
 }
+
+// An exit node chosen while its network's mesh is not running keeps the
+// internet routed into the device, unbypassable and refused there, whether
+// the mesh never started or stopped; once the choice is cleared, the
+// device goes.
+func TestAHubRefusesTheInternetForAnExitNodeWithoutAMesh(t *testing.T) {
+	v := &fakeVPN{t: t}
+	h := NewVPNHub(v, t.Logf)
+	defer h.Close()
+	p := h.Plumber(0, func() []netip.Prefix { return netA })
+	held := func(what string) {
+		t.Helper()
+		if h.file() == nil || v.established() == 0 {
+			t.Fatalf("%s: no device established", what)
+		}
+		if c := v.given[len(v.given)-1]; !c.Internet || !routes(c.Routes, "8.8.8.8") || !routes(c.Routes, "2001:4860::8888") || len(c.Addrs) == 0 {
+			t.Errorf("%s: established %+v, want the internet routed in", what, c)
+		}
+	}
+	if err := RefuseEgressBy(p, "juist0", false); err != nil {
+		t.Fatal(err)
+	}
+	held("before any mesh")
+
+	a := joinHub(t, h, 0, netA, "10.0.0.2")
+	b := joinHub(t, h, 1, netB, "10.1.0.2")
+	a.dev.Close()
+	h.dropStale(0, h.members[0].part)
+	held("after the mesh stopped")
+	hostSends(t, v, udp("10.1.0.2", "8.8.8.8", 4000, 53))
+	b.expectNone(t, "the internet another network's exit node was chosen for")
+
+	if err := ClearEgressBy(p, "juist0"); err != nil {
+		t.Fatal(err)
+	}
+	if c := v.given[len(v.given)-1]; c.Internet || routes(c.Routes, "8.8.8.8") {
+		t.Errorf("with the choice cleared: %+v", c)
+	}
+	h.Remove(1)
+	if h.file() != nil {
+		t.Error("the device stayed up with no network and no choice left")
+	}
+}

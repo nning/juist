@@ -598,6 +598,19 @@ func TestStatusNamesALostChange(t *testing.T) {
 	mustContain(t, out.String(), "the admission of phone lost to a concurrent change", "redo it")
 }
 
+// Under a fork alarm the chain shown may be a removed admin key's, and a
+// revocation redone on it adopts that chain: health says to check first.
+func TestHealthWarnsBeforeARedoUnderAnAlarm(t *testing.T) {
+	t.Parallel()
+	var out syncBuffer
+	a := newApp(strings.NewReader(""), &out, &out)
+	printStatusAndHealth(a, &ipc.Status{InNetwork: true, Derived: ipc.Derived{Alarm: "log: fork alarm: x", NetworkName: "home", Members: 2, Peers: 1, Unrevoked: []string{"the removal of admin key bob"}}})
+	mustContain(t, out.String(), "the removal of admin key bob lost to a concurrent change", "check who signed it first")
+	if strings.Contains(out.String(), "an admin must redo it") {
+		t.Fatalf("under a fork alarm health asks for a redo without a check:\n%s", out.String())
+	}
+}
+
 // On a narrow terminal, as a phone's over ssh, status wraps its fields, and
 // every line fits.
 func TestStatusFitsANarrowTerminal(t *testing.T) {

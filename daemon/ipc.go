@@ -51,6 +51,7 @@ const (
 	maxPipeClients      = 64 // calls from this process, all one caller's: an app's join, pings and polls
 	readerTimeout       = time.Second
 	maxReaderRequest    = 4 << 10
+	maxIngressRequest   = 64 << 10 // the terminator's largest report, with room to spare
 )
 
 // A tier is what a caller may do, which decides the pool that admits it.
@@ -313,6 +314,9 @@ func (s *ipcServer) handle(c net.Conn, who caller, t tier) error {
 	timeout, limit := ipcRequestTimeout, uint32(ipc.MaxRequest)
 	if t != tierOperator {
 		timeout, limit = readerTimeout, maxReaderRequest
+	}
+	if t == tierIngress {
+		limit = maxIngressRequest
 	}
 	if err := c.SetDeadline(time.Now().Add(timeout)); err != nil {
 		return err

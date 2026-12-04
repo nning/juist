@@ -266,8 +266,13 @@ dropped the part of the log it still needed, which they do once they have seen
 every device past it. Invite it again: an admin runs `juist invite`, and the
 device joins with the link it prints, keeping its keys and name. A typed code
 cannot replace the device's log. If the join says the chain does not continue
-this log, nothing it missed moved the group secret, so it cannot tell the
-invite's log is newer: run `juist reset`, then join.
+this log, either nothing in the part the others dropped moved the group
+secret, so it cannot tell the invite's log is newer, or that part added an
+admin key, raised one's votes, moved one to another person, let a person
+sign with fewer of their keys or lowered the quorum, which it cannot tell
+from a removed admin key coming back: run `juist reset`, then join. A device
+whose log is under a fork alarm takes no invite's log until the admins
+settle the fork; `juist reset` and a join start it over instead.
 
 ### `juistd: conn: the data plane closed itself: …; starting it anew`
 

@@ -115,7 +115,7 @@ func (p *PrivateKeys) Public() (types.X25519Key, types.MLKEMKey, error) {
 
 // recipientKey assembles a node's HPKE public key, rejecting invalid halves.
 // The check is incomplete (an all-zero ML-KEM key is a valid encoding); the
-// schema's shape rules and quorum catch degenerate keys.
+// log refuses zero keys, and the builder every key nothing can be sealed to.
 func recipientKey(x types.X25519Key, m types.MLKEMKey) (hpke.PublicKey, error) {
 	xpub, err := ecdh.X25519().NewPublicKey(x[:])
 	if err != nil {
@@ -423,8 +423,8 @@ func (s Secret) DiscoveryKey(epoch uint64) [32]byte {
 	return out
 }
 
-// MDNSName returns the blinded LAN beacon label, so a LAN does not learn that
-// the network exists or who is on it.
+// MDNSName returns the blinded LAN beacon label, so a LAN learns neither
+// which network it is nor who is on it; it stays the same for the epoch.
 func (s Secret) MDNSName(epoch uint64) []byte {
 	return s.derive(types.LabelMDNS, epoch, nil, TopicIDSize)
 }

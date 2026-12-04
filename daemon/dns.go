@@ -1026,12 +1026,30 @@ func (d *Daemon) namesNotLocked() *ipc.Names {
 		return &ipc.Names{Domain: z.Domain, Public: z.Public, Not: dnsOffWhy, Cannot: true, Off: true}
 	case d.dnsBypassedBy() != "":
 		return &ipc.Names{Domain: z.Domain, Public: z.Public, Not: PrivateDNSNot(d.dnsBypassedBy())}
+	case d.namesHeldBy() != "" && z.Domain != "":
+		return &ipc.Names{Domain: z.Domain, Public: z.Public,
+			Not: "instance " + d.namesHeldBy() + " on this host resolves it for another network"}
 	case d.hostDNS == nil || d.startNames == nil:
 		return &ipc.Names{Domain: z.Domain, Public: z.Public, Not: "juistd runs without a device of its own", Cannot: true}
 	case !routesDomains(d.hostDNS):
 		return &ipc.Names{Domain: z.Domain, Public: z.Public, Not: errNoDomains.Error(), Cannot: true}
 	}
 	return &ipc.Names{Domain: z.Domain, Public: z.Public, Not: cmp.Or(d.dns.namesWhy, "juistd does not answer them")}
+}
+
+// yieldNames leaves the network's names to instance by, the one below that
+// resolves its names domain on the host; "" takes them back.
+func (d *Daemon) yieldNames(by string) {
+	if old := d.namesHeld.Swap(&by); (old == nil && by != "") || (old != nil && *old != by) {
+		d.reconcileSoon()
+	}
+}
+
+func (d *Daemon) namesHeldBy() string {
+	if by := d.namesHeld.Load(); by != nil {
+		return *by
+	}
+	return ""
 }
 
 // setZone has the host resolve what p plans of the network's names.
@@ -1084,7 +1102,7 @@ func (d *Daemon) wantRoutingLocked(exit []netip.AddrPort) DNSRouting {
 		return DNSRouting{}
 	}
 	z := d.zone.Load()
-	if domains := routedDomains(z); len(domains) > 0 && d.namesServingLocked() {
+	if domains := routedDomains(z); len(domains) > 0 && d.namesHeldBy() == "" && d.namesServingLocked() {
 		_, sole := d.hostDNS.(soleResolver)
 		r := DNSRouting{Servers: []netip.AddrPort{d.dns.namesAt}, Domains: domains, Everything: len(exit) > 0 || sole}
 		if z.Domain != "" {

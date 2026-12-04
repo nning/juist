@@ -60,7 +60,8 @@ statement that this guest is a member as of a head. The link names that admin
 key, and a guest holding one stores nothing unless the admission verifies,
 names it, and names a head on the chain it was sent. So a compromised juistd on
 the inviting device can refuse or stall a guest, but not enroll it into a
-network of its own. The typed code carries no admin key, so for it the device
+network of its own; where the person compares no words (`juist invite
+--yes`), it can admit a device of its own in the guest's place. The typed code carries no admin key, so for it the device
 that answers is trusted, which is one reason it stays LAN-only.
 
 Who may call the daemon is decided per call from the kernel-reported uid (see
@@ -193,8 +194,12 @@ still lists it. So `join` accepts a device that holds a log and takes the new
 records into it, keeping its ratchets (`guest.Extend`). Where the invite's chain
 no longer continues that log — the device fell behind the chain its peers kept
 — the log is replaced (`Authority.Rebase`) only on an admin's admission, so only
-by link, and only by a chain whose anchor a quorum of the log's admins signed,
-at a later epoch. A join refuses an invite for another network.
+by link, and only by a chain whose anchor a quorum of the log's admins
+signed, which is itself at a later epoch than the log has held and gives
+admin keys no vote the log does not. The admission alone decides nothing
+here: the link may name a key the log removed, and an old admission of an
+admin in office holds for any chain through its head. A join refuses an
+invite for another network.
 
 ## Freshness
 

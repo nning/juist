@@ -328,3 +328,34 @@ func TestAHeaderAtOnceNamesTheClient(t *testing.T) {
 		}
 	}
 }
+
+// Past maxClients a new flow costs no scan of every client kept, and the
+// least lately used go first.
+func TestANewFlowPastTheBoundScansNotEveryClient(t *testing.T) {
+	c := &clientsConn{clients: map[netip.AddrPort]named{}}
+	client := netip.MustParseAddrPort("203.0.113.7:51000")
+	flow := func(i int) netip.AddrPort {
+		return netip.AddrPortFrom(netip.AddrFrom4([4]byte{192, 0, 2, byte(i >> 16)}), uint16(i))
+	}
+	start := time.Now().Add(-time.Minute)
+	for i := range maxClients {
+		c.clients[flow(i)] = named{client: client, at: start.Add(time.Duration(i) * time.Microsecond)}
+	}
+	c.client(flow(0))
+	began := time.Now()
+	for i := range 4000 {
+		c.note(flow(maxClients+i), client)
+	}
+	if took := time.Since(began); took > 2*time.Second {
+		t.Errorf("4000 new flows past the bound took %v", took)
+	}
+	if _, ok := c.clients[flow(1)]; ok {
+		t.Error("the least lately used is kept")
+	}
+	if _, ok := c.clients[flow(0)]; !ok {
+		t.Error("one just used went")
+	}
+	if len(c.clients) > maxClients {
+		t.Errorf("%d clients kept", len(c.clients))
+	}
+}

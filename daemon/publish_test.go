@@ -1,8 +1,10 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"os"
@@ -207,6 +209,44 @@ func TestOneHelperCannotCrowdOutTheOther(t *testing.T) {
 	}
 	if _, ok := s.admit(caller{uid: 4243, known: true}, tierIngress); !ok {
 		t.Fatal("the ingress took the terminator's slot")
+	}
+}
+
+// The terminator's largest report is read whole: refused, it would cost the
+// terminator every name it serves.
+func TestTheTerminatorsLargestReportIsRead(t *testing.T) {
+	s := newIPCTestServer()
+	s.ctx = context.Background()
+	s.h = func(context.Context, *ipc.Request, caller, func(*ipc.Event) error, <-chan ipc.Request) ipc.Response {
+		return ipc.Response{Serving: &ipc.Published{}}
+	}
+	long := func(c byte, n int) string { return string(bytes.Repeat([]byte{c}, n)) }
+	req := ipc.Request{Command: ipc.CmdServing, Account: &ipc.ACMEAccount{URI: "https://" + long('a', 504)}}
+	for i := range 64 {
+		req.NoCert = append(req.NoCert, ipc.NoCert{Name: fmt.Sprintf("%03d%s", i, long('n', 250)), Why: long('w', ipc.MaxNoCertWhy)})
+		req.Listening = append(req.Listening, "[2001:db8:1234:5678:9abc:def0:1234:5678]:65535")
+		req.Unbound = append(req.Unbound, "[2001:db8:1234:5678:9abc:def0:1234:5678]:65535")
+	}
+	for range 8 {
+		req.Account.Issuers = append(req.Account.Issuers, long('i', 253))
+	}
+	client, server := net.Pipe()
+	defer client.Close()
+	done := make(chan error, 1)
+	go func() {
+		defer server.Close()
+		done <- s.handle(server, caller{uid: 4244, known: true}, tierIngress)
+	}()
+	_ = client.SetDeadline(time.Now().Add(5 * time.Second))
+	if err := ipc.WriteMessage(client, &req, ipc.MaxRequest); err != nil {
+		t.Fatalf("writing the report: %v (%v)", err, <-done)
+	}
+	raw, err := ipc.ReadMessage(client, ipc.MaxResponse)
+	if err != nil {
+		t.Fatalf("the terminator's largest report is not answered: %v (%v)", err, <-done)
+	}
+	if resp, err := ipc.DecodeResponse(raw); err != nil || resp.Err != "" || resp.Serving == nil {
+		t.Fatalf("the terminator's largest report is answered with %+v, %v", resp, err)
 	}
 }
 

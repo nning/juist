@@ -497,6 +497,50 @@ drain:
 	}
 }
 
+// An answer is public on the wire; replaying it must not cost an open and a
+// signature check per copy.
+func TestAReplayedAnswerIsHandedOnOnce(t *testing.T) {
+	s := mustSecret(t)
+	priv, err := types.GenerateIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ep := gossip.Endpoint{Identity: priv.Public(), Disco: gossip.DiscoKey{4, 2}, GossipPort: 4001, Seq: 1, Schema: types.CurrentSchema}
+	if err := ep.Sign(priv); err != nil {
+		t.Fatal(err)
+	}
+	var peers int
+	b, err := New(Options{
+		Keyring:  keyringAt(t, 7, s),
+		Announce: func() (gossip.Endpoint, bool) { return ep, true },
+		OnPeer:   func(gossip.Endpoint) { peers++ },
+		Conn:     &sinkConn{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer, err := b.answerFor(name(s, 7))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const copies = 10000
+	for range copies {
+		b.handle(answer)
+	}
+	if peers != 1 {
+		t.Errorf("OnPeer ran %d times for %d copies of one answer, want 1", peers, copies)
+	}
+	fresh, err := b.answerFor(name(s, 7))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := peers
+	b.handle(fresh)
+	if peers != before+1 {
+		t.Errorf("a freshly sealed answer after the replays was not handed on")
+	}
+}
+
 // countConn counts the datagrams a beacon sends and receives none.
 type countConn struct {
 	mu     sync.Mutex

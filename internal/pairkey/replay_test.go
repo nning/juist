@@ -218,7 +218,7 @@ func (r *pairReplay) check(st map[string]any) error {
 		return int64(g.N)
 	}
 	r.l.store.mu.Lock()
-	pl := *r.l.store.pair(r.envL(epoch), false)
+	pl, lastL := *r.l.store.pair(r.envL(epoch), false), r.l.store.last
 	r.l.store.mu.Unlock()
 	r.f.store.mu.Lock()
 	pf := *r.f.store.pair(r.envF(epoch), false)
@@ -238,6 +238,10 @@ func (r *pairReplay) check(st map[string]any) error {
 		{"leader's holding a key drawn for an offer", pl.Pend != nil && pl.Pend.dk != nil, num(L, "eph") != 0},
 		{"follower's generation in use", int64(pf.Cur.N), num(rec(F, "cur"), "n")},
 		{"follower's answered generation", gen(pf.Offered), num(rec(F, "offered"), "n")},
+		{"leader's generation before", gen(pl.Prev), num(rec(L, "prev"), "n")},
+		{"leader's newest generation started", int64(max(pl.Last, lastL)), num(L, "last")},
+		{"leader's redo", pl.redo, rec(L, "redo")},
+		{"follower's generation before", gen(pf.Prev), num(rec(F, "prev"), "n")},
 	} {
 		if fmt.Sprint(c.code) != fmt.Sprint(c.want) {
 			return fmt.Errorf("the %s is %v, the model's %v", c.what, c.code, c.want)

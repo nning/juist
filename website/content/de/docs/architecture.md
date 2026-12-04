@@ -130,7 +130,7 @@ Schlüssel preis.
 auf Basis von WireGuard. Den Koordinationsserver betreibt Tailscale Inc., der
 Client ist [Open Source](https://github.com/tailscale/tailscale) unter der
 BSD-3-Clause-Lizenz. juist enthält Teile dieses Clients, festgelegt auf
-Version 1.104.0:
+Version 1.106.1:
 
 - **magicsock und disco** finden einen direkten Weg zwischen zwei Geräten und
   kommen dabei durch NAT. Wie das geht, erklärt Tailscale in

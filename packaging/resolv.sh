@@ -23,15 +23,16 @@ dnsoff=$root/var/lib/juist/dns-off
 
 ours() { [ "$(readlink "$conf" 2>/dev/null)" = "$own" ]; }
 
-# link NAME TARGET replaces NAME by a link to TARGET at once.
-link() { ln -sfn "$2" "$1.juist-new" && mv -f "$1.juist-new" "$1"; }
+# link NAME TARGET replaces NAME by a link to TARGET at once. -T: NAME, or a
+# link juistd left there, is never a directory to move into.
+link() { ln -sfn "$2" "$1.juist-new" && mv -fT "$1.juist-new" "$1"; }
 
 # giveback NAME puts the host's own in NAME, a link to juistd's.
 giveback() {
 	if [ -L "$saved" ]; then
 		link "$1" "$(readlink "$saved")"
 	elif [ -f "$saved" ]; then
-		cp -p "$saved" "$1.juist-new" && mv -f "$1.juist-new" "$1"
+		cp -p "$saved" "$1.juist-new" && mv -fT "$1.juist-new" "$1"
 	else
 		echo "resolv.sh: $saved, the host's own resolv.conf, is gone; $1 still names juistd's" >&2
 		return 1
@@ -59,7 +60,7 @@ start)
 			# resolv.conf is a link elsewhere.
 			link "$saved" "$nm" || exit 1
 		elif [ -f "$conf" ]; then
-			cp -p "$conf" "$saved.juist-new" && mv -f "$saved.juist-new" "$saved" || exit 1
+			cp -p "$conf" "$saved.juist-new" && mv -fT "$saved.juist-new" "$saved" || exit 1
 		else
 			exit 0
 		fi

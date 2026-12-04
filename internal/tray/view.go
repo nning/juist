@@ -17,9 +17,8 @@ type network struct {
 	n  int
 	st *ipc.Status // nil where juistd does not answer
 
-	// checked says juist health ran since juistd last answered, warnings
-	// are its warnings, and summary the first lines of juist status.
-	checked  bool
+	// warnings are juist health's, and summary the first lines of juist
+	// status.
 	warnings []string
 	summary  []string
 }

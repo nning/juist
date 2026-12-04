@@ -478,3 +478,63 @@ func TestTheRelaySpeaksHTTP1Alone(t *testing.T) {
 		t.Fatal("the relay negotiated HTTP/2")
 	}
 }
+
+// derpStranger opens a DERP session to s as a stranger would, and reads the
+// server's key.
+func derpStranger(t *testing.T, s *Server) *tls.Conn {
+	t.Helper()
+	c, err := tls.Dial("tcp", s.localAddrs()[0].String(), &tls.Config{InsecureSkipVerify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	if _, err := fmt.Fprintf(c, "GET /derp HTTP/1.1\r\nHost: relay\r\nUpgrade: DERP\r\nConnection: Upgrade\r\n%s: 1\r\n\r\n",
+		derp.FastStartHeader); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(c, make([]byte, derp.FrameHeaderLen+len(derp.Magic)+derp.KeyLen)); err != nil {
+		t.Fatalf("reading the server key: %v", err)
+	}
+	_ = c.SetDeadline(time.Time{})
+	return c
+}
+
+// TestAStrangersClientInfoIsBoundedBeforeItIsRead: a ClientInfo frame
+// announced past what a member's takes ends the connection at its header,
+// before upstream allocates what it announces.
+func TestAStrangersClientInfoIsBoundedBeforeItIsRead(t *testing.T) {
+	s := testRelay(t, nil)
+	c := derpStranger(t, s)
+	frame := []byte{byte(derp.FrameClientInfo), 0, 4, 0, 0} // 256 KiB
+	frame = append(frame, make([]byte, derp.KeyLen)...)
+	if _, err := c.Write(frame); err != nil {
+		t.Fatal(err)
+	}
+	if !closedByRelay(t, c, 2*time.Second) {
+		t.Fatal("the relay waits for a ClientInfo of 256 KiB")
+	}
+}
+
+// TestTheRelayBoundsARequestsHead: a stranger's request head past 16 KiB
+// is refused.
+func TestTheRelayBoundsARequestsHead(t *testing.T) {
+	s := testRelay(t, nil)
+	c, err := tls.Dial("tcp", s.localAddrs()[0].String(), &tls.Config{InsecureSkipVerify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+	go func() {
+		_, _ = fmt.Fprintf(c, "GET /derp/probe HTTP/1.1\r\nHost: relay\r\nX-Pad: %0*d\r\n\r\n", 900<<10, 0)
+	}()
+	resp, err := http.ReadResponse(bufio.NewReader(c), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusRequestHeaderFieldsTooLarge {
+		t.Fatalf("a head of 900 KiB is answered %q", resp.Status)
+	}
+}

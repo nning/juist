@@ -58,8 +58,8 @@ Pointing at the icon shows the first lines of `juist status`.
 - What `juist health` warns of, if anything.
 
 On a device in [several networks]({{< relref "docs/networks" >}}), the menu has
-one submenu per network. A warning from `juist health` that was not there
-before, or an alarm, also comes as a notification.
+one submenu per network. An alarm also comes as a notification; what `juist
+health` warns of shows in the icon and the menu alone.
 
 ## Who may switch
 

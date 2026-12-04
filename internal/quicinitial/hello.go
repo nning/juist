@@ -26,6 +26,7 @@ type Hello struct {
 	dcid    []byte
 	have    []byte    // the data from offset 0 on, without a gap
 	pending []segment // what came past a gap
+	numbers []uint64  // the packet numbers taken
 	tls     *tls.QUICConn
 	name    string
 	done    bool
@@ -42,7 +43,8 @@ var errPeeked = errors.New("quicinitial: client hello read")
 // Add takes the Initial packets of one datagram, and returns the server
 // name once the ClientHello is whole; done is false until then. An error
 // means the client is none to serve: its packets do not parse, belong to
-// another connection, or its ClientHello names nothing or is too large.
+// another connection, or its ClientHello names nothing or is too large. A
+// packet whose number was taken before is dropped.
 func (h *Hello) Add(packets []Packet) (name string, done bool, err error) {
 	if h.done {
 		return h.name, true, nil
@@ -54,6 +56,10 @@ func (h *Hello) Add(packets []Packet) (name string, done bool, err error) {
 		case p.Version != h.version || !bytes.Equal(p.DCID, h.dcid):
 			return "", false, errors.New("quicinitial: packets of another connection")
 		}
+		if slices.Contains(h.numbers, p.Number) {
+			continue // as the server drops it
+		}
+		h.numbers = append(h.numbers, p.Number)
 		if err := Frames(p.Payload, h.take); err != nil {
 			return "", false, err
 		}

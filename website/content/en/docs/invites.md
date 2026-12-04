@@ -90,8 +90,10 @@ If the words differ, answer `n`. The invite signs nothing:
 `juist: words not confirmed; not admitted`. Start a new invite, and find out
 which device tried to join.
 
-`juist invite --yes` skips the comparison. Use it only where you cannot
-compare anyway, such as in a script.
+`juist invite --yes` skips the comparison. Nothing then checks which device
+is admitted: a device in between, or juistd on this device if an attacker
+has taken it over, can join in place of the one you meant. Use it only where
+you cannot compare anyway, such as in a script.
 
 ## Inviting with a role
 

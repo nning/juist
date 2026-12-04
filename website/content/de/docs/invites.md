@@ -95,8 +95,10 @@ Weichen die Wörter ab, antworte mit `n`. Die Einladung signiert nichts:
 `juist: words not confirmed; not admitted`. Starte eine neue Einladung und
 finde heraus, welches Gerät beitreten wollte.
 
-`juist invite --yes` überspringt den Vergleich. Nutze es nur, wo du ohnehin
-nicht vergleichen kannst, etwa in einem Skript.
+`juist invite --yes` überspringt den Vergleich. Dann prüft nichts, welches
+Gerät aufgenommen wird: ein Gerät dazwischen, oder juistd auf diesem Gerät,
+falls ein Angreifer es übernommen hat, kann statt des gemeinten beitreten.
+Nutze es nur, wo du ohnehin nicht vergleichen kannst, etwa in einem Skript.
 
 ## Mit einer Rolle einladen
 

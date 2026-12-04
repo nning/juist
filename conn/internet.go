@@ -30,14 +30,15 @@ var (
 var localSpace = slices.Concat(specialV4, specialV6, prefixes("fc00::/7", "fe80::/10", "ff00::/8"))
 
 // attached is the prefixes of the networks the host's interfaces but skip
-// are on, and the host's own addresses in them. Single addresses are no
+// are on, and the host's own addresses on them. Single addresses are no
 // network.
 func attached(skip string) (nets []netip.Prefix, hosts []netip.Addr) {
 	for _, ifc := range underlay.Interfaces(underlay.Filter{NoLoopback: true, Skip: skip}) {
 		for _, p := range ifc.Prefixes {
 			if !p.IsSingleIP() {
-				nets, hosts = append(nets, p.Masked()), append(hosts, p.Addr())
+				nets = append(nets, p.Masked())
 			}
+			hosts = append(hosts, p.Addr())
 		}
 	}
 	return nets, hosts
@@ -67,6 +68,19 @@ func served(routes, nets []netip.Prefix, hosts []netip.Addr) []netip.Prefix {
 		return nil
 	}
 	return s.Prefixes()
+}
+
+// servedHosts is the hosts that routes hold and subnets do not: what a peer
+// reaches of the host itself through an exit node.
+func servedHosts(routes, subnets []netip.Prefix, hosts []netip.Addr) []netip.Addr {
+	var out []netip.Addr
+	for _, h := range hosts {
+		in := func(p netip.Prefix) bool { return p.Contains(h) }
+		if slices.ContainsFunc(routes, in) && !slices.ContainsFunc(subnets, in) {
+			out = append(out, h)
+		}
+	}
+	return out
 }
 
 func prefixes(s ...string) []netip.Prefix {

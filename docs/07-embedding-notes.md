@@ -1,7 +1,7 @@
 # 07 — Embedding Tailscale's connectivity stack
 
-What `conn/` relies on in the pinned **tailscale.com v1.104.0** and its
-wireguard-go fork `v0.0.0-20260928213032`. Any of it may change at an
+What `conn/` relies on in the pinned **tailscale.com v1.106.1** and its
+wireguard-go fork `v0.0.0-20261121000637`. Any of it may change at an
 upgrade, the cost [04-architecture.md](04-architecture.md) accepted.
 
 ## The shape of the embedding
@@ -96,8 +96,9 @@ The exchange (`internal/pairkey`, `daemon/pairkeys.go`) keeps these rules:
   keys given up.
 - **Paced.** A pair starts or answers one generation per 5 s (`pairkey.Pace`).
 - **Addresses too.** An address key's wrap for a peer mixes in the pair key
-  once the pair has one, so M14's sealed addresses are as post-quantum as the
-  tunnels.
+  once the pair has one. The address key itself follows the epoch and peer
+  set alone, so it is as weak as its weakest wrap: one made before a pair
+  key, or for a peer without one (residual weakness 11).
 
 ## Wiring requirements that nothing documents
 
@@ -194,16 +195,18 @@ code directly, so they fail on the upgrade itself rather than in the field.
 |---|---|---|
 | `SetSubsystem` hands over the `*magicsock.Conn` and the `*tstun.Wrapper` | `conn.New`, which refuses to start without both | every test that starts a manager, e.g. `TestTwoNodeOverlayPing` |
 | An unknown key gets no peer, and a nil filter drops everything | default-deny | `TestNonMemberIsDenied`, `TestFilterRejectsNonMembers` |
-| `ListenPort` is a preference magicsock may silently give up | `conn.New`'s port check, `ErrPortTaken` | `TestListenPortInUse` |
+| `ListenPort` is a preference magicsock may silently give up; on Linux it binds up to `min(16, GOMAXPROCS)` sockets per family to it with `SO_REUSEPORT`, which a process of the same user may join | `conn.New`'s port check, `ErrPortTaken` | `TestListenPortInUse` |
 | The engine records a router config before programming it, so it never retries one that failed | the forced retry in `reconfig` | `TestUpstreamEngineSkipsARouterItFailedToProgram`, `TestReconfigReprogramsAFailedRouterOnTheRealEngine` |
 | magicsock changes its home relay only while `GetInPollNetMap` is true, a check it skips under test | `GotStreamedMapResponse` in `conn.New` | `TestUpstreamHomeRelayWaitsForAMapPoll`, `TestTheHomeRelayMayChange` |
-| netcheck measures the three nearest regions and the home, stops once three answered, measures by HTTPS only where no UDP probe was answered, and picks the nearest region it measured for a home, a STUN-only one where no relay answered, which magicsock then fails to connect to and measures again every few seconds, the connection made even where it was told meanwhile that it has no home; a homeless magicsock takes no home, keeps no relay connection and asks STUN only when told to, yet says at each netcheck that its home moves to the nearest region; NetInfo leaves out latencies measured by HTTPS, one that differs in latencies alone is not passed on, and each is passed on in a goroutine of its own, so an older one may come after a newer | one STUN region in `derpMap`, `followReport`, `followHome`, `stunWhileHomeless`, `watchEngine` | `TestAHomeIsARelayReachedOrNone`, `TestAConnectionToTheSTUNRegionIsDropped`, `TestARelayIsMeasuredBesideThreeSTUNServers`, `TestARelayReachedByHTTPSAloneIsAHome`, `TestAReportMeasuringNothingKeepsTheHome`, `TestAHomeTakenOutOfOrderIsSetRight`, `TestASavingNodeHomesAgainWhenItsRelayReturns`, `TestAnIdleNodeWithoutARelayStopsAskingSTUN`, `TestAHomelessNodeSaysNoHomeItDoesNotTake` |
+| netcheck measures the three nearest regions and the home, stops once three answered, measures by HTTPS only where no UDP probe was answered, and picks the nearest region it measured for a home (at v1.106.1 never a STUN-only one: where no relay answered it keeps the home it heard from within 8 s or, failing that, two minutes, or takes none; `reachesNoRelay` holds either way); a connection magicsock opens to a STUN-only region is made even where it was told meanwhile that it has no home; a homeless magicsock takes no home, keeps no relay connection and asks STUN only when told to, yet says at each netcheck that its home moves to the nearest region; NetInfo leaves out latencies measured by HTTPS, one that differs in latencies alone is not passed on, and each is passed on in a goroutine of its own, so an older one may come after a newer | one STUN region in `derpMap`, `followReport`, `followHome`, `stunWhileHomeless`, `watchEngine` | `TestAHomeIsARelayReachedOrNone`, `TestTheReportThatLeavesTheSTUNServersOutKeepsTheNodeHomeless`, `TestAnActiveHomeOutlivesARelayRestart`, `TestAConnectionToTheSTUNRegionIsDropped`, `TestARelayIsMeasuredBesideThreeSTUNServers`, `TestARelayReachedByHTTPSAloneIsAHome`, `TestAReportMeasuringNothingKeepsTheHome`, `TestAHomeTakenOutOfOrderIsSetRight`, `TestASavingNodeHomesAgainWhenItsRelayReturns`, `TestAnIdleNodeWithoutARelayStopsAskingSTUN`, `TestAHomelessNodeSaysNoHomeItDoesNotTake` |
+| The engine's hybrid post-quantum handshake is per peer and off unless `wgcfg.PeerConfig.Hybrid` is set; its retries carry a type bit that builds on an older pin drop and go through the home relay beside a direct path | `peerConfig`, which sets only AllowedIPs and the pair key | `TestNoHandshakeIsHybrid` |
 | magicsock pings a peer every 3 s until 45 s after the last packet sent to it, starting on a WireGuard packet or a disco ping through `Engine.Ping` unless silent disco is on as it is sent; such a ping still counts as the last packet | `ProbeQuietly`, `quietPingGap` | `TestAQuietProbeStartsNoHeartbeat`, `TestARestingPeerIsCheckedQuietly` |
 | Nothing in the engine resets a peer's sessions when its disco key changes, and `SyncDevicePeer` removes a peer whose lookup fails | the eviction in `SetPeers` | `TestARestartedPeerIsReachedAtOnce` |
 | derpserver asks its admission URL through `http.DefaultClient`, failing closed, with the context `Accept` was given | relay admission, `relay/admit.go`, `serveDERP` | `TestNonMemberCannotUseTheRelay`, `TestMembersRelayThroughAMember` |
 | magicsock reaches no relay and no STUN server without a DERP map | direct-only operation | `TestNoThirdPartyEgress` |
 | With `SetOnlyTCP443`, magicsock and netcheck send no UDP, take a peer's UDP path only from a pong or a peer relay, and the self node's only-TCP-443 capability turns peer relays off | HTTPS alone | `TestUpstreamOnlyTCP443SendsNoUDP`, `TestHTTPSOnlySendsNoUDP` |
 | derphttp dials a node's `DERPPort` at its host name in DNS where an address is empty, verifies a node without `CertName` by WebPKI, and asks `feature.HookProxyFromEnvironment` for each dial; no captive-portal probe is linked, and the port mapper is conn's own hook, which HTTPS alone turns off | relays on 443, the proxy | `TestUpstreamANamedNodeIsDialledByNameThroughTheProxy`, `TestUpstreamNoCaptivePortalOrOtherPortMapperIsLinked`, `TestPortMapperSendsNothingOnHTTPSAlone`, `TestMembersRelayThroughThePublicName` |
+| netns wraps every dialer it makes, the DERP client's among them, in `ALL_PROXY`'s SOCKS proxy, read once, whether its namespace control is on or not | `conn.IgnoreEnvironmentSOCKS`, which juistd's `run` calls first, unsetting `ALL_PROXY` and `all_proxy` | `TestAnEnvironmentsSOCKSProxyTakesNoRelay` |
 | A preshared key reaches a peer created on first contact through the config lookup and an active one in place through `SyncDevicePeer`, which keeps its session; a peer holding another completes no handshake | `conn.Peer.PSK` and the resets of a peer newly keyed | `TestHandshakesCarryThePresharedKey`, `TestAKeyWhereThereWasNoneEndsTheSession`, `TestAPeerCreatedWithTheKeyItHadPassesNothing` |
 | The wrapper hands each packet the device sends to `PreFilterPacketOutboundToWireGuardNetstackIntercept` before the engine's own hook and the filter, a hook nothing but Tailscale's netstack sets, and `InjectInboundCopy` writes to the device past the inbound filter | `conn.Options.Local`, the phone's resolver | `TestALocalAddressIsAnsweredInTheProcess` |
 | The wrapper hands each packet the device sends to `PreFilterPacketOutboundToWireGuardEngineIntercept` ahead of the filter, which drops every multicast destination, and each from a peer to `PreFilterPacketInboundFromWireGuard` ahead of it; `InjectOutbound` skips the outbound filter, and wireguard-go picks the peer by the outer destination | `conn.Options.Multicast` | `TestAGroupDatagramReachesEveryMember`, `TestTheMulticasterCallsTheEnginesHooks` |
@@ -368,4 +371,4 @@ candidate address, after which it sends `CallMeMaybe` itself
 `wgengine.Config.OnDERPRecv` (which sees every non-disco DERP packet first) are
 the shape of an authenticated sideband over a relay, and nothing uses them yet;
 `wgengine.Config.ForceDiscoKey`, which such a frame needs, is already set from
-`Self.DiscoKey`. All three are in v1.104.0.
+`Self.DiscoKey`. All three are in v1.106.1.

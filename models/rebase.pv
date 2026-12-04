@@ -1,20 +1,28 @@
 (* Replacing a log by an invite's chain (internal/guest Extend,
    trust/log Authority.Rebase): a device further behind than its peers keep
-   takes a new chain only from an invite link naming an admin, only with that
-   admin's admission of it at the chain's head, and only where the chain's
-   anchor carries a quorum of the admins its own log trusts, at a later
-   epoch.
+   takes a new chain only from an invite link naming an admin of that chain,
+   only with that admin's admission of it at the chain's head, and only where
+   the chain's anchor carries a quorum of the admins its own log trusts, at a
+   later epoch than its log has held, and names no admin key its log does
+   not.
 
    Attacker (docs/02-threat-model.md): the inviting daemon, which hands over
-   any chain it likes, and the network; and an evicted admin, whose key the
-   device behind still trusts, since it never heard of the removal. The
-   admin the link names, at its CLI, is honest and admits only a chain it
-   checked against its own log.
+   any chain it likes, and the network; an evicted admin, whose key the
+   device behind still trusts, since it never heard of the removal; and a
+   removed admin, whose key the device's log has removed, and which is a
+   quorum on the old anchor the admin in office signed and on a later one
+   that admin signed on a log that had not heard of the removal. Against the
+   first two the link names an honest admin, who at its CLI admits only a
+   chain it checked against its own log; against the removed admin the link
+   is the attacker's too.
 
-   Abstractions: a chain is its anchor and the rest, its head their hash;
+   Abstractions: a chain is its anchor, which names its two admin keys of
+   one vote at quorum one, and the rest, which one of them signed; its head
+   is their hash, so a fork past an old head is a fork of the old anchor;
    Ed25519 and ML-DSA are one signature; "later" is a relation between
-   epochs the attacker cannot extend. A typed code never rebases, which the code's structure, not this
-   model, decides.
+   epochs the attacker cannot extend, and the old anchor is at the epoch the
+   device holds. A typed code never rebases, which the code's structure, not
+   this model, decides.
 
    Comments opening with an @ name the labels the code must use and the
    fields each value is made of, in order; trust/enroll's model_test.go
@@ -27,7 +35,11 @@ free oob: channel [private].
 fun hash(bitstring): bitstring.
 fun pk(bitstring): bitstring.
 fun sign(bitstring, bitstring): bitstring.
-reduc forall sk: bitstring, m: bitstring; verify(pk(sk), m, sign(sk, m)) = true.
+(* False, not a failure, on another key's signature: a failure would end an
+   "or" at its first operand. *)
+fun verify(bitstring, bitstring, bitstring): bool
+reduc forall sk: bitstring, m: bitstring; verify(pk(sk), m, sign(sk, m)) = true
+otherwise forall k: bitstring, m: bitstring, s: bitstring; verify(k, m, s) = false.
 
 (*@ label LabelEnrollAdmission "juist enroll admission v2" *)
 const LabelEnrollAdmission: bitstring [data].
@@ -47,44 +59,58 @@ free skAdmin: bitstring [private].
 event Genuine(bitstring, bitstring).          (* anchor, head of a chain the admin checked *)
 event Admits(bitstring, bitstring, bitstring). (* admin, guest, head *)
 event Rebases(bitstring, bitstring, bitstring). (* guest, anchor, head *)
+event RebasesPast(bitstring, bitstring, bitstring). (* the same, by a log that removed a key *)
 
-(* The admin the link names: it signs a checkpoint at a later epoch as one
-   of the quorum, and admits a guest at the head of the chain it holds. *)
-let Admin(skA: bitstring) =
+(* The admin in office: it signs a chain from the checkpoint at epoch, whose
+   admins are itself and other, and admits a guest at the head of it. *)
+let Admin(skA: bitstring, epoch: bitstring, other: bitstring) =
   new body: bitstring;
-  let anchor = (checkpoint, network, e2, body) in
+  let anchor = (checkpoint, network, epoch, pk(skA), other, body) in
   new rest: bitstring;
   let head = hash((anchor, rest)) in
   event Genuine(anchor, head);
-  out(c, (anchor, sign(skA, anchor), rest));
+  out(c, (anchor, sign(skA, anchor), rest, sign(skA, head)));
   ! in(c, guest: bitstring);
     event Admits(pk(skA), guest, head);
     out(c, sign(skA, hash((LabelEnrollAdmission, pk(skA), network, head, guest, pk(skA))))).
 
-(* The device behind: its log is at e0 and trusts pkA and pkEvicted, one
-   vote each, quorum one. The link names pkA. *)
-let Guest(skG: bitstring, pkA: bitstring, pkEvicted: bitstring) =
-  in(oob, =pkA);
-  in(c, ((=checkpoint, =network, epoch: bitstring, body: bitstring), anchorSig: bitstring, rest: bitstring,
-         admission: bitstring));
-  let anchor = (checkpoint, network, epoch, body) in
+(* A device whose log is at e0 and trusts pkA and trusted, one vote each,
+   quorum one, takes the chain an invite brought; link carries the admin key
+   the invite link names. *)
+let Guest(skG: bitstring, pkA: bitstring, trusted: bitstring, link: channel, past: bool) =
+  in(link, pkL: bitstring);
+  in(c, ((=checkpoint, =network, epoch: bitstring, adm1: bitstring, adm2: bitstring, body: bitstring),
+         anchorSig: bitstring, rest: bitstring, restSig: bitstring, admission: bitstring));
+  let anchor = (checkpoint, network, epoch, adm1, adm2, body) in
   let head = hash((anchor, rest)) in
-  if verify(pkA, anchor, anchorSig) || verify(pkEvicted, anchor, anchorSig) then
+  if verify(pkA, anchor, anchorSig) || verify(trusted, anchor, anchorSig) then
+  if (adm1 = pkA || adm1 = trusted) && (adm2 = pkA || adm2 = trusted) then
   get later(=epoch, =e0) in
-  if verify(pkA, hash((LabelEnrollAdmission, pkA, network, head, pk(skG), pkA)), admission) then
-  event Rebases(pk(skG), anchor, head).
+  if verify(adm1, head, restSig) || verify(adm2, head, restSig) then
+  if pkL = adm1 || pkL = adm2 then
+  if verify(pkL, hash((LabelEnrollAdmission, pkL, network, head, pk(skG), pkL)), admission) then
+  if past then event RebasesPast(pk(skG), anchor, head) else event Rebases(pk(skG), anchor, head).
 
-(* The device rebases only onto a chain the link's admin checked and
-   admitted it to. *)
+(* The device behind, its link naming the honest admin, rebases only onto a
+   chain that admin checked and admitted it to. *)
 query g: bitstring, a: bitstring, h: bitstring;
   event(Rebases(g, a, h)) ==> event(Admits(pk(skAdmin), g, h)) && event(Genuine(a, h)).
 (* It does, given one: ProVerif finds the trace. *)
 query g: bitstring, a: bitstring, h: bitstring; event(Rebases(g, a, h)).
+(* The device whose log removed an admin key rebases only onto a chain the
+   admin in office signed, whoever the link names. *)
+query g: bitstring, a: bitstring, h: bitstring;
+  event(RebasesPast(g, a, h)) ==> event(Genuine(a, h)).
+(* It does, given one. *)
+query g: bitstring, a: bitstring, h: bitstring; event(RebasesPast(g, a, h)).
 
 
 process
-  new skG: bitstring; new skEvicted: bitstring;
+  new skG: bitstring; new skEvicted: bitstring; new skRemoved: bitstring;
   insert later(e1, e0);
   insert later(e2, e0);
-  out(c, (pk(skG), skEvicted, pk(skAdmin)));
-  (!Admin(skAdmin)) | (!Guest(skG, pk(skAdmin), pk(skEvicted))) | (!out(oob, pk(skAdmin)))
+  out(c, (pk(skG), skEvicted, skRemoved, pk(skAdmin)));
+  (!Admin(skAdmin, e0, pk(skRemoved))) | (!Admin(skAdmin, e1, pk(skRemoved))) |
+  (!Admin(skAdmin, e2, pk(skAdmin))) |
+  (!Guest(skG, pk(skAdmin), pk(skEvicted), oob, false)) | (!out(oob, pk(skAdmin))) |
+  (!Guest(skG, pk(skAdmin), pk(skAdmin), c, true))

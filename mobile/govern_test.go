@@ -541,6 +541,79 @@ func TestTheCoreTakesNoAnswerBeforeItAsks(t *testing.T) {
 	}
 }
 
+// forkAlarm raises a fork alarm in n's core: a member's removal beside the
+// rotation of its keys, both signed by key.
+func forkAlarm(t *testing.T, n *network, key types.PrivateIdentity) {
+	t.Helper()
+	g, err := keys.GenerateNode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth, _ := n.log()
+	v4, err := govern.NextV4(auth.State(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := types.NodeRecord{Identity: g.Identity.Public(), Name: "victim", WireGuard: g.Public.WireGuard,
+		X25519: g.Public.X25519, MLKEM: g.Public.MLKEM, Signing: new(g.Identity.SigningKey()), V4: &v4}
+	sign(t, n, key, func(b *log.Builder) (types.AUM, error) { return b.AddNode(rec, govern.Sealer()) })
+	auth, _ = n.log()
+	removal, err := auth.Builder().RemoveNode(rec.Identity, govern.Sealer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rotation, err := auth.Builder().RotateNodeKey(rec.Identity, types.NodeKeys{WireGuard: types.WGKey{9},
+		X25519: rec.X25519, MLKEM: rec.MLKEM}, govern.Sealer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []struct {
+		aum *types.AUM
+		by  []types.PrivateIdentity
+	}{{&removal, []types.PrivateIdentity{key}}, {&rotation, []types.PrivateIdentity{key, g.Identity}}} {
+		for _, k := range s.by {
+			if err := s.aum.Sign(k); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := n.apply(removal, rotation); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the fork alarm", func() bool { return n.s.Status().Alarm != "" })
+}
+
+// No device is admitted while the core holds the log under an alarm, though
+// the log the phone rebuilds from the core's chain shows none.
+func TestNoAdmissionUnderAnAlarm(t *testing.T) {
+	c := startCore(t)
+	seed, _ := NewAdminKey()
+	f, err := c.Create("home", "pixel", seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, _ := c.on(f.Slot)
+	key, _ := types.NewPrivateIdentity(seed)
+	forkAlarm(t, n, key)
+
+	g, err := keys.GenerateNode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonce := enroll.Nonce{7}
+	req := &enroll.JoinRequest{Name: "guest", Identity: g.Identity.Public(), Keys: g.Public,
+		Signing: g.Identity.SigningKey(), Commit: enroll.CommitNonce(nonce)}
+	l := &endingListener{cancel: func() {}, c: c, seed: seed}
+	_, adm, err := c.admit(context.Background(), n, req, func(uint32, uint32) error { return nil },
+		func(enroll.Salt) (enroll.Nonce, error) { return nonce, nil }, l, key.Public())
+	if err == nil || adm != nil || !strings.Contains(err.Error(), "alarm") {
+		t.Errorf("an admission under a fork alarm: %v", err)
+	}
+	if auth, _ := n.log(); auth.State().IsMember(req.Identity) {
+		t.Error("the guest became a member under a fork alarm")
+	}
+}
+
 // Words answered as the invite ends admit nobody: the device would be a
 // member that never got the log.
 func TestNoAdmissionOnceTheInviteEnded(t *testing.T) {

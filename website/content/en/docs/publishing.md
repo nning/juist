@@ -351,7 +351,7 @@ approved which change.
 
 - An ingress passes up to 16384 connections at a time: 256 from one IPv4
   address or IPv6 /64, and 1024 from one IPv4 /24 or IPv6 /48. A device where
-  juist ends TLS accepts 8192.
+  juist ends TLS accepts 8192, at most half of them through ingresses.
 - `--max-conns N`, and on the ingress `--max-per-source N`, change these
   limits: on Linux in a drop-in for `juist-ingress` or `juist-serve`, on
   FreeBSD in `juist_ingress_args` or `juist_serve_args`.

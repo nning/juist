@@ -1,6 +1,9 @@
 package gossip
 
 import (
+	"net"
+
+	"github.com/nning/juist/internal/admit"
 	"github.com/nning/juist/trust/secrets"
 	"github.com/nning/juist/types"
 )
@@ -31,6 +34,17 @@ func (n *Node) claimed(peer *frame) (types.Identity, bool) {
 		return types.Identity{}, false
 	}
 	return peer.Self.Identity, true
+}
+
+// vouched is the identity a peer's hello names where the tunnel vouches that
+// it sent it: sync runs through the tunnel alone, and c comes from that
+// member's overlay IPv6 address, which only its key may send from.
+func (n *Node) vouched(c net.Conn, peer *frame) (types.Identity, bool) {
+	id, ok := n.claimed(peer)
+	if !ok || !n.opts.OverlayOnly || admit.Source(c.RemoteAddr()) != types.Addr6(peer.Network, id) {
+		return types.Identity{}, false
+	}
+	return id, true
 }
 
 // sealWaiting seals p to the member id, or returns nil where the log lists
@@ -118,9 +132,10 @@ func (n *Node) waitingFor(network types.Hash, peer *frame, budget int) ([]byte, 
 	return sealed, p.Changes
 }
 
-// handed tells the store what a records frame, now written, handed over.
-func (n *Node) handed(peer *frame, sent [][]byte) {
-	if id, ok := n.claimed(peer); ok && len(sent) > 0 {
+// handed tells the store what a records frame, now written, handed over to
+// a peer the tunnel vouches for.
+func (n *Node) handed(c net.Conn, peer *frame, sent [][]byte) {
+	if id, ok := n.vouched(c, peer); ok && len(sent) > 0 {
 		n.opts.Waiting.Handed(id, sent)
 	}
 }

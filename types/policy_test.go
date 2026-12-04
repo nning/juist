@@ -75,6 +75,18 @@ func TestAPolicyMeansWhatItSays(t *testing.T) {
 	}
 }
 
+// A log takes a test of a member or an address beside exit nodes, as an
+// earlier build wrote; trust/log's builder writes none.
+func TestATestByExitNodesAnEarlierBuildWroteIsTaken(t *testing.T) {
+	a, b := Identity{1}, Identity{2}
+	for _, to := range []PolicyRefs{{Nodes: []Identity{a}, ViaNodes: []Identity{{3}, b, {3}}},
+		{Prefixes: []netip.Prefix{netip.MustParsePrefix("10.0.0.1/32")}, ViaNodes: []Identity{b}}} {
+		if err := (&Policy{Tests: []PolicyTest{{From: a, To: to}}}).Validate(); err != nil {
+			t.Errorf("%+v: %v", to, err)
+		}
+	}
+}
+
 // Rekeyed keeps every set sorted, and a test of a member gone goes with it.
 func TestRekeyingKeepsSetsSorted(t *testing.T) {
 	a, b, c := Identity{1}, Identity{2}, Identity{3}

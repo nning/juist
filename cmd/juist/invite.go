@@ -296,8 +296,8 @@ func (a *app) inviteOutcome(err error) error {
 // early where this device could never admit anyone rather than after a guest
 // has spent the invite.
 func (a *app) admittingKey(auth *log.Authority) (types.PrivateIdentity, error) {
-	if alarm := auth.Alarm(); alarm != nil {
-		return types.PrivateIdentity{}, fmt.Errorf("cannot admit during a log alarm: %v", alarm)
+	if err := unsettled(a.node, auth); err != nil {
+		return types.PrivateIdentity{}, fmt.Errorf("cannot admit: %w", err)
 	}
 	admins, err := a.adminKeys()
 	if err != nil {
@@ -338,6 +338,9 @@ func (m *admitter) Admit(ctx context.Context, req *enroll.JoinRequest, wait func
 			return "", nil, err
 		}
 	}
+	if err := unsettled(a.node, auth); err != nil {
+		return "", nil, fmt.Errorf("cannot admit: %w", err)
+	}
 	id := req.Identity
 	if cur, ok := auth.State().Node(id); ok {
 		// Already a member with these keys: the device lost its log, and
@@ -353,6 +356,9 @@ func (m *admitter) Admit(ctx context.Context, req *enroll.JoinRequest, wait func
 	// admit the device under exactly the keys it asked with.
 	if auth, err = a.freshLog(); err != nil {
 		return "", nil, err
+	}
+	if err := unsettled(a.node, auth); err != nil {
+		return "", nil, fmt.Errorf("cannot admit: %w", err)
 	}
 	cur, ok := auth.State().Node(id)
 	if !ok || !sameKeys(cur, req) {

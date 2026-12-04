@@ -39,8 +39,8 @@ const (
 	maxUnproven          = 1024
 	maxUnprovenPerSource = 16
 
-	// Flows started a second, from one host and in all, each costing an
-	// Initial's keys and decryption.
+	// Initials decrypted a second, from one host and in all, each costing
+	// its keys and decryption.
 	newPerSource = 20
 	newInAll     = 2000
 
@@ -73,6 +73,7 @@ type flow struct {
 	dcids     [][]byte // the first Destination Connection ID of each connection
 	serverIDs [][]byte // the Source Connection IDs the target's long headers give
 	joining   *joining // another connection's hello, under way
+	failed    int      // Initials of its connection that did not decrypt, or past the rates
 	names     []string // the first the flow's
 	t         ipc.PublishedTarget
 	target    net.Conn
@@ -147,7 +148,8 @@ func (in *ingress) serveQUIC(ctx context.Context, pc *net.UDPConn) {
 
 // handle takes one datagram: on to its flow's target, or toward the name
 // its ClientHello asks for, which a flow waits for. A datagram that is no
-// client's first Initial, or does not parse, keeps nothing. A connection
+// client's first Initial, or does not parse, keeps nothing, and a waiting
+// flow's Initials that do not decrypt end it. A connection
 // from a flow's address joins it where its name goes to the same target,
 // and is refused otherwise; before the flow has a target, it is dropped,
 // which its client sends again.
@@ -160,14 +162,17 @@ func (q *quicFlows) handle(ctx context.Context, d []byte, from netip.AddrPort) {
 	f := q.flows[client]
 	q.mu.Unlock()
 	if f != nil && quicinitial.IsInitial(d) && f.joiningBy(d) {
-		if packets, err := quicinitial.Parse(d); err == nil {
+		if packets, err := q.decrypt(d, client); err == nil {
 			q.join(f, d, packets)
+		} else {
+			f.endJoining()
 		}
 		return
 	}
 	if f == nil || quicinitial.IsInitial(d) && !f.sameConnection(d) {
-		// An Initial of f's connection to another connection ID does not
-		// parse: its keys are of the first one.
+		// An Initial of f's connection to an ID the target gave does not
+		// decrypt, its keys being of the first ID: it passes on as an ID
+		// shorter than a client's first, and is refused otherwise.
 		packets, fresh := q.fresh(d, client)
 		switch {
 		case fresh == refused || fresh == notFresh && f == nil:
@@ -195,7 +200,14 @@ func (q *quicFlows) handle(ctx context.Context, d []byte, from netip.AddrPort) {
 	var packets []quicinitial.Packet
 	if quicinitial.IsInitial(d) {
 		var err error
-		if packets, err = quicinitial.Parse(d); err != nil {
+		if packets, err = q.decrypt(d, client); err != nil {
+			f.mu.Lock()
+			f.failed++
+			failed := f.failed >= heldDatagrams
+			f.mu.Unlock()
+			if failed {
+				q.close(f)
+			}
 			return
 		}
 	}
@@ -207,7 +219,7 @@ type freshness int
 const (
 	notFresh freshness = iota // of a connection under way, or none
 	isFresh
-	refused // past the rates, whatever it is
+	refused // past the rates, or not decrypting
 )
 
 // fresh reads d where it is a client's first Initial of a connection,
@@ -221,6 +233,18 @@ func (q *quicFlows) fresh(d []byte, client netip.AddrPort) ([]quicinitial.Packet
 	if dcid, _, ok := quicinitial.ConnectionIDs(d); !ok || len(dcid) < minDCID {
 		return nil, notFresh
 	}
+	packets, err := q.decrypt(d, client)
+	if err != nil {
+		return nil, refused
+	}
+	return packets, isFresh
+}
+
+var errTooMany = errors.New("ingress: too many Initials")
+
+// decrypt parses d, an Initial from client, within the rates of Initials
+// decrypted.
+func (q *quicFlows) decrypt(d []byte, client netip.AddrPort) ([]quicinitial.Packet, error) {
 	q.mu.Lock()
 	allowed := q.allowLocked(client.Addr())
 	if !allowed {
@@ -228,13 +252,9 @@ func (q *quicFlows) fresh(d []byte, client netip.AddrPort) ([]quicinitial.Packet
 	}
 	q.mu.Unlock()
 	if !allowed {
-		return nil, refused
+		return nil, errTooMany
 	}
-	packets, err := quicinitial.Parse(d)
-	if err != nil {
-		return nil, notFresh
-	}
-	return packets, isFresh
+	return quicinitial.Parse(d)
 }
 
 // start starts a flow for d, a client's first Initial, within the bounds on
@@ -277,8 +297,8 @@ func (q *quicFlows) start(ctx context.Context, d []byte, from, client netip.Addr
 	q.wait(ctx, f, d, packets)
 }
 
-// allowLocked reports whether a flow may start from a now, by the rates
-// from one host and in all. q.mu is held.
+// allowLocked reports whether an Initial from a may be decrypted, by the
+// rates from one host and in all. q.mu is held.
 func (q *quicFlows) allowLocked(a netip.Addr) bool {
 	return q.perSource.Allow(admit.Host(a)) && q.inAll.Allow()
 }
@@ -322,6 +342,16 @@ func (f *flow) joiningBy(d []byte) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return ok && f.joining != nil && bytes.Equal(f.joining.dcid, dcid)
+}
+
+// endJoining forgets the hello of another connection f holds.
+func (f *flow) endJoining() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.joining != nil {
+		f.joining.hello.Close()
+		f.joining = nil
+	}
 }
 
 // spliced reports whether f goes to a target.

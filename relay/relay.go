@@ -10,10 +10,13 @@
 package relay
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -137,6 +140,14 @@ var (
 // the oldest. A member keeps one, and a second while it reconnects.
 const maxSessionsPerKey = 4
 
+// maxClientInfo bounds the ClientInfo frame a DERP client opens with, which
+// upstream allocates as announced before it asks whether the client is a
+// member; a member's takes a few hundred bytes.
+const maxClientInfo = 4 << 10
+
+// maxHead bounds a request's head, a stranger's before anything is asked.
+const maxHead = 16 << 10
+
 // New starts a relay. The caller owns it until [Server.Close].
 func New(opts Options) (*Server, error) {
 	if opts.Admit == nil {
@@ -244,6 +255,7 @@ func New(opts Options) (*Server, error) {
 		},
 		ErrorLog:          newServerErrorLog(logf, time.Now),
 		ReadHeaderTimeout: 30 * time.Second,
+		MaxHeaderBytes:    maxHead,
 		// A connection kept alive after one request, which anyone can open,
 		// is not kept for ever. DERP sessions and forwarded invites are
 		// taken over from the server and outlive this.
@@ -403,7 +415,38 @@ func (s *Server) serveDERP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	s.derp.Accept(r.Context(), nc, brw, nc.RemoteAddr().String())
+	s.derp.Accept(r.Context(), nc, boundFirstFrame(brw), nc.RemoteAddr().String())
+}
+
+// boundFirstFrame is brw ending at a first frame announced past
+// maxClientInfo, before what reads it sees its header.
+func boundFirstFrame(brw *bufio.ReadWriter) *bufio.ReadWriter {
+	return bufio.NewReadWriter(bufio.NewReaderSize(&firstFrame{r: brw.Reader}, brw.Reader.Size()), brw.Writer)
+}
+
+type firstFrame struct {
+	r      io.Reader
+	header []byte // read and checked, not yet passed on
+	read   bool
+}
+
+func (f *firstFrame) Read(p []byte) (int, error) {
+	if !f.read {
+		var h [derp.FrameHeaderLen]byte
+		if _, err := io.ReadFull(f.r, h[:]); err != nil {
+			return 0, err
+		}
+		if binary.BigEndian.Uint32(h[1:]) > maxClientInfo {
+			return 0, errors.New("relay: a first frame past the bound")
+		}
+		f.header, f.read = h[:], true
+	}
+	if len(f.header) > 0 {
+		n := copy(p, f.header)
+		f.header = f.header[n:]
+		return n, nil
+	}
+	return f.r.Read(p)
 }
 
 // Port reports the TCP port DERP is served on, which is what members put in

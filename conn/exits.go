@@ -28,6 +28,7 @@ func (m *tsManager) filter() (*filter.Filter, error) {
 	}
 
 	serves := m.serve.Routes
+	var own []netip.Addr
 	if len(serves) > 0 {
 		var nets []netip.Prefix
 		var hosts []netip.Addr
@@ -37,7 +38,10 @@ func (m *tsManager) filter() (*filter.Filter, error) {
 			nets, hosts = attached(m.tunName)
 		}
 		serves = served(serves, nets, hosts)
+		own = servedHosts(m.serve.Routes, m.serve.Subnets, hosts)
 	}
+	// Ahead of the filter, which passes the host's addresses from then on.
+	m.confiner.setHosts(own)
 	// A subnet router's networks are the very ones it serves.
 	serves = append(serves, m.serve.Subnets...)
 	var localNets netipx.IPSetBuilder

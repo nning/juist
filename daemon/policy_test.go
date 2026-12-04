@@ -471,3 +471,22 @@ func TestAMulticastRuleReachesTheDataPlane(t *testing.T) {
 		t.Errorf("n2, which may send n0 any group, has %+v", a)
 	}
 }
+
+// An ingress takes part in no group, though the policy passes every member's.
+func TestAnIngressTakesPartInNoGroup(t *testing.T) {
+	f := exitFixtureWith(t, func(nw *network) {
+		nw.domain = "pub.example.org"
+		nw.devices[1].record.Roles = []types.Role{types.RoleIngress}
+	}, nil)
+	f.learnOthers(t)
+	f.nw.setPolicy(t, f, "pass multicast from any to any\n")
+	if err := f.d.Reconcile(); err != nil {
+		t.Fatal(err)
+	}
+	if a := f.peerOf(t, f.nw.devices[1]).Access; a == nil || a.GroupsFrom != nil || a.GroupsTo != nil {
+		t.Errorf("the ingress has %+v", a)
+	}
+	if a := f.peerOf(t, f.nw.devices[2]).Access; a == nil || a.GroupsFrom == nil || a.GroupsTo == nil {
+		t.Errorf("a member has %+v", a)
+	}
+}

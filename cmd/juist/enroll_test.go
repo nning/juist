@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -428,6 +430,99 @@ func TestAnAdmissionHoldsTheGuestToItsSigningKey(t *testing.T) {
 	}
 }
 
+// alarmedDaemon is a juistd at a socket holding chain, whose status says
+// an alarm once alarm is set, and which counts the records it is sent.
+func alarmedDaemon(t *testing.T, chain [][]byte, alarm *atomic.Bool, informed *atomic.Int32) string {
+	t.Helper()
+	sock := filepath.Join(shortTempDir(t), "d.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			b, err := ipc.ReadMessage(c, 1<<20)
+			req, derr := ipc.DecodeRequest(b)
+			if err == nil && derr == nil {
+				var resp ipc.Response
+				switch req.Command {
+				case ipc.CmdStatus:
+					resp.Status = &ipc.Status{InNetwork: true, CanOperate: true}
+					if alarm.Load() {
+						resp.Status.Alarm = "log: fork alarm"
+					}
+				case ipc.CmdLog:
+					resp.Records = chain
+				case ipc.CmdInform:
+					informed.Add(1)
+				}
+				_ = ipc.WriteMessage(c, resp, 1<<20)
+			}
+			c.Close()
+		}
+	}()
+	return sock
+}
+
+// No device is admitted while juistd holds the log under an alarm, though
+// the log the CLI rebuilds from juistd's chain shows none: neither at the
+// invite's start nor once it is under way.
+func TestNoAdmissionWhileJuistdHoldsAnAlarm(t *testing.T) {
+	t.Parallel()
+	c := newCLI(t)
+	c.mustRun("create", "home")
+	var out syncBuffer
+	a := c.app(&out, "")
+	a.home, _ = openHome(c.home)
+	records, err := (&localNode{h: a.home}).chain()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var chain [][]byte
+	for i := range records {
+		b, err := records[i].Encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		chain = append(chain, b)
+	}
+	var alarm atomic.Bool
+	var informed atomic.Int32
+	sock := alarmedDaemon(t, chain, &alarm, &informed)
+	a.node = &daemonNode{sock: sock, st: &ipc.Status{InNetwork: true, CanOperate: true}, home: a.home}
+	auth, err := a.freshLog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := a.admittingKey(auth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alarm.Store(true)
+	if _, err := a.admittingKey(auth); err == nil || !strings.Contains(err.Error(), "alarm") {
+		t.Errorf("an invite under juistd's alarm: %v", err)
+	}
+	g, err := keys.GenerateNode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := &enroll.JoinRequest{Name: "phone", Identity: g.Identity.Public(), Keys: g.Public,
+		Signing: g.Identity.SigningKey()}
+	adm := &admitter{a: a, key: key}
+	if _, admission, err := adm.Admit(context.Background(), req, func(uint32, uint32) error { return nil }, nil); err == nil ||
+		admission != nil || !strings.Contains(err.Error(), "alarm") {
+		t.Errorf("an admission under juistd's alarm: %v", err)
+	}
+	if n := informed.Load(); n != 0 {
+		t.Errorf("juistd was sent %d records under its alarm", n)
+	}
+}
+
 // With the words compared, a "no" admits nobody.
 func TestAdmissionWaitsForTheWordsToMatch(t *testing.T) {
 	t.Parallel()
@@ -679,11 +774,11 @@ func TestNoCheckpointOfALogUnderAnAlarm(t *testing.T) {
 	c.mustRun("create", "home")
 	auth := openLog(t, c)
 	for _, st := range []*ipc.Status{{Derived: ipc.Derived{Alarm: "log: fork alarm"}}, {SchemaAlarm: "too new"}} {
-		if unsettledWith(st, auth) == nil {
+		if govern.Unsettled(st, auth) == nil {
 			t.Fatalf("a checkpoint of a log under %+v", st)
 		}
 	}
-	if err := unsettledWith(&ipc.Status{}, auth); err != nil {
+	if err := govern.Unsettled(&ipc.Status{}, auth); err != nil {
 		t.Fatalf("a settled log: %v", err)
 	}
 }

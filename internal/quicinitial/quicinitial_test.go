@@ -270,6 +270,34 @@ func TestWhatIsRefused(t *testing.T) {
 	}
 }
 
+// A packet whose number was seen is dropped, as a server drops it, so that
+// a second packet 0 cannot have the hello read here differ from the one
+// the server reads.
+func TestARepeatedPacketNumberIsDropped(t *testing.T) {
+	hello := clientHello(t, "a.example.org")
+	dcid := mustHex("0011223344556677")
+	var h Hello
+	defer h.Close()
+	for i, p := range []struct {
+		pn   uint64
+		data []byte
+		done bool
+	}{
+		{0, cryptoFrame(0, hello[:600]), false},
+		{0, cryptoFrame(600, hello[600:]), false},
+		{1, cryptoFrame(600, hello[600:]), true},
+	} {
+		ps, err := Parse(padded(initial(Version1, dcid, nil, p.pn, p.data)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		name, done, err := h.Add(ps)
+		if err != nil || done != p.done || done && name != "a.example.org" {
+			t.Fatalf("packet %d, number %d: %q, done %v, %v", i, p.pn, name, done, err)
+		}
+	}
+}
+
 // An ACK frame, which a client's later Initials carry, is read past.
 func TestAnACKIsReadPast(t *testing.T) {
 	hello := clientHello(t, "a.example.org")

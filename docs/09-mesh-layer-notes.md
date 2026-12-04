@@ -132,7 +132,8 @@ secret can construct the one name that means anything, and the sealed payload
 carries the port. A LAN observer sees some host asking about an opaque label
 under `_juist._udp.local` — enough to tell juist is in use, residual weakness 5
 in [02-threat-model.md](02-threat-model.md) — but not which network or who,
-though the hosts answering one label are one network's members on that LAN. A
+though the hosts answering one label are one network's members on that LAN,
+and the label, one for the epoch, names the same network on any other LAN. A
 revoked device stops computing the name (after the keyring window), and two
 networks on one LAN are invisible to each other.
 

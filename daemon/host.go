@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -50,15 +51,16 @@ type lowerInstance struct {
 // network claims, the same network before any IPv4. Only lower instances are
 // asked: this one's table is consulted first, so higher ones are the ones
 // to yield. An instance that answered is compared by its claims, which move
-// only with its log; one that did not, by the kernel, which moves with its
-// peers' comings and goings too.
-func findHostConflict(state *log.State, now int64, lower []lowerInstance) *ipc.HostConflict {
+// only with its log, and the subnets it routes; one that did not, by the
+// kernel, which moves with its peers' comings and goings too.
+func findHostConflict(state *log.State, self types.Identity, now int64, lower []lowerInstance) *ipc.HostConflict {
 	v4, ula := hostClaims(state, now)
 	genesis := state.GenesisHash()
 	for _, l := range lower {
 		switch {
 		case l.st != nil:
-			if member(l.st) && l.st.Network == genesis {
+			// Its word alone is no proof: a taken-over instance may say it.
+			if member(l.st) && l.st.Network == genesis && l.st.Self != self && state.IsMember(l.st.Self) {
 				return &ipc.HostConflict{Instance: l.n, Device: l.st.Device, SameNetwork: true,
 					Held: types.ULA(l.st.Network), Claim: ula}
 			}
@@ -81,7 +83,7 @@ func findHostConflict(state *log.State, now int64, lower []lowerInstance) *ipc.H
 			if !routes(l.st) {
 				continue
 			}
-			theirs, dev = l.st.V4Claims, l.st.Device
+			theirs, dev = slices.Concat(l.st.V4Claims, subnetsInUse(l.st.Subnets)), l.st.Device
 		case l.held != nil:
 			theirs, dev = l.held.Prefixes, l.held.Device
 		}
@@ -97,6 +99,21 @@ func findHostConflict(state *log.State, now int64, lower []lowerInstance) *ipc.H
 		}
 	}
 	return nil
+}
+
+// subnetsInUse is the subnet routes an instance's status says it routes into
+// its device, which its table asks before this one's.
+func subnetsInUse(s *ipc.Subnets) []netip.Prefix {
+	if s == nil {
+		return nil
+	}
+	var out []netip.Prefix
+	for _, r := range s.Routes {
+		if r.InUse {
+			out = append(out, r.Prefix)
+		}
+	}
+	return out
 }
 
 // member reports whether an instance's status says the device is a member of
@@ -172,6 +189,7 @@ func (s *Service) hostConflictLocked(state *log.State) (*hostConflictError, erro
 		wg.Wait()
 		cancel()
 	}
+	s.followNamesLocked(state, answers)
 	lower := make([]lowerInstance, 0, self)
 	var held []conn.Holding
 	kernelRead := false
@@ -198,7 +216,7 @@ func (s *Service) hostConflictLocked(state *log.State) (*hostConflictError, erro
 			}
 		}
 	}
-	c := findHostConflict(state, s.now().Unix(), lower)
+	c := findHostConflict(state, s.keys.Identity.Public(), s.now().Unix(), lower)
 	// Starting beside one that holds a network and is not up yet, as when
 	// the host boots or an upgrade restarts both, the kernel shows nothing
 	// of it: IPv4 waits until it has answered, and the conflict is known.
@@ -209,6 +227,46 @@ func (s *Service) hostConflictLocked(state *log.State) (*hostConflictError, erro
 		return nil, nil
 	}
 	return &hostConflictError{HostConflict: *c, network: state.Network()}, nil
+}
+
+// followNamesLocked keeps which instance below resolves the names domain
+// state's network would, which this one then leaves to it: two networks of
+// one name would answer for each other. One that does not answer keeps it.
+func (s *Service) followNamesLocked(state *log.State, answers []*ipc.Status) {
+	held := 0
+	if domain := namesDomain(state); domain != "" {
+		for n, st := range answers {
+			if st != nil && member(st) && st.Network != state.GenesisHash() && st.Names != nil &&
+				st.Names.Resolved && st.Names.Domain == domain {
+				held = n + 1
+				break
+			}
+		}
+	}
+	if held == 0 && s.namesHeldBy > 0 && s.namesHeldBy <= len(answers) && answers[s.namesHeldBy-1] == nil {
+		held = s.namesHeldBy
+	}
+	if held != s.namesHeldBy {
+		if held > 0 {
+			s.logf("daemon: leaving %s to instance %s, which resolves it for another network",
+				namesDomain(state), instance.Name(held-1))
+		} else {
+			s.logf("daemon: resolving %s again", namesDomain(state))
+		}
+	}
+	s.namesHeldBy = held
+	if s.mesh != nil {
+		s.mesh.yieldNames(s.namesHolderLocked())
+	}
+}
+
+// namesHolderLocked is the instance name of the one below that resolves this
+// network's names domain, "" for none.
+func (s *Service) namesHolderLocked() string {
+	if s.namesHeldBy == 0 {
+		return ""
+	}
+	return instance.Name(s.namesHeldBy - 1)
 }
 
 // lowerHomesBeside is where the instances below one whose home is home keep

@@ -103,15 +103,20 @@ is forgotten, with its juistd unless that is the default.`}
 
 // resetLocalHome deletes what a home run without a daemon holds of a
 // network and of this device, and nothing of its admin keys: the log, the node
-// keys, and where the home was a stopped daemon's, the state it kept.
+// keys, and where the home was a stopped daemon's, the state it kept, each
+// with what a write of it cut short left.
 func resetLocalHome(h *home) error {
 	entries, err := os.ReadDir(h.path)
 	if err != nil {
 		return err
 	}
 	for _, e := range entries {
-		if e.Name() == logDir || strings.HasPrefix(e.Name(), nodeKeysFile) ||
-			slices.Contains(statedir.StateFiles, e.Name()) {
+		name := e.Name()
+		if target, ok := atomicfile.TempFor(name); ok {
+			name = target
+		}
+		if name == logDir || strings.HasPrefix(name, nodeKeysFile) ||
+			slices.Contains(statedir.StateFiles, name) {
 			if err := os.RemoveAll(h.join(e.Name())); err != nil {
 				return err
 			}

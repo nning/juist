@@ -63,6 +63,9 @@ func (c *Core) Invite(slot int32, minutes int32, admin string, l InviteListener)
 	if err != nil {
 		return err
 	}
+	if err := n.unsettled(auth); err != nil {
+		return err
+	}
 	key, err := inviteKey(admin, auth)
 	if err != nil {
 		return err
@@ -92,9 +95,6 @@ func (c *Core) Invite(slot int32, minutes int32, admin string, l InviteListener)
 // inviteKey is the admin key admin names, refused where it gives no vote in
 // auth's network before a guest spends the invite.
 func inviteKey(admin string, auth *log.Authority) (types.AdminKey, error) {
-	if alarm := auth.Alarm(); alarm != nil {
-		return types.AdminKey{}, fmt.Errorf("cannot admit during a log alarm: %v", alarm)
-	}
 	id, err := types.ParseIdentity(admin)
 	if err != nil {
 		return types.AdminKey{}, fmt.Errorf("this phone holds no admin key of this network: %w", err)
@@ -104,6 +104,15 @@ func inviteKey(admin string, auth *log.Authority) (types.AdminKey, error) {
 		return types.AdminKey{}, errors.New("the admin key here gives no vote in this network")
 	}
 	return k, nil
+}
+
+// unsettled refuses an admission on auth, n's log, under an alarm.
+func (n *network) unsettled(auth *log.Authority) error {
+	st := n.s.Status()
+	if err := govern.Unsettled(&st, auth); err != nil {
+		return fmt.Errorf("cannot admit: %w", err)
+	}
+	return nil
 }
 
 // CancelInvite ends the invite open.
@@ -199,6 +208,9 @@ func (c *Core) admit(ctx context.Context, n *network, req *enroll.JoinRequest, w
 	if err != nil {
 		return "", nil, err
 	}
+	if err := n.unsettled(auth); err != nil {
+		return "", nil, err
+	}
 	id := req.Identity
 	if cur, ok := auth.State().Node(id); !ok {
 		if err := n.addNode(ctx, auth, req, key, wait); err != nil {
@@ -208,6 +220,9 @@ func (c *Core) admit(ctx context.Context, n *network, req *enroll.JoinRequest, w
 		return "", nil, errors.New("a member already, with other keys")
 	}
 	if auth, err = n.log(); err != nil {
+		return "", nil, err
+	}
+	if err := n.unsettled(auth); err != nil {
 		return "", nil, err
 	}
 	cur, ok := auth.State().Node(id)

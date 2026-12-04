@@ -43,8 +43,8 @@ a test each that fails without the fix; those that are not are
 | Catching up on missed keys (`catchup.pv`) | `gossip` | the network, and a removed device holding every key it ever had | Keys go only to a listed member that proved itself for this request; the removed device gets nothing. |
 | Changes waiting for votes (`waiting.pv`) | `internal/waiting` | the network and every daemon, admin devices' included | A waiting change opens only for the admin keys it is sealed to, and only as its signer proposed it. A daemon that carries it cannot tell which change it is by trying each candidate, even one that holds no new group secret, such as removing an admin key. |
 | Meeting an inviting device (`relay.pv`) | `relay/forward`, `internal/rendezvous` | the network, a relay of the attacker's, the DHT's nodes | The link's secret stays with the two devices; a relay takes a registration only from the member that made it; the new device dials only the addresses the inviting device published, which stay sealed. |
-| Replacing an outdated log (`rebase.pv`) | `internal/guest`, `trust/log` | the inviting daemon, the network, and a removed admin the device still trusts | A device replaces its log only by a chain that the admin named in the link checked and admitted it to. |
-| The membership log (`Log.tla`) | `trust/log` | the network, delivering any change in any order or not at all; a compromised admin below the quorum; a removed admin | Every change on a chain has its quorum; no device trusts a state below the epoch floor; a removed key undoes no removal, also for people holding several keys and for copies of one change, and admins a raised quorum left short cannot undo the raise. A change lost and redone stays settled. Devices that hear the same changes hold the same head, or all alarm, also where some compacted, unless a change released late below two checkpoints takes away authority that the changes after it relied on. |
+| Replacing an outdated log (`rebase.pv`) | `internal/guest`, `trust/log` | the inviting daemon, the network, a removed admin the device still trusts, and one whose removal it holds, with a link of its own | A device replaces its log only by a chain that the admin named in the link checked and admitted it to. A device that holds an admin key's removal replaces it only by a chain the admins it still trusts signed from its first change on, whoever the link names. |
+| The membership log (`Log.tla`) | `trust/log` | the network, delivering any change in any order or not at all; a compromised admin below the quorum; a removed admin | Every change on a chain has its quorum; no device trusts a state below the epoch floor; a removed key undoes no removal and settles none by removing the key that removed it, also for people holding several keys and for copies of one change, and admins a raised quorum left short cannot undo the raise. A change lost and redone stays settled. Devices that hear the same changes hold the same head, or all alarm, also where some compacted, unless a change released late below two checkpoints takes away authority that the changes after it relied on. |
 | Freshness (`Freshness.tla`) | `trust/log` | the network, keeping a removal from a member; up to M − 1 lying vouchers; clocks that differ | A member cut off from a removal refuses the removed device at the latest once its lease has run out and twice the clock difference has passed. |
 
 Each model file names its attacker and its simplifications in its first
@@ -98,8 +98,8 @@ the two, and `make check` runs them on every push:
 - TLC checks small networks: two devices, three admin keys, at most three
   changes, and for the pair key three generations across two epochs. Each
   configuration takes the kinds of change its property needs, not all at
-  once. That every alarm can be cleared is argued, not checked, and one
-  cannot be: see the threat model's residual weakness 20.
+  once. That every alarm can be cleared is argued, not checked, and some
+  cannot be: see the threat model's residual weaknesses 20 and 21.
 - WireGuard is not modelled; it has published proofs of its own. Nor are
   juist's encryption helpers, standard constructions read in review.
 - The models are run by hand, not on CI: all of them take about 16 hours

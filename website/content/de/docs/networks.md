@@ -102,6 +102,26 @@ Sobald eines der beiden Netze
 [umnummeriert]({{< relref "docs/network-changes" >}}) ist, funktioniert IPv4
 von selbst wieder.
 
+Unter Linux, FreeBSD und Android nimmt ein
+[Subnetz]({{< relref "docs/subnets" >}}), das ein Netz routet, nie die
+Adressen, die ein anderes Netz auf dem Gerät nutzt. Für IPv6 meldet
+`juist subnet` dann `another network on this host uses it`. Ein Subnetz, das
+den IPv4-Bereich des anderen Netzes abdeckt, zählt als Überschneidung wie
+oben.
+
+Unter macOS sieht juist die IPv6-Adressen der anderen Netze nicht, daher wird
+ein Subnetz im IPv6-Bereich eines anderen Netzes trotzdem geroutet. Es nimmt
+dessen Geräte nur, wo es genauer ist: alle, die das andere Netz noch nicht
+erreicht, oder die einzelne Adresse eines Geräts, wo sie zuerst eingetragen
+wurde. Antworten von ihnen über das falsche Netz werden verworfen. Vergib
+kein Subnetz im `fd…::/48` eines anderen Netzes.
+
+Zwei Netze mit demselben Namen hätten dieselbe Namensdomain, etwa
+`office.juist`. Nur der niedriger nummerierte juistd löst sie auf, und
+`juist health` des anderen sagt das:
+`office.juist not resolved here: instance juist0 on this host resolves it for another network`.
+Benenne eines der Netze um, damit beide aufgelöst werden.
+
 ## Ein Admin-Schlüssel pro Netz
 
 Jedes Netz bekommt einen eigenen Admin-Schlüssel, etwa

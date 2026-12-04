@@ -104,6 +104,7 @@ hinter `not in use:`:
 | `its router's operator has not agreed to route it` | Führe auf dem Router `juist subnet serve` aus. |
 | `subnets are off on this device` | Führe `juist subnet on` aus. |
 | `the access policy passes none of it to this device` | Ergänze eine Regel für das Subnetz ([Zugriffsregeln]({{< relref "docs/access" >}})). |
+| `another network on this host uses it` | Nichts: Das Subnetz überschneidet sich mit den Adressen eines anderen Netzes, in dem dieses Gerät ist ([Mehrere Netze]({{< relref "docs/networks" >}}#überlappende-adressbereiche)). |
 | `this device's view of the network is stale` | Bring einen [Voucher]({{< relref "docs/how-it-works" >}}#freshness-and-vouchers) wieder online. |
 
 Auf dem Router selbst bedeutet `not routed: not agreed to on this device`,

@@ -392,13 +392,19 @@ func TestBlockedHandshakesNeverLeaveAPairWithoutAKey(t *testing.T) {
 // peer is told of it: a restart must not leave this device on a key the
 // peer moved past.
 func TestAPairChangeNotKeptIsUndone(t *testing.T) {
-	// A file where the directory should be fails every write, root's too.
 	dir := filepath.Join(t.TempDir(), "home")
-	if err := os.WriteFile(dir, nil, 0o600); err != nil {
+	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "pairs.secret")
 	f := newReconcileFixtureWith(t, 6, func(o *Options) { o.PairsPath = path })
+	// A file where the directory should be fails every write, root's too.
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	self := f.self.record.WireGuard
 	var led *device
 	for _, dev := range f.nw.devices[1:] {

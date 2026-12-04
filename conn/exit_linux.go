@@ -15,6 +15,8 @@ import (
 	"go4.org/netipx"
 	"golang.org/x/sys/unix"
 	"tailscale.com/tsconst"
+
+	"github.com/nning/juist/internal/instance"
 )
 
 // exitTable is instance inst's table for traffic bound outside the overlay,
@@ -434,8 +436,8 @@ func (r *linuxRouter) hostRoutes() []netip.Prefix {
 }
 
 // watchHostRoutes calls changed, from a goroutine of its own, whenever a route
-// [linuxRouter.hostRoutes] counts comes or goes, until the router closes: the
-// network monitor says nothing of a route alone.
+// [linuxRouter.hostRoutes] counts or another instance's comes or goes, until
+// the router closes: the network monitor says nothing of a route alone.
 func (r *linuxRouter) watchHostRoutes(changed func()) {
 	ch := make(chan netlink.RouteUpdate, 64)
 	err := netlink.RouteSubscribeWithOptions(ch, r.done, netlink.RouteSubscribeOptions{
@@ -447,7 +449,7 @@ func (r *linuxRouter) watchHostRoutes(changed func()) {
 	}
 	go func() {
 		for u := range ch {
-			if _, ok := hostRoute(u.Route, r.link.Attrs().Index, r.inst); ok {
+			if _, ok := hostRoute(u.Route, r.link.Attrs().Index, r.inst); ok || otherInstances(u.Route, r.inst) {
 				changed()
 			}
 		}
@@ -470,6 +472,12 @@ func hostRoute(nr netlink.Route, own, inst int) (netip.Prefix, bool) {
 		return netip.Prefix{}, false
 	}
 	return p.Masked(), true
+}
+
+// otherInstances reports whether nr is in another juist instance's table,
+// whose overlay no subnet route of inst's may take.
+func otherInstances(nr netlink.Route, inst int) bool {
+	return nr.Table >= routeTable(0) && nr.Table <= routeTable(instance.Max) && nr.Table != routeTable(inst)
 }
 
 // onLinksChanged installs the egress again for the host's networks as they

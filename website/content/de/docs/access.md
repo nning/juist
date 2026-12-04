@@ -107,7 +107,8 @@ Eine Quelle ist ein Gerät, eine `<tabelle>`, `any` für alle Geräte oder
 mehrere davon in geschweiften Klammern. Ein Ziel ist eines davon oder:
 
 - `internet`, über einen beliebigen Exit-Node, oder `internet via vps`, über
-  ein bestimmtes Gerät oder eine Tabelle;
+  ein bestimmtes Gerät oder eine Tabelle, nicht zu den eigenen Adressen des
+  Exit-Nodes;
 - eine Adresse oder ein Präfix hinter einem Subnet-Router, etwa
   `192.168.1.0/24` oder `192.168.1.20`;
 - `name photos`, ein veröffentlichter Name, angegeben über sein Label unter

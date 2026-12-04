@@ -279,9 +279,16 @@ sobald sie jedes Gerät darüber hinaus gesehen haben. Lade es neu ein: Ein
 Admin ruft `juist invite` auf, und das Gerät tritt mit dem Link bei, den
 das ausgibt. Seine Schlüssel und sein Name bleiben. Ein getippter Code kann
 das Log des Geräts nicht ersetzen. Meldet der Beitritt, dass die
-Kette dieses Log nicht fortsetzt, hat nichts von dem Verpassten das
-Gruppengeheimnis gewechselt, und das Gerät kann nicht erkennen, dass das Log
-der Einladung neuer ist: Führe `juist reset` aus und tritt dann bei.
+Kette dieses Log nicht fortsetzt, hat entweder nichts in dem Teil, den die
+anderen verworfen haben, das Gruppengeheimnis gewechselt, und das Gerät kann
+nicht erkennen, dass das Log der Einladung neuer ist. Oder dieser Teil hat
+einen Admin-Schlüssel hinzugefügt, dessen Stimmen erhöht, ihn einer anderen
+Person gegeben, einer Person erlaubt, mit weniger ihrer Schlüssel zu
+signieren, oder das Quorum gesenkt, was das Gerät nicht von einem entfernten
+Admin-Schlüssel unterscheiden kann, der zurückkehrt. Führe `juist reset` aus
+und tritt dann bei. Ein Gerät, dessen Log unter einem Fork-Alarm steht,
+übernimmt das Log keiner Einladung, bis die Admins den Fork auflösen;
+`juist reset` und ein Beitritt fangen stattdessen von vorn an.
 
 ### `juistd: conn: the data plane closed itself: …; starting it anew`
 

@@ -133,7 +133,9 @@ juist protects against both:
   a secret to the other's ML-KEM-768 key, the other to an ML-KEM-768 key
   drawn for this exchange and forgotten once it is answered. This key is
   renewed with every change to the members, and a device stolen later gives
-  away its current and previous key alone.
+  away its current and previous key alone. juist deletes older ones but
+  does not overwrite them, so someone who reads the disk's free blocks, a
+  snapshot, a backup or swap may still find one.
 - Group secrets are sealed with X25519 combined with ML-KEM-768.
 - Every change to the network, and every message devices sign for one
   another, is signed with ML-DSA-44; Ed25519 alone is refused. The only
@@ -170,13 +172,13 @@ ML-KEM cannot carry a device that reaches only HTTPS.
 
 ## Good to know
 
-- On Linux, juist drops traffic that reaches a device's juist addresses
-  without coming through the tunnel, and traffic that claims to come from a
-  member but arrives from the LAN. As a result, a container on the device can
-  no longer reach the device's own juist address.
-- On FreeBSD, a service that listens only on a device's juist address can
-  still be reached from that device's LAN. On either system, have services
-  check who connects.
+- On Linux, FreeBSD and macOS, juist drops traffic that reaches a device's
+  juist addresses without coming through the tunnel, and traffic that claims
+  to come from a member but arrives from the LAN. As a result, a container on
+  the device can no longer reach the device's own juist address. On FreeBSD
+  and macOS this runs in pf; where the host loads pf rules of its own that
+  leave juist's out, it cannot, and `juist health` says so. Have
+  services check who connects all the same.
 - Every change to the network, and who approved it, is in `juist log`.
 
 ## Reporting a vulnerability

@@ -234,17 +234,17 @@ func (d *Daemon) planExit(s snapshot, fresh bool, held map[types.Identity]gossip
 		name := cmp.Or(n.Name, "it")
 		switch {
 		case !slices.Contains(n.Routes, netip.MustParsePrefix("::/0")):
-			p.status.Partly = "IPv6 refused: " + name + " carries IPv4 alone"
+			p.status.Partly = fmt.Sprintf(ipc.ExitCarriesV4Alone, name)
 		case !slices.Contains(n.Routes, netip.MustParsePrefix("0.0.0.0/0")):
-			p.status.Partly = "IPv4 refused: " + name + " carries IPv6 alone"
+			p.status.Partly = fmt.Sprintf(ipc.ExitCarriesV6Alone, name)
 		case d.noV4.Load():
 			p.status.Partly = "IPv4 refused: this device has no IPv4 in the network"
 		case held[choice.Node].NoV4:
-			p.status.Partly = "IPv4 refused: " + name + " has no IPv4 in the network"
+			p.status.Partly = fmt.Sprintf(ipc.ExitHasNoV4, name)
 		}
 		if held[choice.Node].DNS == 0 {
 			// An exit node of a build that answers none.
-			p.dns, p.status.DNSNot = nil, cmp.Or(n.Name, "it")+" answers no DNS"
+			p.dns, p.status.DNSNot = nil, fmt.Sprintf(ipc.ExitAnswersNoDNS, name)
 		}
 	}
 	return p

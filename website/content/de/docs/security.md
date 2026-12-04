@@ -147,7 +147,9 @@ ließe sich dann entschlüsseln. juist schützt vor beidem:
   das andere an einen ML-KEM-768-Schlüssel, der für diesen Austausch gezogen
   und vergessen wird, sobald er beantwortet ist. Dieser Schlüssel erneuert
   sich mit jeder Änderung der Mitglieder, und ein später gestohlenes Gerät
-  gibt nur seinen aktuellen und seinen vorigen Schlüssel preis.
+  gibt nur seinen aktuellen und seinen vorigen Schlüssel preis. Ältere
+  löscht juist, überschreibt sie aber nicht: Wer freie Blöcke der Platte,
+  einen Snapshot, ein Backup oder den Swap liest, kann noch einen finden.
 - Gruppengeheimnisse sind mit X25519 und ML-KEM-768 zusammen versiegelt.
 - Jede Änderung am Netz und jede Nachricht, die Geräte füreinander
   signieren, ist mit ML-DSA-44 signiert; Ed25519 allein wird abgewiesen. Die
@@ -188,13 +190,14 @@ tragen.
 
 ## Gut zu wissen
 
-- Unter Linux verwirft juist Verkehr, der die juist-Adressen eines Geräts
-  nicht durch den Tunnel erreicht, und Verkehr, der vorgibt, von einem
-  Mitglied zu kommen, aber aus dem LAN eintrifft. Ein Container auf dem Gerät
-  erreicht dessen eigene juist-Adresse deshalb nicht mehr.
-- Unter FreeBSD ist ein Dienst, der nur auf der juist-Adresse eines Geräts
-  lauscht, weiterhin aus dem LAN dieses Geräts erreichbar. Dienste sollten in
-  jedem Fall selbst prüfen, wer sich verbindet.
+- Unter Linux, FreeBSD und macOS verwirft juist Verkehr, der die
+  juist-Adressen eines Geräts nicht durch den Tunnel erreicht, und Verkehr,
+  der vorgibt, von einem Mitglied zu kommen, aber aus dem LAN eintrifft. Ein
+  Container auf dem Gerät erreicht dessen eigene juist-Adresse deshalb nicht
+  mehr. Unter FreeBSD und macOS geschieht das in pf; lädt der Rechner eigene
+  pf-Regeln, die juists Regeln auslassen, geht das nicht, und
+  `juist health` sagt es. Dienste sollten trotzdem selbst prüfen, wer sich
+  verbindet.
 - `juist log` zeigt jede Änderung am Netz und wer sie bestätigt hat.
 
 ## Eine Schwachstelle melden

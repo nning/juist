@@ -97,6 +97,25 @@ hint: renumber either network: juist network renumber juist1 PREFIX
 Once one of them is [renumbered]({{< relref "docs/network-changes" >}}), IPv4
 comes back by itself.
 
+On Linux, FreeBSD and Android, a [subnet]({{< relref "docs/subnets" >}}) one
+network routes never takes the addresses another network on the device uses.
+For IPv6, `juist subnet` then
+says `another network on this host uses it`. A subnet that covers the other
+network's IPv4 range counts as an overlap like the one above.
+
+On macOS juist does not see the other networks' IPv6 addresses, so a subnet
+inside another network's IPv6 range is routed all the same. It takes that
+network's devices only where it is more specific: all those the other network
+does not reach yet, or one device's single address where it was added first.
+Answers from them through the wrong network are dropped. Grant no subnet in
+another network's `fd…::/48`.
+
+Two networks with the same name would share one names domain, such as
+`office.juist`. Only the lower-numbered juistd resolves it, and
+`juist health` of the other says so:
+`office.juist not resolved here: instance juist0 on this host resolves it for another network`.
+Rename either network to resolve both.
+
 ## One admin key per network
 
 Each network gets its own admin key, such as `admins/alice@home.key` and

@@ -163,13 +163,18 @@ func TestAResetClearsAStoppedDaemonsState(t *testing.T) {
 	t.Parallel()
 	c := newCLI(t)
 	c.mustRun("create", "home")
+	// With what writes of them cut short by a crash left.
+	names := []string{"." + nodeKeysFile + ".tmp-1"}
 	for _, name := range statedir.StateFiles {
+		names = append(names, name, "."+name+".tmp-1")
+	}
+	for _, name := range names {
 		if err := os.WriteFile(filepath.Join(c.home, name), []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	c.mustRun("reset", "--yes", "--force")
-	for _, name := range statedir.StateFiles {
+	for _, name := range names {
 		if _, err := os.Stat(filepath.Join(c.home, name)); !os.IsNotExist(err) {
 			t.Errorf("%s survived the reset (%v)", name, err)
 		}

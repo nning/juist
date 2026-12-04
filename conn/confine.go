@@ -116,6 +116,10 @@ type confiner struct {
 	// groups knows the group datagrams sent and delivered, which a
 	// restricted peer's answers follow; nil without multicast.
 	groups *multicaster
+
+	// hosts are the host's own addresses this node serves as an exit node,
+	// which a peer opens as this node's, not through it.
+	hosts atomic.Pointer[[]netip.Addr]
 }
 
 // A flowSet is the flows to one peer address. A packet of a flow takes its
@@ -248,10 +252,17 @@ func (c *confiner) answer(groups []Ports, p *packet.Parsed, peer netip.Addr, dst
 	return false
 }
 
+// setHosts replaces the host's own addresses this node serves.
+func (c *confiner) setHosts(hosts []netip.Addr) {
+	if c != nil {
+		c.hosts.Store(&hosts)
+	}
+}
+
 // opens reports whether acc lets its peer open proto to dst, on this node or
 // through it.
-func (pol *confinePolicy) opens(acc *Access, proto ipproto.Proto, dst netip.AddrPort) bool {
-	if slices.Contains(pol.self, dst.Addr()) {
+func (c *confiner) opens(pol *confinePolicy, acc *Access, proto ipproto.Proto, dst netip.AddrPort) bool {
+	if hosts := c.hosts.Load(); slices.Contains(pol.self, dst.Addr()) || hosts != nil && slices.Contains(*hosts, dst.Addr()) {
 		return passes(acc.Open, proto, dst.Port())
 	}
 	return slices.ContainsFunc(acc.Through, func(t Through) bool {
@@ -279,7 +290,7 @@ func (c *confiner) admits(pol *confinePolicy, acc *Access, p *packet.Parsed) boo
 		return ok && c.opened(t)
 	}
 	if isICMP(p.IPProto) && p.IsEchoRequest() {
-		return pol.opens(acc, p.IPProto, p.Dst)
+		return c.opens(pol, acc, p.IPProto, p.Dst)
 	}
 	if isICMP(p.IPProto) && !p.IsEchoResponse() {
 		return false
@@ -301,7 +312,7 @@ func (c *confiner) admits(pol *confinePolicy, acc *Access, p *packet.Parsed) boo
 	if opened {
 		return true
 	}
-	return !isICMP(p.IPProto) && pol.opens(acc, p.IPProto, p.Dst)
+	return !isICMP(p.IPProto) && c.opens(pol, acc, p.IPProto, p.Dst)
 }
 
 func (c *confiner) out(p *packet.Parsed, w *tstun.Wrapper) filter.Response {
@@ -327,7 +338,7 @@ func (c *confiner) sends(pol *confinePolicy, acc *Access, p *packet.Parsed) bool
 	case known && !tcpFlags:
 		return true
 	// A reply opens nothing: only what this node starts is its own.
-	case !known && p.IPProto == ipproto.UDP && pol.opens(acc, p.IPProto, p.Src):
+	case !known && p.IPProto == ipproto.UDP && c.opens(pol, acc, p.IPProto, p.Src):
 		return true
 	case !known && (p.IPProto == ipproto.UDP || p.IsTCPSyn() || isICMP(p.IPProto) && p.IsEchoRequest()):
 		if !passes(acc.Sends, p.IPProto, p.Dst.Port()) {

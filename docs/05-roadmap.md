@@ -321,7 +321,7 @@ withdrawn, and returning to direct traffic after `off`. Core 11 014 lines,
 audit scope 36 069, measured after it with `make tcb`.
 
 An Android app that joins a network as a member from anywhere, reaches the
-others and sends its internet through an exit node, with none of the roles. It comes before the audit, so that M35 covers the app's key
+others and sends its internet through an exit node, with none of the roles. It comes before the audit, so that M37 covers the app's key
 custody and its in-process API; the full app is M26.
 
 - **Joining.** The invite's link scanned as a QR code, which `juist invite`
@@ -531,11 +531,11 @@ set --proxy`), and links name relays by name. The rules are in
 on 443". The Android app has its switch from M26 on.
 
 It does not hide juist from a censor that probes servers or fingerprints
-ClientHellos. Not done, each wanting more of the pinned Tailscale than it
-gives at v1.104.0: ALPN or a browser's ClientHello on the DERP client (no hook
-for its TLS config), HTTP/3 transport (no transport hook in magicsock), and a
-proxy that ends TLS (DERP over WebSocket, built under a debug tag only and not
-on FreeBSD; read the pinned module again first). A non-member's `Upgrade:
+ClientHellos. Not done: ALPN or a browser's ClientHello on the DERP client
+(no hook for its TLS config at v1.106.1), HTTP/3 transport (no transport hook
+in magicsock), and a proxy that ends TLS (v1.106.1's `feature/derpwebsocket`
+falls back to DERP over WebSocket on every platform but js once imported;
+juist's relay accepts only `Upgrade: DERP`). A non-member's `Upgrade:
 DERP` gets the server's key before admission refuses it, so a prober sees a
 DERP server.
 
@@ -728,7 +728,7 @@ put juist at 65 % of the phone's battery use by the afternoon (2026-10-12):
 too much to leave it on, which is what a VPN is for. The core runs on a
 phone at a laptop's pace, and some of what it does costs more there. Before
 the names on Android (M23), which are of little use on an app that cannot
-stay on, and before the audit, so that M35 covers what changes.
+stay on, and before the audit, so that M37 covers what changes.
 
 **Done** on 2026-10-21, reviewed (M21 reviews 1 to 3, the second in
 thirteen rounds, each round's fixes attacked again), validated by a real
@@ -835,7 +835,7 @@ named by hand. Both ends meet at the device's own relay instead: it sends
 every peer whose home it cannot reach there, and members keep a connection
 to it, so that one relay named on 443, the ingress's by itself, is enough.
 Relays forwarding for one another is the alternative should that fall short.
-Before the audit, so that M35 covers it, and not started before M21 is
+Before the audit, so that M37 covers it, and not started before M21 is
 validated and the refactoring
 ([temp/20261019-refactoring.md](temp/20261019-refactoring.md)) is done.
 
@@ -866,7 +866,7 @@ The Android app resolved none of the network's names: with a DNS server set,
 for an exit node, which then answered them all. A name for members alone
 (M16) was out of the phone's reach, and a published name resolved to the
 ingress, not the tunnel. Taken from the full app (M26), and before the audit,
-so that M35 covers a resolver that sees every lookup the phone makes.
+so that M37 covers a resolver that sees every lookup the phone makes.
 
 **Done** on 2026-10-24, reviewed (M23 reviews 1 to 3, the third attacking
 the fixes of the first two again), validated in the Android 16 emulator by
@@ -948,7 +948,7 @@ tried by hand, as the emulator's resolver answers no TLS and every TTL as
 ## M24 — Boundaries on a host
 
 What one network's daemon, the LAN and a local user can reach on a host
-running juist, closed before the audit, so that M35 covers it.
+running juist, closed before the audit, so that M37 covers it.
 
 **Done** on 2026-10-31, reviewed (M24 reviews 1 and 2, the second
 attacking the first's fix and the boundary between instances again),
@@ -1047,7 +1047,7 @@ reached it both ways, and its package was removed cleanly:
 Discovery multicast across the overlay: mDNS, SSDP, WS-Discovery, LLMNR,
 LAN games. The overlay counts as one link for them. Multicast routing,
 streaming and broadcast are out of scope; broadcast has no address to go to
-while every overlay address is a host prefix. Before the audit, so that M35
+while every overlay address is a host prefix. Before the audit, so that M37
 covers the unwrapping, which parses what members send.
 
 **Done** on 2026-10-31, reviewed (M25 reviews 1 to 5, the second and the
@@ -1207,7 +1207,7 @@ filter, and no phone meets a FreeBSD member.
 
 The full Android app, on M10's, once M10's exit criteria are met: M6b's
 subnet routes through `VpnService` routes and M13's HTTPS alone, released
-as the app is now. Before the audit, so that M35 covers the routes a phone
+as the app is now. Before the audit, so that M37 covers the routes a phone
 takes.
 
 A real phone's day on mobile data, where M21's and M23's ran on Wi-Fi,
@@ -1328,7 +1328,7 @@ A network whose every member is an Android phone, created, invited to,
 governed and kept fresh from the app, whose members reach each other without
 a VPS: a family's phones, and a peer-to-peer chat between them. A relay
 member stays the answer that always works; this plan makes it unnecessary
-where the networks the phones are on allow it. Before the audit, so that M35
+where the networks the phones are on allow it. Before the audit, so that M37
 covers admin keys on a phone. A phone as exit node or as relay is not
 planned.
 
@@ -1429,7 +1429,7 @@ only way to need none.
    deadline; devices not yet told still send there, which the CLI warns of
    and an approval says.
 
-The chat is M37's, whose store holds a message for a phone that is off on
+The chat is M39's, whose store holds a message for a phone that is off on
 the members that are on.
 
 - **Exit criteria:** (1) in `mobile`'s tests, a phone's core founds a
@@ -1545,7 +1545,7 @@ privileged run"), `make android-smoke` in the emulator, and by hand on the
 supervised phone (Android 15) on 2026-11-25: a sound through an exit node,
 on LTE, and after the screen was off a long time, and a sound and a daily
 limit on Wi-Fi with juist's names on and off. Family Link's lock and the
-relay's keepalive moved to M39. Core 8 095 lines, audit scope 29 397,
+relay's keepalive moved to M41. Core 8 095 lines, audit scope 29 397,
 measured after it (2026-11-25).
 
 What the app does on a phone Google's Family Link supervises, beside M26's
@@ -1574,7 +1574,7 @@ user's choice Fedora with GNOME alone, passed by hand on 2026-11-20. Core
 
 An icon in the desktop's status bar, as Tailscale's on Linux (`tailscale
 systray`): the state at a glance, and what a laptop's user changes on the
-move without a terminal. Before the audit, so that M35 covers what it asks
+move without a terminal. Before the audit, so that M37 covers what it asks
 of the control socket.
 
 - **The icon** shows connected, an exit node in use, or a warning of `juist
@@ -1887,45 +1887,177 @@ a rule that keeps a model beside every protocol to come.
 
 ## M34 — The internal security review
 
-The review [15-security-review.md](15-security-review.md) plans, over the
-audit scope as M17 to M33 leave it, so that M35's audit goes to what a
-reader cannot find, and the models beside the code they stand for. It
-starts from the fuzzing:
+**Done** on 2026-12-04: the review [15-security-review.md](15-security-review.md)
+plans ran over the audit scope as M17 to M33 leave it, so that M35's audit
+goes to what a reader cannot find. An inventory of 291 defenses and 93
+surfaces where outside bytes are parsed; fourteen sessions, one package or
+cluster each; 70 findings, of which refuters confirmed 3 high, 12 medium
+and 52 low; every one fixed with a test that fails without it, or said as
+a limit in the threat model, which gained an adversary row and residual
+weaknesses 21 to 25 (`private/review/settlement.md`). The high ones: a
+rebase that took a chain a removed admin key forked, now refused by its
+anchor's epoch, its votes and any alarm; and fork choice letting such a
+key remove its remover and win, now a fork alarm, with what that leaves
+said as weakness 21. Reviewed in 3 rounds: the fixes and rereads of the
+high ones, a follow-up that found the round's stricter checks refusing
+logs earlier builds wrote (medium, reverted to checks where records are
+made), and a second confirming nothing above minor. The closing sessions
+of §6 checked the implementation against every row and weakness and
+drafted the operator's reading of the weaknesses for M35. Validated by
+`make ci-vm` every stage, `make android-smoke` and `make models` at
+M34 ([12-validating.md](12-validating.md), "The last privileged
+run"). Exit criteria (2) and (3) passed; (1), a fuzz target and a long run
+for every parser of outside input, moved to "Later — Every outside parser
+fuzzed". Core 8 595 lines (budget raised to 8 600), audit scope 30 230.
 
-- **Fuzzing.** No `fuzz-long` run over every target is recorded in
-  [12-validating.md](12-validating.md).
+## M35 — No user traffic on a group key
 
-- **Exit criteria:** (1) every parser of input from outside the membership
-  has a fuzz target, and a `make fuzz-long` over each is recorded; (2) the
-  review closed as its §6 says, its sizes, sessions and findings by
-  severity recorded in [12-validating.md](12-validating.md); (3) every high
-  and medium finding fixed with a test that fails without the fix, or
-  accepted as a numbered residual weakness.
+Planned on 2026-12-03, next after M34 and before the audit, so that M37
+covers it. The NSA's advisory of 2026-12-01 (PP-26-4956), the joint
+statement of ONCD, NSA and CISA, and Cloudflare's CEO ("assume anything that
+uses RSA or Elliptic Curve cryptography") report classical attacks found by
+frontier models, undisclosed and "not … immediate and widespread". From now
+on juist plans as if RSA and elliptic curves were broken by whoever spends
+enough on one key, today and without a quantum computer.
 
-## M35 — An audit by a second model → v1
+Under that assumption X25519 authenticates nothing, and a tunnel is exactly
+as strong as its preshared key (WireGuard's own advice, Jason A. Donenfeld
+on the WireGuard list, 2026-12-02). A pair key is held by its two members
+alone; the group key by every member of its epoch, and by a device removed
+since. So a member, or a device removed within the seeds kept, that breaks
+X25519 reads and impersonates either end of a pair still on the group key:
+until the pair's first exchange, while one of the two is behind, towards a
+device known by a hint alone, and after a fallback to the key before.
+
+- **The rule.** A tunnel carries user traffic only under a pair key both
+  ends have confirmed; on the group key it carries juist's own traffic
+  alone, as towards a peer that announces no store today. Each end enforces
+  it in both directions, so a peer on an older build gains nothing by
+  sending.
+- **Knowing the key in use.** A completed handshake does not say which
+  preshared key it used ([07-embedding-notes.md](07-embedding-notes.md),
+  "The preshared-key path"), and a session made before a key change
+  carries traffic until the next handshake. Open: whether the reset
+  `SetPeers` makes on a new key suffices to tie the session to the
+  confirmed pair key, or the filter has to learn it per peer.
+- **No downgrade back to user traffic.** The leader's fallback to the key
+  before, and "blocking handshakes never takes a pair to none", must not
+  bring user traffic back onto the group key: an attacker who blocks
+  handshakes costs the pair its user traffic, never its pair key.
+- **What it costs.** A new tunnel passes user traffic one exchange later:
+  measured from the tunnel's first handshake to the first user packet, on
+  the LAN and through a relay, before and after. A pair that stays without a
+  key past a bound is a warning in `juist health`; `juist status` counts it.
+- **Open:** whether this raises the schema; whether the pair key's model
+  (`models/`) gains the rule as a label, the exchange's states being
+  unchanged; what a device known by a hint alone may still carry.
+- **The threat model under the assumption.** Weaknesses 11, 12 and 13 in
+  [02-threat-model.md](02-threat-model.md) say what a quantum computer
+  forges or reads; they are restated for whoever breaks RSA or elliptic
+  curves. Weakness 13 then names what this milestone leaves on them, each
+  as a limit: the release's `ssh-ed25519` signature, the package
+  repositories' keys and the APK's certificate; enrollment's SPAKE2 over
+  edwards25519, which an active attacker who breaks it during an invite
+  opens; the relay's ECDSA certificate and ACME account key; hints, disco
+  and the DHT's records.
+
+- **Exit criteria:** (1) a pair on the group key passes juist's own traffic
+  and no user traffic, either way, from the first handshake, after a
+  fallback and towards a peer on the previous release, each in a test that
+  fails without the rule; (2) in `make interop`, a ping between two new
+  members starts only once their pair key is confirmed, and an epoch bump
+  still moves it without a gap; (3) the delay measured and recorded in
+  [12-validating.md](12-validating.md); (4) weaknesses 11, 12 and 13
+  restated, and the handbook's post-quantum and security pages, English and
+  German, say when a new tunnel carries traffic.
+
+## M36 — More than one lattice
+
+Planned on 2026-12-03, after M35 and before the audit, so that M37 covers
+it. Under M35's assumption everything juist keeps from outsiders rests on
+module lattices of degree 256: ML-KEM-768 for pair keys, enrollment and the
+group secret, whose X25519 half then adds nothing, and ML-DSA-44 for every
+signature. Nothing of it is broken. Anthropic's papers of 2026-11-30
+(`anthropics/formal-math`, `lattices/`) give a quantum algorithm for
+module lattices over power-of-two cyclotomic rings, quasi-polynomial as the
+ring's degree grows and "not practical for the parameter sets of ML-KEM and
+ML-DSA"; classical algorithms that are subexponential for growing parameter
+families (ePrint 2026/2386 and 2026/2420) leave the standards' parameters
+where they were. They are the first attacks to use the module structure,
+and attacks only improve. The Cryptography Incident Review Group
+(cirg.org, statement 1) asks for the highest level each application can
+support, and for hybrids of different mathematical foundations.
+
+- **Signatures at ML-DSA-87**, by a one-time cut-over as M17's. Keys stay
+  32-byte seeds derived from the Ed25519 seed, under a new label. Public
+  keys grow from 1312 to 2592 bytes and signatures from 2420 to 4627, so a
+  lease's 4 KiB, a catch-up message's 8 KiB and a checkpoint at `MaxNodes`
+  are worked out again. Open: whether the sizes stop at ML-DSA-65.
+- **KEMs at ML-KEM-1024:** pair keys, enrollment, and the group secret as a
+  new `EpochSuite`, `MLKEM1024P384` from `crypto/hpke`, which keeps a
+  hybrid. A member's wrap per epoch grows from 1168 to about 1700 bytes;
+  `MaxNodes` is checked against the record and frame limits.
+- **A second KEM in the pair key.** The preshared key is derived from
+  ML-KEM-1024 and a KEM of another foundation, so that it holds while either
+  does (Jason A. Donenfeld on the WireGuard list, 2026-12-02: several
+  exchanges combined into the preshared key). Candidates: FrodoKEM-976
+  (unstructured lattices, which BSI and ANSSI prefer; keys and ciphertexts
+  about 15.6 KB each) or HQC (code-based, chosen by NIST in 2025 beside
+  ML-KEM); Classic
+  McEliece's public keys of 255 KiB and more do not fit a message. Neither
+  is in Go's standard library, so the choice brings a dependency into the
+  audit scope. The pair key's models in `models/` gain an attacker who
+  breaks one of the two. Open: which KEM, the message limit
+  (`pairkey.MaxMsgSize`), and whether enrollment takes it too.
+- **A release signed twice.** `SHA256SUMS` gets an SLH-DSA signature
+  (FIPS 205, hash-based, resting on SHA-2 or SHAKE alone) beside the
+  `ssh-ed25519` one. `install.sh` checks it where OpenSSL 3.5 or later is
+  installed and says when it can check only `ssh-ed25519`; the handbook's
+  install page shows both commands. Open: what signs on the release box,
+  whose OpenSSL is 3.0 and whose Go has no `crypto/slhdsa` yet; macOS,
+  whose LibreSSL checks no SLH-DSA. The APK's certificate and the package
+  repositories' keys stay on RSA or curves, as weakness 13 says after M35.
+
+- **Exit criteria:** (1) the schema raised, and in `make interop` a network
+  on the previous release cut over with no member left behind; tests pin
+  ML-DSA-87, ML-KEM-1024 and the group secret's suite as
+  `TestCiphersuiteIsTheIntendedOne` does today; (2) a test shows the
+  preshared key changes with each KEM's shared secret alone, and the pair
+  key's models hold against an attacker who breaks either KEM, in
+  `models/expected`; (3) a checkpoint at `MaxNodes`, a lease and a catch-up
+  message at their largest encode within their limits; (4) a release signed
+  both ways, and `install.sh` refusing a `SHA256SUMS` whose SLH-DSA
+  signature fails where it can check it; (5) weaknesses 11 to 13, the trust
+  layer notes and the handbook's post-quantum page, English and German, say
+  the levels and the second KEM, and the Android app for the new schema is
+  released.
+
+## M37 — An audit by a second model → v1
 
 Security audit of the audit scope by a model other than the one juist is
 developed with, from the code and the threat model rather than M34's notes;
 no human audit is planned. In the tiers of
 [06-verification.md](06-verification.md) §5, after M34's internal review:
 the trust layer and enrollment at its core, M32's models with them,
-plus what M6, M8, M9, M9e, M10, M11, M12, M13, M14, M15, M16, M17, M19, M21, M22, M23, M24, M25, M26, M27, M28, M29, M30, M31 and M33 add to it — route consumption and its forwarding helper, the
+plus what M6, M8, M9, M9e, M10, M11, M12, M13, M14, M15, M16, M17, M19, M21, M22, M23, M24, M25, M26, M27, M28, M29, M30, M31, M33, M35 and M36 add to it — route consumption and its forwarding helper, the
 override record and the resolver, the published names, those for members alone, and the ingress, its QUIC Initial parser included, the
 disable record, the preshared-key exchange, the ML-DSA cut-over and
-enrollment's ML-KEM step, checkpoints and compaction, the Android app's key custody, in-process API, resolver and pacing, the ACL policy and its filter, the relay's DHT over HTTPS and its ACME certificate, the meeting at a relay on 443, a user per instance and FreeBSD's pf, macOS's root helper and resolver files, discovery's unwrapping and local delivery, the phone's subnet routes, several networks in one app, admin keys on a phone and the desktop app's use of the control socket, a waiting change's ID and the pair key's ephemeral share — fix findings, mature fuzz corpus (consider
+enrollment's ML-KEM step, checkpoints and compaction, the Android app's key custody, in-process API, resolver and pacing, the ACL policy and its filter, the relay's DHT over HTTPS and its ACME certificate, the meeting at a relay on 443, a user per instance and FreeBSD's pf, macOS's root helper and resolver files, discovery's unwrapping and local delivery, the phone's subnet routes, several networks in one app, admin keys on a phone and the desktop app's use of the control socket, a waiting change's ID, the pair key's ephemeral share, the rule that keeps user traffic off the group key, the pair key's second KEM and the release's SLH-DSA signature — fix findings, mature fuzz corpus (consider
 OSS-Fuzz), implementation-vs-threat-model review, documentation of the
 residual-weakness acceptances for operators, which the handbook's
-trade-offs carry ([14-website.md](14-website.md)). Open decision: which
-model.
+trade-offs carry ([14-website.md](14-website.md)). The model is
+OpenAI's GPT-6 Astra in its newest version, through Codex, with Sol for the
+skeptics; it is given the code, the threat model and the models, never
+`private/review/`.
 
 v1 is Linux and FreeBSD with M14's ACLs and M25's multicast, macOS as
 M29 leaves it, Linux's desktop app (M31), and the Android app as M26 to
-M28 and M30 leave it; packaging follows in M36.
+M28 and M30 leave it; packaging follows in M38.
 
 - **Exit criteria:** (1) audit complete, all high/medium findings fixed and
   regression-tested; (2) the acceptances documented for operators; v1.0 tag.
 
-## M36 — Packaging *(post-v1)*
+## M38 — Packaging *(post-v1)*
 
 Distro repositories (apt, dnf, pkg) and a port in FreeBSD's ports tree, which
 fetches a release, for the packages every release already carries, and the readiness check that keeps an admin from stranding members
@@ -1972,7 +2104,7 @@ rpm and FreeBSD's pkg, in a stable and a dev channel:
   NixOS, juist installs from the repository, joins a network, upgrades from
   the previous release in place and removes cleanly, saying what it leaves.
 
-## M37 — A store, and a messenger on it *(post-v1)*
+## M39 — A store, and a messenger on it *(post-v1)*
 
 Members leave each other data while the other is offline, with no server: a
 key-value store replicated among the members' own devices, and a messenger on
@@ -2064,7 +2196,7 @@ code.
   exchange messages and a file both ways; (5) a member writing past its
   quota is cut at a holder, and the others' writes still land.
 
-## M38 — OpenBSD *(post-v1)*
+## M40 — OpenBSD *(post-v1)*
 
 juistd on OpenBSD as M7 has it on FreeBSD: a root helper, the daemon as
 `juist`, DNS, exit nodes and subnet routers, an rc.d script and a package.
@@ -2126,7 +2258,7 @@ Open decisions:
   does. pf is the lead, being one mechanism for both.
 - **Signing the package:** `pkg_add` checks signify(1) signatures against the
   keys in `/etc/signify`, so either a key of juist's that the user installs
-  once, or unsigned packages until a port in the ports tree, as M36 plans for
+  once, or unsigned packages until a port in the ports tree, as M38 plans for
   FreeBSD.
 - **Which releases:** the current one alone, or both that OpenBSD supports.
 
@@ -2138,7 +2270,7 @@ Open decisions:
   (5) the package installs and removes cleanly, and builds to the same bytes
   on two builders.
 
-## M39 — Family Link's lock, and a resting phone's keepalive *(post-v1)*
+## M41 — Family Link's lock, and a resting phone's keepalive *(post-v1)*
 
 What M30 left of a phone as it is used: Family Link's lock, and what the
 relay's keepalive costs on mobile data.
@@ -2175,6 +2307,104 @@ relay's keepalive costs on mobile data.
   idle connection is measured, and from it decided whether a relay spares
   a resting phone its keepalive; where it does, a phone's day on LTE puts
   juist below 16 % and a member reaches the resting phone within a minute.
+
+## M42 — An exit node without root *(post-v1)*
+
+A member that serves as exit node as any user, with no capability, no
+`/dev/net/tun` and no package: the release's static `juistd`, with `juist`
+beside it for the commands, on a VPS or a host whose owner gives no root.
+Today an exit node needs a device of its own (`errNoExits`), since the host's
+kernel forwards and masquerades; the netstack runs for a service member
+alone, which holds no other role.
+
+The netstack takes the clients' flows and opens each as a socket of the
+process, as tailscaled's userspace networking does (`ProcessSubnets` in the
+pinned `wgengine/netstack`): no forwarding, no NAT, no firewall rule on the
+host. Nothing changes on the client, in the log or in the schema: the role,
+the grant, the consent and the announcement's `Exit` are M6's.
+
+1. **Forwarder.** `internal/netstack` gains gVisor's TCP and UDP forwarders,
+   with the stack promiscuous for what the node serves: a TCP connection is
+   accepted once the dial to its destination succeeds and refused when it
+   fails, as tailscaled's is; UDP is a socket per client and destination
+   that expires when idle.
+2. **Data plane.** `conn` gets a netstack implementation of what serving
+   takes from the router (`setServe`, `lans`), so `SetServe` works without a
+   device. The filter and the confiner stay where they are, in the wrapper
+   before the stack, so `served` and M14's policy hold unchanged.
+3. **DNS.** The exit node answers its clients' DNS on port 53 of its overlay
+   addresses on the stack, which needs no privilege there, where the kernel
+   path redirects it to `DefaultDNSPort`.
+4. **juistd and juist.** juistd runs a full member on the netstack when
+   asked. `juist exit serve` on it records the consent alone: there is no
+   forwarding to turn on and no sudo. The status names the stack as the
+   device.
+5. **Docs.** The exit-nodes page and the install page, English and German,
+   say how to run it from the binaries as a systemd user unit, with
+   `JUIST_SOCKET` for `juist`, and what it does not carry.
+
+Constraints:
+
+- **The host's own addresses.** A flow to the exit host's own public address
+  arrives at its services from the host itself, past the host's firewall,
+  where the kernel path's arrives from `juist0`, which the package's
+  firewall rule trusts, and the policy takes it as one to the node. The
+  forwarder dials no address of the host's, nor anything outside `served`,
+  checked again at the dial, so a filter bug opens neither the host nor its
+  LAN (weakness 7).
+- **Resources.** Every flow holds a descriptor and goroutines of the
+  process that also runs the gossip and the relay. Flows and dials in
+  flight are bounded per peer and in total, below `RLIMIT_NOFILE`, so one
+  member cannot starve the others or take the node out of the network.
+- **What it does not carry.** TCP and UDP alone: no other protocol, no
+  ICMP errors back to the client, so a closed UDP port times out rather
+  than refusing. A renumbering restarts the netstack (M15), ending every
+  flow through it.
+- **The host itself** has no overlay address: its programs reach no
+  member and use no exit node; juistd alone is in the network.
+
+Open decisions:
+
+- **How juistd is asked:** a `--netstack` option, or the netstack whenever
+  juistd may not make a device. The lead is the option: a member that
+  silently loses its device leaves the host's programs out of the network.
+- **Subnet routes** through the same forwarder, which needs only that
+  `Subnets` count as served there; the lead is yes, with the same check of
+  the host's own addresses.
+- **Ping:** none, or an echo answered by an unprivileged ICMP socket where
+  `net.ipv4.ping_group_range` admits the user, as tailscaled execs `ping`.
+- **Bounds:** the numbers per peer and in total, and the UDP idle timeout
+  (tailscaled: 2 minutes, 30 s for DNS).
+
+M37's audit precedes this, so the milestone's own review covers the
+forwarder with an adversarial reviewer against weakness 7 and the
+privilege section of [02-threat-model.md](02-threat-model.md), which both
+gain the netstack exit with the code.
+
+- **Exit criteria:** (1) in `make interop`, a juistd started from the
+  release's binaries as an unprivileged user without any capability joins,
+  serves as exit node, and a Debian and a FreeBSD client use it for TCP,
+  UDP (HTTP/3) and DNS; (2) through it a client reaches neither the exit
+  host's LAN, nor its loopback, nor a service on its own public address that
+  the host's firewall closes; (3) a member the access policy does not pass
+  is refused at the exit node; (4) a member at its bound of flows leaves
+  the others' flows and the node's gossip working; (5) TCP and UDP
+  throughput through it measured against the kernel path on the same host,
+  recorded in [12-validating.md](12-validating.md) and said on the
+  exit-nodes page.
+
+## Later — Every outside parser fuzzed
+
+Not scheduled; taken out of M34. M34's inventory found parsers of input
+from outside the membership that no fuzz target drives: the pre-auth
+reads of gossip and catch-up and the grant path, the address keys, the
+rendezvous and STUN, invites pasted and linked, enrollment's frames, the
+relay's and the ingress's HTTP and QUIC flows, relay/forward's client,
+the plumber's frames, state files and the backup line
+(`private/review/inventory.md`, GAP-49 to GAP-95; the sessions' files
+name each target's entry). Each gets a target, and every target, the 35
+`make fuzz-long` ran in 2026-11 among them where M34 changed their code,
+a run of `make fuzz-long` recorded in [12-validating.md](12-validating.md).
 
 ## Later — The whole network's reach
 
@@ -2221,7 +2451,7 @@ magicsock's.
 
 ## Later — Phones without a relay
 
-Not scheduled; moved out of M28 on 2026-11-08. M35's audit covers admin keys
+Not scheduled; moved out of M28 on 2026-11-08. M37's audit covers admin keys
 on a phone without what is here.
 
 1. **Governing from the app, the rest:** votes on changes carried to the

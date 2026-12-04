@@ -163,7 +163,9 @@ beidem erbeutet, kann das Netz verwalten und auch beenden.
   der ihn lesen kann, und juist warnt davor: Verschiebe ein Gerät auf eine
   alte Adresse erst, wenn `juist status` unter `not told yet` kein Gerät mehr
   nennt. Dort stehen nur Geräte, die dieses laut Zugriffsregeln erreichen
-  darf, denn nur von ihnen erfährt es etwas. Solange `juist log upgrade` das Netz nicht auf das aktuelle
+  darf, denn nur von ihnen erfährt es etwas, und ein Gerät gilt erst als
+  informiert, wenn es das selbst durch den Tunnel gemeldet hat: Auf einem
+  Gerät ohne Tunnel (`juistd --tun ""`) wird die Liste nie leer. Solange `juist log upgrade` das Netz nicht auf das aktuelle
   Record-Schema gehoben hat, bleiben stillgelegte Adressen reserviert, bis du
   `juist network renumber --finish` ohne weitere Argumente aufrufst.
 - Der neue Bereich muss Platz für alle Geräte bieten. juist warnt, wenn er

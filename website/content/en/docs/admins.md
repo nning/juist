@@ -178,8 +178,24 @@ network.
   `juist create --admin-votes N` does the same for the first key.
 - `juist admins remove NAME|KEY` takes a key's vote away. It is refused if the
   remaining keys cannot reach the quorum.
+- A removed key changes nothing by itself on a device that knows of the
+  removal. But if it could sign changes alone (quorum 1), whoever holds it
+  can still stop the network for a while after the removal: every device
+  then raises an alarm and takes its tunnels down, and with only two admin
+  keys nothing clears that. Under such an alarm, redo a lost removal only
+  after `juist log` shows that the chain is signed by keys you still trust:
+  redoing it on the removed key's own changes adopts them. A device that
+  was off since before the removal can be taken over by the removed key's
+  own changes and then refuses the removal, without an alarm: run
+  `juist reset` on it and invite it again. With a quorum of 2 or more, one
+  removed key can do neither. See
+  residual weakness 21 in the
+  [threat model](https://github.com/nning/juist/blob/main/docs/02-threat-model.md).
 - `juist admins quorum` warns if every change needs every admin, since losing
   one admin's keys would then lock the network.
+- Two admins who raise the quorum at the same time, or one who raises it
+  while another removes one of their keys, can leave every device with an
+  alarm nothing clears. Agree on raising the quorum before doing it.
 - Admin keys leave their machine only as a backup line
   ([Keys]({{< relref "docs/keys" >}}#backing-up-admin-keys)). That machine
   need not be in a network: `juist create --no-device` creates a network from

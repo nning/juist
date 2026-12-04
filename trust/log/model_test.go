@@ -308,6 +308,10 @@ func (r *replay) build(b *Builder, m tlaValue) (types.AUM, error) {
 		aum, err = b.AddNode(r.members[string(subj.(modelValue))], r.h.sealer())
 	case "RemoveNode":
 		aum, err = b.RemoveNode(r.members[string(subj.(modelValue))].Identity, r.h.sealer())
+	case "AddAdmin":
+		priv := r.admins[string(subj.(modelValue))]
+		aum, err = b.AddAdminKey(types.AdminKey{Public: priv.Public(), Votes: 1,
+			Name: "added-" + string(subj.(modelValue)), Signing: new(priv.SigningKey()), Endorsement: priv.Endorsement()})
 	case "RemoveAdmin":
 		aum, err = b.RemoveAdminKey(r.admins[string(subj.(modelValue))].Public())
 	case "SetQuorum":

@@ -201,10 +201,10 @@ func (m *tsManager) followNetworks() {
 }
 
 // watchEngine drops what magicsock says at each netcheck of a homeless node:
-// that its home moves to the nearest STUN server, which it then does not
-// take. It has a connection magicsock opens to a STUN server's region
-// dropped, at most once per [stunDropEvery], notes a peer the home relay
-// says is not there, and has each report looked at for walls.
+// that its home moves to the nearest region, which it then does not take. It
+// has a connection magicsock opens to a STUN server's region dropped, at most
+// once per [stunDropEvery], notes a peer the home relay says is not there, and
+// has each report looked at for walls.
 func (m *tsManager) watchEngine(logf logger.Logf) logger.Logf {
 	return func(format string, args ...any) {
 		if format == addingDERPConn {
@@ -340,19 +340,17 @@ func (m *tsManager) setDERPMap(dm *tailcfg.DERPMap, ask bool) {
 	}
 }
 
-// followReport takes the last netcheck's choice of the nearest region: a
-// STUN server's means it measured no relay, by STUN, HTTPS or ICMP alike. A
-// report that measured nothing, as the first after a link change, says
-// nothing either way.
+// followReport takes the last netcheck's verdict: one that measured no relay,
+// by STUN, HTTPS or ICMP alike, leaves the node without one unless the home it
+// names was heard from just now ([reachesNoRelay]). A report that measured
+// nothing, as the first after a link change, says nothing either way.
 func (m *tsManager) followReport() {
 	r := m.magic.GetLastNetcheckReport(context.Background())
 	if r == nil || len(r.RegionLatency) == 0 {
 		return
 	}
 	none := m.holdHome()
-	// A relay's region, not the STUN servers': a report taken before they
-	// were left out names theirs, which the map no longer holds.
-	missing := !(*m.relayRegions.Load())[r.PreferredDERP] || none
+	missing := reachesNoRelay(r, *m.relayRegions.Load(), m.health.GetDERPRegionReceivedTime(r.PreferredDERP), time.Now()) || none
 	if !m.relayMissing.Swap(missing) && missing {
 		m.relayLost.Add(1)
 	}
@@ -364,10 +362,23 @@ func (m *tsManager) followReport() {
 	}
 }
 
+// reachesNoRelay reports whether r names a home outside relays, or one not
+// heard from within [netcheck.PreferredDERPFrameTime] of now while it measured
+// none of them: the engine keeps a home it heard from up to two minutes ago.
+func reachesNoRelay(r *netcheck.Report, relays map[tailcfg.DERPRegionID]bool, heard time.Time, now time.Time) bool {
+	if !relays[r.PreferredDERP] {
+		return true
+	}
+	if now.Sub(heard) < netcheck.PreferredDERPFrameTime {
+		return false
+	}
+	return !slices.ContainsFunc(slices.Collect(maps.Keys(r.RegionLatency)),
+		func(id tailcfg.DERPRegionID) bool { return relays[id] })
+}
+
 // followHome tells the engine whether it has a home to take. With no relay
-// it reaches, the engine takes the nearest STUN server for its home and,
-// failing to connect to it, asks every STUN server again every few seconds,
-// idle or not.
+// it reaches, the engine keeps reconnecting to a dead home for up to two
+// minutes.
 func (m *tsManager) followHome() {
 	m.homeMu.Lock()
 	defer m.homeMu.Unlock()

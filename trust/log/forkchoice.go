@@ -100,10 +100,11 @@ func copyGroups(r reader, hashes []types.Hash) ([][]types.Hash, error) {
 //
 // Signature weight is deliberately not a rule: it would let one quorum outbid
 // another by collecting extras. mutual are the siblings the log cannot settle
-// against the winner, which the caller alarms on rather than choosing: two
-// branches each withdrawing authority the other stands by, or every branch
-// undone by another. won is what the winner's branch withdraws.
-func pickPrimary(r reader, candidates []candidate, parent *State) (_ candidate, mutual map[types.Hash]bool, won *branchKeys, _ error) {
+// against the winner, which the caller alarms on rather than choosing, each
+// with what its branch withdraws: two branches each withdrawing authority the
+// other stands by, or every branch undone by another. won is what the
+// winner's branch withdraws.
+func pickPrimary(r reader, candidates []candidate, parent *State) (_ candidate, mutual map[types.Hash]*branchKeys, won *branchKeys, _ error) {
 	// Walking each branch on a chain without forks makes resolution quadratic.
 	if len(candidates) == 1 {
 		return candidates[0], nil, nil, nil
@@ -165,9 +166,11 @@ func pickPrimary(r reader, candidates []candidate, parent *State) (_ candidate, 
 			best = i
 		}
 	}
-	mutual = map[types.Hash]bool{}
+	mutual = map[types.Hash]*branchKeys{}
 	for i := range candidates {
-		mutual[candidates[i].hash] = i != best && (cycle || undone(i, best) && undone(best, i))
+		if i != best && (cycle || undone(i, best) && undone(best, i)) {
+			mutual[candidates[i].hash] = &keys[i]
+		}
 	}
 	return candidates[best], mutual, &keys[best], nil
 }

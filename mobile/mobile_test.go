@@ -539,6 +539,26 @@ func TestTheCoreRoutesTheNetworksPrefixesOnceKnown(t *testing.T) {
 	}
 }
 
+// No subnet route of one network takes what another of the phone's claims,
+// IPv4 it yields to a lower slot too: the hub asks the lower slot first.
+func TestASubnetLeavesThePhonesOtherNetworks(t *testing.T) {
+	c := &Core{logf: t.Logf, nets: map[int]*network{}}
+	low, high := &network{c: c, slot: 0, coverChanged: func() error { return nil }},
+		&network{c: c, slot: 1, coverChanged: func() error { return nil }}
+	st := sampleStatus()
+	st.V4Claims = []netip.Prefix{netip.MustParsePrefix("10.7.0.0/24")}
+	st.HostConflict = &ipc.HostConflict{Instance: 0}
+	high.follow(st)
+	c.nets[0], c.nets[1] = low, high
+	want := []netip.Prefix{st.V4Claims[0], types.ULA(st.Network)}
+	if got := low.otherOverlays(); !slices.Equal(got, want) {
+		t.Errorf("slot 0 leaves %v to the others, want %v", got, want)
+	}
+	if got := high.otherOverlays(); len(got) != 0 {
+		t.Errorf("slot 1 leaves %v, of no other network", got)
+	}
+}
+
 // Failed and slow lookups are counted and kept, with their names, and a
 // lookup answered at once is only counted.
 func TestTheResolversLookupsAreDiagnosed(t *testing.T) {

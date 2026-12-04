@@ -366,7 +366,7 @@ func TestHostScannersReadTheAppsInterfaces(t *testing.T) {
 		return []netmon.Interface{
 			ifc("phonelo", up|net.FlagLoopback, "127.0.0.1/8"),
 			ifc("phonewlan", up, "192.168.77.23/24"),
-			ifc("phonedown", 0, "10.77.0.5/16"),
+			ifc("phonedown", 0, "10.77.0.5/16", "20.0.0.5/32"),
 			ifc("juist77", up, "100.77.0.1/32", "fd77::1/64"),
 		}, nil
 	})
@@ -383,7 +383,7 @@ func TestHostScannersReadTheAppsInterfaces(t *testing.T) {
 	if want := pfx("192.168.77.0/24", "10.77.0.0/16"); !slices.Equal(nets, want) {
 		t.Errorf("attached's networks = %v, want %v", nets, want)
 	}
-	if want := []netip.Addr{netip.MustParseAddr("192.168.77.23"), netip.MustParseAddr("10.77.0.5")}; !slices.Equal(hosts, want) {
+	if want := []netip.Addr{netip.MustParseAddr("192.168.77.23"), netip.MustParseAddr("10.77.0.5"), netip.MustParseAddr("20.0.0.5")}; !slices.Equal(hosts, want) {
 		t.Errorf("attached's hosts = %v, want %v", hosts, want)
 	}
 }

@@ -54,8 +54,8 @@ proxy.
   out, so that the relays are measured by HTTPS, their names on 443 first,
   until the device's link changes; the relays' own STUN ports still tell it its public address
   where they answer. The device stays homeless until a relay is measured,
-  and goes homeless after two reports without them that measured nothing,
-  as no STUN server is there to be taken for the nearest region; where
+  and goes homeless after two reports without them that measured nothing;
+  where
   HTTPS reaches none either, with the relays' names first where there are
   any, as with the relays down, it goes homeless at once and the STUN
   servers come back, to be left out again no sooner than 25 s later,
@@ -153,4 +153,4 @@ not the lead.
 ## The threat model
 
 What changes is in [02-threat-model.md](02-threat-model.md), weaknesses 5
-and 15. The change is audit scope (M35).
+and 15. The change is audit scope (M37).

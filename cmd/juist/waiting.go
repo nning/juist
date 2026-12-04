@@ -312,6 +312,14 @@ func (a *app) approveOne(auth *log.Authority, w *waitingChange) error {
 		a.printf("  not approved\n")
 		return nil
 	}
+	// The log may have moved on while the person was asked.
+	if auth, err = a.freshLog(); err != nil {
+		return err
+	}
+	if err := a.checkApplicable("the change", auth, &w.aum); err != nil {
+		a.warn("%v", err)
+		return nil
+	}
 	a.renewed(auth, w)
 	if a.now().Unix() >= w.expires {
 		a.printf("  expired before you answered; not approved\n")

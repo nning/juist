@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/nning/juist/types"
 )
@@ -228,6 +229,16 @@ func TestEveryStringOfAReplyIsPrintableText(t *testing.T) {
 		t.Fatalf("%d events, then %v", len(events), err)
 	}
 	checkPrintable(t, "an event", events[0])
+}
+
+// A name this build writes into a record prints as it is, so it shows as
+// what was approved; one an earlier build wrote is printed through Printable.
+func TestANameJuistWritesIsPrintableAsItIs(t *testing.T) {
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		if s := "a" + string(r) + "b"; printable(s) != s && types.ValidateNewName(s) == nil {
+			t.Errorf("ValidateNewName(%+q) = nil, printable changes it", s)
+		}
+	}
 }
 
 // What a helper takes from the daemon, and the status page it serves the

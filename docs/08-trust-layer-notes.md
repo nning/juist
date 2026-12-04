@@ -69,7 +69,10 @@ in [02-threat-model.md](02-threat-model.md).
 - **Sizes.** `MaxRecordSize` (4 MiB) and `MaxFrameSize` (8 MiB); a records
   frame keeps 2 MiB beside its records, a lease takes up to 4 KiB, a catch-up
   message 8 KiB. A member's public names and published labels take at most
-  2048 bytes between them, so a checkpoint at `MaxNodes` fits.
+  2048 bytes between them, so a checkpoint at `MaxNodes` fits. Before it is
+  decoded, an input may hold one array element per 16 bytes of its limit and
+  one null element per 1024, so that one-byte elements cannot each decode
+  into a 32-byte key; a checkpoint at the caps uses about a quarter of that.
 - **Still classical, on purpose:** the DHT's BEP 44 item key (it guards
   liveness alone), WireGuard's static keys (a pair's preshared key holds),
   the relay's certificate and a host's forward proof (a relay is trusted for
@@ -140,8 +143,17 @@ ever change the network again.
 overlay. The exact default route is the one exemption, legal only with the
 `exit` role; see "Default routes" below.
 
-**Names are checked for control and bidi-formatting characters** once, at
-admission, rather than escaped at every print site.
+**What a record may hold is not tightened without a schema.** A log takes
+every record an earlier build at its schema wrote, or a store holding one
+stops opening and devices on mixed builds stop following each other. Stricter
+rules apply where a record is written: `Builder.Writes` refuses a name ipc's
+`printable` would change (Unicode Cc, Cf, Zl, Zp, surrounding Unicode space),
+an encryption key nothing can be sealed to, and a policy test of a member or
+an address by an exit node, unless the state holds it already, in whatever
+place; `juist approve` signs no record that fails it, and on a machine without
+the network none that fails it with nothing held. Logs hold such names from
+builds before M34, so the CLI prints every name from a record through
+`printable`. Look-alike letters still pass.
 
 ## Fork choice, and what it refuses to decide
 
@@ -171,12 +183,27 @@ by: an admin key that signed it removed, or, without the keys removed, its
 votes short of a quorum raised or of a holder's votes lowered. Otherwise the
 keys a raise stripped could sign a removal beside it and draw its epoch
 secret until it sorts lower. Two keys removing each other at once alarm,
-and so do siblings that each lose so, until the lost removal is in effect.
-A revocation on a branch that loses so, standing only by what the winner
-withdraws, is lost, not named to be redone. This weighing is not tied to a
-schema: builds from before M32 weigh it against the best branch so far
-alone, and builds from before M33 by removed keys alone, so until every
-device runs a later one they can follow another head here.
+and so do siblings that each lose so: the rules below name a head, which
+nothing trusts. What such a branch withdraws is settled only by the chain
+taken without its records that stand only by that authority (`clean` in
+`resolve`): a key the lost branch removes clears nothing by removing its
+remover and then itself, nor does a key it adds or a quorum it lowers. A
+key neither branch removes redoes the lost removal; where none is left,
+as with two admin keys, the alarm stays for good
+([02-threat-model.md](02-threat-model.md), residual weakness 21).
+A record on a branch that loses to one sibling so, standing only by what
+the winner withdraws, is lost: a revocation is not named to be redone, and
+a change the chain cannot take raises no alarm. This weighing is not tied
+to a schema: builds from before M32 weigh it against the best branch so far
+alone, builds from before M33 by removed keys alone, and builds from before
+M34 settle such a fork by any state of the chain, so until every device
+runs a later one they can follow or trust another head here.
+
+**A log resolves 64 branches off its chain** and 4096 records on them
+(`maxOrphanBranches`, `maxOrphanRecords`), counted from its anchor; a batch
+that would pass either is refused whole. A branch takes a quorum at its
+parent to sign, so only keys that were one can fill the bound: residual
+weakness 21.
 
 **Checkpoints past the fork outrank what lies below them.** Among the branches
 the rule above leaves, one holding a checkpoint with another after it beats
@@ -184,7 +211,8 @@ one that does not: devices may have compacted to the first, and refuse what
 hangs below it, a change released late after gathering votes among them. A
 revocation that loses so is named to be redone as any other. Checkpoints
 minted by keys that lost their quorum do not count, since that branch is out
-first. What remains is [02-threat-model.md](02-threat-model.md), residual
+first, on a device that holds their removal; one that does not can compact
+onto them and then refuses the removal (residual weakness 21). What remains is [02-threat-model.md](02-threat-model.md), residual
 weakness 14: a change released below two checkpoints that withdraws
 authority the chain past it stood on wins where devices did not compact.
 
@@ -244,8 +272,18 @@ fork choice waits to be redone. A hello's head is unsigned, so a lying member
 can make devices compact early; a device further behind than the kept chain is
 invited again by a link naming its admin, which moves its log to the invite's
 chain (`Authority.Rebase`) only where that chain's anchor carries a quorum of
-the admins the log trusts and is at a later epoch. A typed code never replaces
-a log, since the device answering it could hand over a chain of its own.
+the admins the log trusts, is itself at a later epoch than any the log has
+held, and gives admin keys no vote the log's own state does not: every key
+it names is an admin key there, of the same person, with no more votes and
+needing no fewer of the person's keys, and its quorum is no lower. Under a
+fork or rollback alarm no log rebases, since the state it would judge the
+anchor by may be a removed key's branch. The log does not remember the keys it removed, and removing one moves
+no epoch, so a key the anchor adds could be one removed beside it; with the
+rule, the first record past the anchor needs a quorum of the log's own
+admins. A device that missed no change of the group secret below that
+anchor, or missed an admin key added, votes raised or the quorum lowered,
+starts over with `juist reset`. A typed code never replaces a log, since the
+device answering it could hand over a chain of its own.
 
 **The epoch floor** is the highest epoch adopted, never lowered. A chain that
 resolves below it is stored but held under a *rollback alarm*, derived from what
@@ -273,7 +311,10 @@ Cost: **1168 bytes per member per epoch**, so an epoch bump or checkpoint on a
 below.
 
 A node's recipient key is **two fields** (`X25519`, `MLKEM`), each validated as
-the key it is; the ML-KEM half also feeds the per-pair preshared key. Each
+the key it is where a record is written (`RecipientKey.Sealable`); the log
+takes a member's pair where neither half is zero, as builds before M34 wrote,
+and checks an admin's ML-KEM half too. The ML-KEM half also feeds the
+per-pair preshared key. Each
 epoch's secret is **fresh randomness**, not derived from the last, so an admin
 can rekey holding only a signing key, which keeps group secrets off admin
 devices.
@@ -349,7 +390,7 @@ so a field a schema adds to the wire goes only to a peer whose announced schema
 reads it. Every member announces the newest schema its build implements, and
 `juist devices` shows a live member announcing an older one.
 
-Open, for M36: nothing says before an upgrade which members it would strand,
+Open, for M38: nothing says before an upgrade which members it would strand,
 or stops an admin authoring one too early.
 
 ## The freeze: what the fan-out measurement decided
@@ -381,7 +422,8 @@ What each decision binds:
 - **A ciphersuite identifier: taken.** `EpochRecord.Suite` /
   `Snapshot.EpochSuite`, zero (`SuiteHybridX25519MLKEM768`) and omitted today.
   An unknown suite is rejected, since `SealedSecretSize` is per suite. It exists
-  for a more compact hybrid; dropping the hybrid is not on the table.
+  for another hybrid (M36 plans `MLKEM1024P384`); dropping the hybrid is not
+  on the table.
 
 **The size constraint that outlives the freeze.** A records frame is bounded by
 bytes, not only by count: `MaxRecordsPerFrame` epoch records exceed
@@ -401,17 +443,22 @@ Records are content-addressed and every read checks the bytes still hash to the
 name, catching bit rot and editing alike.
 
 The anchor and floors are fsynced before anything acts on them. Records are
-staged and fsynced before any is renamed into place; a crash between renames
-leaves records whose parent is missing, which resolution ignores and the sender
-offers again. `Inform` re-resolves from storage after writing, so the floor is
-never raised above what storage can reproduce.
+staged and fsynced before any is renamed into place, and the batch is
+journaled before the first rename; a batch cut short by a crash or an error is
+finished by the next open or write, since part of one can resolve below the
+floor the whole clears. The journal relies on the filesystem making a new
+file's name durable with its fsync, as ext4, XFS, btrfs, ZFS, f2fs and APFS do;
+on one that does not, a power cut can leave a store that refuses to open until
+`batch` is removed. `Inform` re-resolves from storage after writing, so the
+floor is never raised above what storage can reproduce.
 
 Corruption makes the store refuse to open, naming the file; it never repairs
 itself or re-genesises, which would turn a disk fault into two histories. A
-store directory writable by group or other is refused, since it would let
-anyone lower the ratchets.
+store directory or records directory writable by group or other is refused,
+since it would let anyone lower the ratchets or delete records.
 
-Every temporary-file prefix a crash can leave is swept on open, and a test
+Every temporary-file prefix a crash can leave in the records directory is
+skipped on open and swept by the next write, and a test
 covers every prefix the package can produce: an unrecognized leftover would
 otherwise read as corruption after an ordinary power loss.
 
@@ -535,6 +582,10 @@ A `Disable` record reveals a break-glass secret and ends the network (M12):
   cannot upgrade first.
 - **It disables, it never recovers.** Every relaying member reads the secret,
   so a record granting authority could be reissued by any of them.
+- **Nothing bounds how many are stored.** Once the secret is out, any holder
+  of the group secret can have every device that still syncs store disable
+  records hanging from any hash, and none is compacted away; the network has
+  ended, so this costs disk and each resolution's time alone.
 
 ## Default routes
 

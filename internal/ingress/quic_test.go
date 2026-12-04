@@ -24,6 +24,7 @@ import (
 	"golang.org/x/time/rate"
 
 	"github.com/nning/juist/internal/proxyproto"
+	"github.com/nning/juist/internal/quicinitial"
 	"github.com/nning/juist/ipc"
 )
 
@@ -903,6 +904,107 @@ func TestConnectionsJoinOneAfterAnother(t *testing.T) {
 		}
 		conn.CloseWithError(0, "")
 		time.Sleep(100 * time.Millisecond)
+	}
+	if err := echoOn(ctx, first); err != nil {
+		t.Errorf("the first connection: %v", err)
+	}
+}
+
+// Initials to a waiting flow's connection that do not decrypt end the flow,
+// and each is within the rate of Initials decrypted: past it, the flow
+// ends as well, nothing decrypted.
+func TestInitialsThatDoNotDecryptEndTheirFlow(t *testing.T) {
+	_, pt := quicTargetTelling(t, "immich.pub.example.org", false)
+	src := &source{p: &ipc.Published{Names: []ipc.PublishedTarget{pt}}}
+	pc, in := startQUIC(t, src, Options{helloTimeout: time.Minute})
+	initials := firstInitials(t, "immich.pub.example.org")
+	junk := slices.Clone(initials[0])
+	junk[200] ^= 0xff
+	q := in.quic.Load()
+	flowOf := func(client netip.AddrPort) *flow {
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		return q.flows[client]
+	}
+	for _, limited := range []bool{false, true} {
+		c, err := net.DialUDP("udp", nil, pc.LocalAddr().(*net.UDPAddr))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		client := c.LocalAddr().(*net.UDPAddr).AddrPort()
+		if _, err := c.Write(initials[0]); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "a flow waiting for the rest of its hello", func() bool { return flowOf(client) != nil })
+		if flowOf(client).spliced() {
+			t.Fatal("the hello fits one datagram")
+		}
+		if limited {
+			q.mu.Lock()
+			q.inAll = rate.NewLimiter(0, 0)
+			q.mu.Unlock()
+			if _, err := c.Write(initials[1]); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(100 * time.Millisecond)
+			if flowOf(client).spliced() {
+				t.Fatal("past the rate, the rest of the hello was decrypted")
+			}
+		}
+		for range 2 * heldDatagrams {
+			if _, err := c.Write(junk); err != nil {
+				t.Fatal(err)
+			}
+		}
+		waitFor(t, fmt.Sprintf("the flow ended, past the rate %v", limited), func() bool { return flowOf(client) == nil })
+	}
+}
+
+// appending is a client's socket that appends more to each Initial it
+// sends once on.
+type appending struct {
+	net.PacketConn
+	on   atomic.Bool
+	more []byte
+}
+
+func (a *appending) WriteTo(p []byte, addr net.Addr) (int, error) {
+	if a.on.Load() && quicinitial.IsInitial(p) {
+		_, err := a.PacketConn.WriteTo(append(slices.Clone(p), a.more...), addr)
+		return len(p), err
+	}
+	return a.PacketConn.WriteTo(p, addr)
+}
+
+// A connection from a spliced flow's socket whose Initial does not parse,
+// though its target would take it, is not passed to the flow's target.
+func TestAnInitialThatDoesNotParseJoinsNoFlow(t *testing.T) {
+	_, a := quicTarget(t, "a.pub.example.org")
+	src := &source{p: &ipc.Published{Names: []ipc.PublishedTarget{a}}}
+	pc, _ := startQUIC(t, src, Options{})
+	sock, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sock.Close()
+	// A truncated long header, which the target drops and keeps the rest.
+	conn := &appending{PacketConn: sock, more: []byte{0xc0, 0, 0, 0, 1}}
+	tr := &quic.Transport{Conn: conn}
+	defer tr.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	first, err := dialOn(ctx, tr, pc.LocalAddr(), "a.pub.example.org")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.CloseWithError(0, "")
+	conn.on.Store(true)
+	short, cancel2 := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel2()
+	if second, err := dialOn(short, tr, pc.LocalAddr(), "secret.example.org"); err == nil {
+		second.CloseWithError(0, "")
+		t.Error("an unpublished name reached the target through the flow")
 	}
 	if err := echoOn(ctx, first); err != nil {
 		t.Errorf("the first connection: %v", err)

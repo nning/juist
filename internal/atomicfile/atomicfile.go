@@ -7,14 +7,19 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 )
+
+// tempInfix sits between a file's name and the random part of the name of
+// Write's temporary file for it.
+const tempInfix = ".tmp-"
 
 // Write replaces path with b at mode perm, through a temporary file created
 // exclusively beside it, so nothing planted in the directory is written
 // through; the file is synced before the rename, the directory after it.
 func Write(path string, b []byte, perm fs.FileMode) (err error) {
 	dir := filepath.Dir(path)
-	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
+	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+tempInfix+"*")
 	if err != nil {
 		return err
 	}
@@ -40,6 +45,31 @@ func Write(path string, b []byte, perm fs.FileMode) (err error) {
 		return err
 	}
 	return SyncDir(dir)
+}
+
+// TempFor reports the name of the file that a temporary file of Write's,
+// named name, was to replace.
+func TempFor(name string) (string, bool) {
+	i := strings.LastIndex(name, tempInfix)
+	if !strings.HasPrefix(name, ".") || i < 2 {
+		return "", false
+	}
+	return name[1:i], true
+}
+
+// Sweep removes, as far as it can, what Writes to path cut short by a crash
+// left beside it. Only path's one writer may call it, and not while it writes.
+func Sweep(path string) {
+	dir, base := filepath.Dir(path), filepath.Base(path)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if target, ok := TempFor(e.Name()); ok && target == base && e.Type().IsRegular() {
+			_ = os.Remove(filepath.Join(dir, e.Name()))
+		}
+	}
 }
 
 // SyncDir makes renames and creations in dir durable: without it a file's

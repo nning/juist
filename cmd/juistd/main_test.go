@@ -389,3 +389,15 @@ func TestMembersMarksAServiceMembersServices(t *testing.T) {
 		t.Errorf("--members alone: %v", err)
 	}
 }
+
+// juistd drops ALL_PROXY before anything dials a relay.
+func TestRunIgnoresTheEnvironmentsSOCKSProxy(t *testing.T) {
+	t.Setenv("ALL_PROXY", "socks5://127.0.0.1:1")
+	t.Setenv("all_proxy", "socks5://127.0.0.1:1")
+	if err := run(context.Background(), []string{"--help"}, io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if os.Getenv("ALL_PROXY") != "" || os.Getenv("all_proxy") != "" {
+		t.Error("ALL_PROXY kept")
+	}
+}

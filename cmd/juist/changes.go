@@ -334,7 +334,7 @@ func (a *app) checkApplicable(path string, auth *log.Authority, aum *types.AUM) 
 	parent := -1
 	for i := range chain {
 		if chain[i].SigHash() == aum.SigHash() {
-			return errInLog
+			return fmt.Errorf("%s: %w", path, errInLog)
 		}
 		if chain[i].Hash() == *aum.Prev {
 			parent = i
@@ -353,6 +353,9 @@ func (a *app) checkApplicable(path string, auth *log.Authority, aum *types.AUM) 
 	}
 	if _, err := auth.Builder().Check(aum); err != nil {
 		return fmt.Errorf("%s does not apply; not signed: %v", path, err)
+	}
+	if err := auth.Builder().Writes(aum); err != nil {
+		return fmt.Errorf("%s: %s; not signed", path, strings.TrimPrefix(err.Error(), "log: "))
 	}
 	return nil
 }
@@ -502,8 +505,9 @@ func (a *app) checkpointIfDue() {
 	}
 }
 
-// unsettled refuses a checkpoint of a log under an alarm, here or in juistd:
-// devices compact to it, after which what the alarm is about is out of reach.
+// unsettled refuses an admission or a checkpoint of a log under an alarm,
+// here or in juistd: devices compact to a checkpoint, after which what the
+// alarm is about is out of reach.
 func unsettled(n node, auth *log.Authority) error {
 	var st *ipc.Status
 	if d := daemonOf(n); d != nil {
@@ -512,29 +516,7 @@ func unsettled(n node, auth *log.Authority) error {
 			return err
 		}
 	}
-	return unsettledWith(st, auth)
-}
-
-// unsettledWith is [unsettled] by juistd's status st, nil where none runs.
-func unsettledWith(st *ipc.Status, auth *log.Authority) error {
-	switch {
-	case st == nil:
-	case st.Alarm != "":
-		return fmt.Errorf("the log is under an alarm: %s", st.Alarm)
-	case st.SchemaAlarm != "":
-		return fmt.Errorf("the log is under an alarm: %s", st.SchemaAlarm)
-	}
-	switch {
-	case auth.Disabled() != nil:
-		return auth.Disabled()
-	case auth.Alarm() != nil:
-		return auth.Alarm()
-	case auth.Rollback() != nil:
-		return auth.Rollback()
-	case auth.SchemaAlarm() != nil:
-		return auth.SchemaAlarm()
-	}
-	return nil
+	return govern.Unsettled(st, auth)
 }
 
 // checkpointDue reports whether chain, anchor first, holds a checkpoint's

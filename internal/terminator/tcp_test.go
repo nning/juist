@@ -55,6 +55,12 @@ func speaker(t *testing.T) (string, chan []byte) {
 // port of 127.0.0.1, which an ingress at 127.0.0.1 reaches.
 func startTCP(t *testing.T, to string, proxy bool) (*source, ipc.PublishedTarget, string) {
 	t.Helper()
+	return startTCPWith(t, to, proxy, 0)
+}
+
+// startTCPWith is startTCP with maxConns its bound, the default where 0.
+func startTCPWith(t *testing.T, to string, proxy bool, maxConns int) (*source, ipc.PublishedTarget, string) {
+	t.Helper()
 	probe, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +75,8 @@ func startTCP(t *testing.T, to string, proxy bool) (*source, ipc.PublishedTarget
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = Serve(ctx, Options{Serving: src.serving, Poll: 10 * time.Millisecond, GetCertificate: selfSigned(t)})
+		_ = Serve(ctx, Options{Serving: src.serving, Poll: 10 * time.Millisecond, GetCertificate: selfSigned(t),
+			MaxConns: maxConns})
 	}()
 	t.Cleanup(func() { cancel(); <-done })
 	<-src.asked
@@ -127,6 +134,30 @@ func TestANamePublishedByTCPIsPassedAsItIs(t *testing.T) {
 			t.Errorf("from %s, the client got %q back, %v", from, line, err)
 		}
 	}
+}
+
+// Connections from ingresses take half the bound at most, so that strangers
+// behind them leave members room for their own.
+func TestIngressesLeaveMembersRoom(t *testing.T) {
+	from := member(t)
+	to, _ := speaker(t)
+	_, _, addr := startTCPWith(t, to, false, 8)
+	served := 0
+	for range 8 {
+		c, err := (&net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP("127.0.0.1")}}).Dial("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+		if line, _ := bufio.NewReader(c).ReadString('\n'); line == "hello\n" {
+			served++
+		}
+	}
+	if served != 4 {
+		t.Errorf("%d of 8 connections from the ingress served, want 4", served)
+	}
+	dialFrom(t, addr, from, nil)
 }
 
 // Where the name asks for it, the service learns the client an ingress's

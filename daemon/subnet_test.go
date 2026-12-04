@@ -143,6 +143,39 @@ func TestASubnetIsLeftOutWhereItMustBe(t *testing.T) {
 	}
 }
 
+// A subnet over what another juist network on the host uses is not routed:
+// the lower instance's table is asked first, so it would take the host's
+// traffic for that network.
+func TestASubnetLeavesAnotherNetworksOverlay(t *testing.T) {
+	other := types.ULA(types.Hash{0x42})
+	member := types.Addr6(types.Hash{0x42}, types.Identity{1})
+	held := func(int, string) ([]conn.Holding, error) {
+		return []conn.Holding{{Instance: 1, Device: "juist1", Prefixes: []netip.Prefix{
+			netip.PrefixFrom(member, 128), netip.MustParsePrefix("10.7.0.5/32")}}}, nil
+	}
+	for _, tc := range []struct {
+		route netip.Prefix
+		why   string
+	}{
+		{other, "another network on this host uses it"},
+		{netip.PrefixFrom(other.Addr(), 64), "another network on this host uses it"},
+		{netip.MustParsePrefix("fd00:50::/64"), ""},
+	} {
+		t.Run(tc.route.String(), func(t *testing.T) {
+			f := subnetFixture(t, 1, -1, []netip.Prefix{tc.route}, func(o *Options) { o.HostHoldings = held })
+			f.learnRouter(t, f.nw.devices[1], 7001, true)
+			if err := f.d.Reconcile(); err != nil {
+				t.Fatal(err)
+			}
+			got := f.peerSubnets(t, f.nw.devices[1])
+			if r := f.subnetRoute(t, tc.route.String()); r.Why != tc.why || r.InUse != (tc.why == "") ||
+				(len(got) == 0) != (tc.why != "") {
+				t.Errorf("the router carries %v; the status says %+v", got, r)
+			}
+		})
+	}
+}
+
 // A router naming no epoch routes nothing for this device and is given no
 // preshared key: its tunnel carries juist's own traffic alone, which seals
 // itself.

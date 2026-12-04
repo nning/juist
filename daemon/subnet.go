@@ -62,11 +62,14 @@ func (d *Daemon) planSubnets(s snapshot, fresh bool, held map[types.Identity]gos
 
 	// Only where a member routes some subnet: the host's routes may be a
 	// full table.
-	var host []netip.Prefix
+	var host, others []netip.Prefix
 	if !off && slices.ContainsFunc(s.members, func(n types.NodeRecord) bool {
 		return n.Identity != d.self && len(n.SubnetRoutes()) > 0
 	}) {
 		host = d.manager.HostRoutes()
+		if d.otherOverlays != nil {
+			others = d.otherOverlays()
+		}
 	}
 	for _, n := range s.members {
 		if n.Identity == d.self || !s.live[n.Identity] {
@@ -77,6 +80,7 @@ func (d *Daemon) planSubnets(s snapshot, fresh bool, held map[types.Identity]gos
 		for _, pfx := range n.SubnetRoutes() {
 			r := ipc.SubnetRoute{Prefix: pfx, Router: n.Identity, Name: n.Name}
 			parts := allowedRoutes(s.view, n.Identity, pfx)
+			parts, foreign := apart(parts, others)
 			switch {
 			case off:
 				r.Why = "subnets are off on this device"
@@ -92,8 +96,10 @@ func (d *Daemon) planSubnets(s snapshot, fresh bool, held map[types.Identity]gos
 				r.Why = "its router's operator has not agreed to route it"
 			case notPQ(named[i].stage):
 				r.Why = "its router " + errNotPQ
-			case len(parts) == 0:
+			case len(parts) == 0 && len(foreign) == 0:
 				r.Why = "the access policy passes none of it to this device"
+			case len(parts) == 0:
+				r.Why = "another network on this host uses it"
 			default:
 				var left, kept, wider []netip.Prefix
 				for _, part := range parts {
@@ -110,7 +116,10 @@ func (d *Daemon) planSubnets(s snapshot, fresh bool, held map[types.Identity]gos
 				default:
 					r.InUse = true
 				}
-				if r.InUse && (len(parts) != 1 || parts[0] != pfx) {
+				if r.InUse && len(foreign) > 0 {
+					r.Why = strings.TrimPrefix(r.Why+"; ", "; ") + "but for " + joinPrefixes(foreign) +
+						", which another network on this host uses"
+				} else if r.InUse && (len(parts) != 1 || parts[0] != pfx) {
 					r.Why = strings.TrimPrefix(r.Why+"; ", "; ") + "the access policy passes " + joinPrefixes(parts) + " alone"
 				}
 				carried = append(carried, left...)
@@ -153,6 +162,58 @@ func without(pfx netip.Prefix, host []netip.Prefix) (left, kept, wider []netip.P
 	ks, _ := k.IPSet()
 	return l.Prefixes(), ks.Prefixes(), wider
 }
+
+// apart is parts less others, and what of parts others hold.
+func apart(parts, others []netip.Prefix) (left, held []netip.Prefix) {
+	if len(others) == 0 || len(parts) == 0 {
+		return parts, nil
+	}
+	var p, o netipx.IPSetBuilder
+	for _, x := range parts {
+		p.AddPrefix(x)
+	}
+	for _, x := range others {
+		o.AddPrefix(x)
+	}
+	taken, _ := o.IPSet()
+	all, _ := p.IPSet()
+	p.RemoveSet(taken)
+	rest, _ := p.IPSet()
+	var h netipx.IPSetBuilder
+	h.AddSet(all)
+	h.Intersect(taken)
+	both, _ := h.IPSet()
+	return rest.Prefixes(), both.Prefixes()
+}
+
+// otherOverlaysOf is [Options.OtherOverlays], or else the unique-local /48
+// of every address another instance on the host holds: a network's overlay
+// IPv6 is such a /48 whole.
+func otherOverlaysOf(opts Options) func() []netip.Prefix {
+	if opts.OtherOverlays != nil || opts.HostHoldings == nil {
+		return opts.OtherOverlays
+	}
+	return func() []netip.Prefix {
+		held, err := opts.HostHoldings(opts.Instance, opts.TunName)
+		if err != nil {
+			return nil
+		}
+		var out []netip.Prefix
+		for _, h := range held {
+			for _, p := range h.Prefixes {
+				if p.IsSingleIP() && overlayULAs.Contains(p.Addr()) {
+					if ula, _ := p.Addr().Prefix(48); !slices.Contains(out, ula) {
+						out = append(out, ula)
+					}
+				}
+			}
+		}
+		return out
+	}
+}
+
+// overlayULAs holds every network's overlay /48, [types.ULA].
+var overlayULAs = netip.MustParsePrefix("fd00::/8")
 
 func joinPrefixes(ps []netip.Prefix) string {
 	s := ""

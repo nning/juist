@@ -60,8 +60,8 @@ Zeigst du auf das Symbol, siehst du die ersten Zeilen von `juist status`.
 - Wovor `juist health` warnt, falls es etwas gibt.
 
 Auf einem Gerät in [mehreren Netzen]({{< relref "docs/networks" >}}) hat das Menü
-ein Untermenü je Netz. Eine Warnung von `juist health`, die vorher nicht da
-war, oder ein Alarm kommt außerdem als Benachrichtigung.
+ein Untermenü je Netz. Ein Alarm kommt außerdem als Benachrichtigung; wovor
+`juist health` warnt, zeigen nur das Symbol und das Menü.
 
 ## Wer umschalten darf
 

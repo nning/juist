@@ -118,7 +118,7 @@ previous key alone.
 [Tailscale](https://tailscale.com/blog/how-tailscale-works) is a mesh VPN
 on WireGuard, with a coordination server run by Tailscale Inc. Its client is
 [open source](https://github.com/tailscale/tailscale) under the BSD-3-Clause
-licence. juist includes parts of that client, pinned to version 1.104.0:
+licence. juist includes parts of that client, pinned to version 1.106.1:
 
 - **magicsock and disco** find a direct path between two devices and get
   through NAT. Tailscale explains how in

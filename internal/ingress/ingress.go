@@ -172,7 +172,7 @@ func Serve(ctx context.Context, tlsLn, httpLn net.Listener, o Options) error {
 	if httpLn != nil {
 		srv := &http.Server{Handler: http.HandlerFunc(in.redirect), ReadHeaderTimeout: 5 * time.Second,
 			ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: o.httpIdle,
-			ErrorLog: log.New(io.Discard, "", 0)}
+			MaxHeaderBytes: 16 << 10, ErrorLog: log.New(io.Discard, "", 0)}
 		ln := perSource{Listener: httpLn, sources: admit.HostsAndSites(o.MaxPerSource)}
 		wg.Go(func() { _ = srv.Serve(netutil.LimitListener(ln, o.MaxConns)) })
 		context.AfterFunc(ctx, func() { srv.Close() })

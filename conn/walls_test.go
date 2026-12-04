@@ -116,8 +116,9 @@ func TestAWalledNodeSendsToItsOwnHome(t *testing.T) {
 	if err := a.mgr.SetPeers([]Peer{atP, atQ}); err != nil {
 		t.Fatal(err)
 	}
+	// The peers' state follows the walls a moment later.
 	waitUntil(t, 45*time.Second, "a walled node homed at the relay it reaches", func() bool {
-		return a.mgr.HomeRelay() == 8 && walledOff(a)
+		return a.mgr.HomeRelay() == 8 && walledOff(a) && homeOf(a, p) == 8
 	})
 	if got := homeOf(a, p); got != 8 {
 		t.Errorf("a peer homed at the relay out of reach is sent to at %d, want this node's home", got)

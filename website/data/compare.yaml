@@ -64,8 +64,11 @@ groups:
     rows:
       - en: Tunnel traffic recorded today stays unreadable
         de: Heute mitgeschnittener Tunnelverkehr bleibt unlesbar
-        marks: ynnpnnnnnnp
+        marks: ypnpnnnnnnp
         notes:
+          tailscale:
+            en: Between clients from version 1.106 on, unless the coordination server turns it off.
+            de: Zwischen Clients ab Version 1.106, sofern der Koordinationsserver es nicht abschaltet.
           netbird:
             en: With Rosenpass, an experimental option, not on phones.
             de: Mit Rosenpass, einer experimentellen Option, nicht auf Handys.

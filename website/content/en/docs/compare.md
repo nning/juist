@@ -32,8 +32,9 @@ Four things set juist apart from every other mesh here:
 - **Post-quantum throughout.** Every tunnel mixes in a key a quantum
   computer cannot recover, and every change to the network is signed with
   ML-DSA. None of the others signs its members that way. Of the other meshes,
-  only NetBird offers post-quantum tunnels, as an experimental option; plain
-  WireGuard gets them from a preshared key you set by hand.
+  Tailscale makes its tunnels post-quantum between clients from version 1.106
+  on, NetBird offers it as an experimental option, and plain WireGuard gets
+  it from a preshared key you set by hand.
 
 ## At a glance {#overview}
 
@@ -54,8 +55,9 @@ knows every device and hands out the keys, so whoever controls it could add a
 device of their own. [Tailnet Lock](https://tailscale.com/kb/1226/tailnet-lock)
 closes that gap: devices accept a new key only if a key you hold has signed
 it. Removing a device and spreading the change still go through the server.
-Its tunnels are not post-quantum: it sets no preshared key and lets you set
-none.
+From version 1.106 on, its clients make their tunnels post-quantum with a
+hybrid ML-KEM handshake, unless the coordination server turns it off; a
+tunnel with an older client at one end is not.
 
 Tailscale's Funnel puts a local port on the internet with one command, and
 Serve shares it within the tailnet. juist's
@@ -276,7 +278,7 @@ belongs.
   [rayfish's exit nodes](https://rayfish.xyz/docs/11-exit-nodes);
   [EasyTier's magic DNS](https://easytier.rs/en/guide/network/magic-dns.html)
 - Against a quantum computer:
-  [Tailscale](https://tailscale.com/docs/concepts/post-quantum-cryptography),
+  [Tailscale 1.106](https://tailscale.com/changelog),
   [NetBird with Rosenpass](https://docs.netbird.io/client/post-quantum-cryptography),
   [ZeroTier Quantum](https://www.zerotier.com/news/rsac-2026-zerotier-launches-zerotier-quantum-the-worlds-first-end-to-end-quantum-secure-networking-platform/),
   [Nebula's request](https://github.com/slackhq/nebula/issues/1446),
@@ -292,7 +294,7 @@ belongs.
   [Nebula on layer 2](https://github.com/slackhq/nebula/issues/1452),
   [EasyTier on layer 2](https://github.com/EasyTier/EasyTier/issues/184)
 - Multicast and broadcast:
-  [Tailscale's packet filter](https://github.com/tailscale/tailscale/blob/v1.104.0/wgengine/filter/filter.go#L703)
+  [Tailscale's packet filter](https://github.com/tailscale/tailscale/blob/v1.106.1/wgengine/filter/filter.go#L703)
   and [its request for mDNS](https://github.com/tailscale/tailscale/issues/1013),
   [Headscale's answer](https://github.com/juanfont/headscale/issues/1796),
   [NetBird's request](https://github.com/netbirdio/netbird/discussions/7825),

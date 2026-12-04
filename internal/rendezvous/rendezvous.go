@@ -9,7 +9,9 @@
 // or misreport, which costs the meeting and nothing else: the items are
 // sealed under a key derived from the link's secret, so no one without the
 // link can read them or write one the other side accepts, and the enrollment
-// over the stream authenticates both ends. What the helpers learn is that
+// over the stream authenticates both ends. A device on either end's LAN at a
+// private address the other end offers can cost the meeting too: the first
+// punch naming it takes the socket. What the helpers learn is that
 // this address is meeting someone: STUN servers see the address, and DHT
 // nodes see the address store or fetch an item at a key unrelated to anything
 // else.

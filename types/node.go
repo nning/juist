@@ -180,11 +180,8 @@ func (n *NodeRecord) StaticValidate() error {
 	if n.WireGuard.IsZero() {
 		return fmt.Errorf("node %v has no WireGuard key", n.Identity.ShortString())
 	}
-	if n.X25519.IsZero() {
-		return fmt.Errorf("node %v has no X25519 key", n.Identity.ShortString())
-	}
-	if n.MLKEM.IsZero() {
-		return fmt.Errorf("node %v has no ML-KEM key", n.Identity.ShortString())
+	if n.X25519.IsZero() || n.MLKEM.IsZero() {
+		return fmt.Errorf("node %v lacks its X25519 or its ML-KEM key", n.Identity.ShortString())
 	}
 	if n.V4 != nil {
 		if err := ValidateV4(*n.V4, v4Choosable); err != nil {

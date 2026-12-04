@@ -94,7 +94,10 @@ type terminator struct {
 	o     Options
 	now   atomic.Pointer[what]
 	conns chan struct{}
-	tls   *tls.Config
+	// viaIngress are the slots of conns ingresses may take, half of them,
+	// so that strangers behind ingresses leave members room.
+	viaIngress chan struct{}
+	tls        *tls.Config
 
 	account atomic.Pointer[ipc.ACMEAccount]
 	named   published.Named[nameKey]
@@ -136,7 +139,7 @@ func Serve(ctx context.Context, o Options) error {
 	if o.Logf == nil {
 		o.Logf = func(string, ...any) {}
 	}
-	t := &terminator{o: o, conns: make(chan struct{}, o.MaxConns),
+	t := &terminator{o: o, conns: make(chan struct{}, o.MaxConns), viaIngress: make(chan struct{}, max(o.MaxConns/2, 1)),
 		listeners: map[netip.AddrPort]net.Listener{}, failed: map[netip.AddrPort]bool{}, services: map[string]*serviceConns{},
 		caaSaid: map[string]bool{}, noCert: map[string]string{}}
 	t.now.Store(&what{names: map[string]ipc.PublishedTarget{}, tcp: map[uint16]ipc.PublishedTarget{}})
@@ -479,14 +482,13 @@ func (t *terminator) accept(ctx context.Context, ap netip.AddrPort, ln net.Liste
 			t.mu.Unlock()
 			return
 		}
-		select {
-		case t.conns <- struct{}{}:
-		default:
+		release, ok := t.take(published.AddrPort(c.RemoteAddr()).Addr())
+		if !ok {
 			c.Close()
 			continue
 		}
 		go func() {
-			defer func() { <-t.conns }()
+			defer release()
 			if n, ok := t.now.Load().tcp[ap.Port()]; ok {
 				t.pass(ctx, c, n)
 			} else {
@@ -494,6 +496,33 @@ func (t *terminator) accept(ctx context.Context, ap netip.AddrPort, ln net.Liste
 			}
 		}()
 	}
+}
+
+// take holds a slot of the bound for a connection from peer, from the
+// ingresses' share where peer is an ingress, until release.
+func (t *terminator) take(peer netip.Addr) (release func(), ok bool) {
+	via := slices.Contains(t.now.Load().ingresses, peer.Unmap())
+	if via {
+		select {
+		case t.viaIngress <- struct{}{}:
+		default:
+			return nil, false
+		}
+	}
+	select {
+	case t.conns <- struct{}{}:
+	default:
+		if via {
+			<-t.viaIngress
+		}
+		return nil, false
+	}
+	return func() {
+		<-t.conns
+		if via {
+			<-t.viaIngress
+		}
+	}, true
 }
 
 // A passKey names the connections passed for a name: its port, name and

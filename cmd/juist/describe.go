@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nning/juist/conn"
 	"github.com/nning/juist/internal/names"
 	"github.com/nning/juist/internal/policy"
 	"github.com/nning/juist/ipc"
@@ -40,7 +41,7 @@ type describer struct {
 }
 
 func (d *describer) add(format string, args ...any) {
-	d.out = append(d.out, fmt.Sprintf(format, args...))
+	d.out = append(d.out, ipc.Printable(fmt.Sprintf(format, args...)))
 }
 
 // member names a member as the state knows it.
@@ -120,7 +121,15 @@ func effectSnapshot(d *describer, aum *types.AUM, state *log.State) {
 func effectAddNode(d *describer, aum *types.AUM, state *log.State) {
 	n := aum.Node
 	d.add("admits the device %q (%v)", n.Name, n.Identity.ShortString())
-	d.add("with the keys %s", keysDigest(types.NodeKeys{WireGuard: n.WireGuard, X25519: n.X25519, MLKEM: n.MLKEM}))
+	keys := keysDigest(types.NodeKeys{WireGuard: n.WireGuard, X25519: n.X25519, MLKEM: n.MLKEM})
+	if n.Signing != nil {
+		sum := sha256.Sum256(n.Signing[:])
+		keys += ", signing " + hex.EncodeToString(sum[:6])
+	}
+	d.add("with the keys %s", keys)
+	if n.Expiry != 0 {
+		d.add("expiring %s", deadline(n.Expiry))
+	}
 	if n.V4 != nil {
 		d.add("at %v", *n.V4)
 	}
@@ -189,6 +198,12 @@ func effectSetNodeRoutes(d *describer, aum *types.AUM, state *log.State) {
 			describeRoutes(aum.Grant.Routes))
 	case cur == nil && len(aum.Grant.Routes) > 0:
 		d.add("routing %v", aum.Grant.Routes)
+	}
+	for _, r := range aum.Grant.Routes {
+		if r.Bits() > 0 && (cur == nil || !slices.Contains(cur.Routes, r)) &&
+			slices.ContainsFunc(conn.Internet(true, true, nil), r.Overlaps) {
+			d.add("%v is public space: every member reaches it through %s", r, d.member(*aum.Subject))
+		}
 	}
 	if state == nil || state.Schema() < types.SchemaTakeRetired {
 		return

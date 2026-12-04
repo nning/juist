@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -220,16 +221,15 @@ func (q *quicServer) open(ap netip.AddrPort, tlsConf *tls.Config) (*quicSocket, 
 	var open atomic.Int64
 	tr := &quic.Transport{Conn: pc,
 		VerifySourceAddress: func(net.Addr) bool { return open.Load() > retryPast },
-		ConnContext: func(ctx context.Context, _ *quic.ClientInfo) (context.Context, error) {
-			select {
-			case q.t.conns <- struct{}{}:
-			default:
+		ConnContext: func(ctx context.Context, ci *quic.ClientInfo) (context.Context, error) {
+			release, ok := q.t.take(published.AddrPort(ci.RemoteAddr).Addr())
+			if !ok {
 				return nil, errors.New("terminator: too many connections")
 			}
 			open.Add(1)
 			context.AfterFunc(ctx, func() {
 				open.Add(-1)
-				<-q.t.conns
+				release()
 			})
 			return ctx, nil
 		}}
@@ -353,7 +353,8 @@ func (c *clientsConn) take(d []byte, from net.Addr) {
 
 // note has flow name client, in place of what it named before: an
 // ingress's flow socket is taken again by another flow. Past maxClients
-// those unused for 2*quicIdle go, or else the least lately used.
+// those unused for 2*quicIdle go, or else the sixteenth least lately used,
+// so that the scan is paid once in that many new flows.
 func (c *clientsConn) note(flow, client netip.AddrPort) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -361,18 +362,23 @@ func (c *clientsConn) note(flow, client netip.AddrPort) {
 		c.clients = map[netip.AddrPort]named{}
 	}
 	if _, ok := c.clients[flow]; !ok && len(c.clients) >= maxClients {
-		var oldest netip.AddrPort
-		at := time.Now()
+		type kept struct {
+			flow netip.AddrPort
+			at   time.Time
+		}
+		var all []kept
 		for k, v := range c.clients {
-			switch {
-			case time.Since(v.at) > 2*quicIdle:
+			if time.Since(v.at) > 2*quicIdle {
 				delete(c.clients, k)
-			case v.at.Before(at):
-				oldest, at = k, v.at
+			} else {
+				all = append(all, kept{k, v.at})
 			}
 		}
-		if len(c.clients) >= maxClients {
-			delete(c.clients, oldest)
+		if over := len(c.clients) - (maxClients - maxClients/16); over > 0 {
+			slices.SortFunc(all, func(a, b kept) int { return a.at.Compare(b.at) })
+			for _, k := range all[:over] {
+				delete(c.clients, k.flow)
+			}
 		}
 	}
 	c.clients[flow] = named{client: client, at: time.Now()}

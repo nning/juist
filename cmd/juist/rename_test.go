@@ -6,7 +6,60 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/nning/juist/types"
 )
+
+// A name an earlier build wrote may hold characters a terminal hides or
+// reorders; every command prints it escaped.
+func TestANameFromTheLogIsPrintedEscaped(t *testing.T) {
+	t.Parallel()
+	c := newCLI(t)
+	c.mustRun("create", "home", "--device", "laptop")
+	keys, err := c.home2().adminKeyFiles()
+	if err != nil || len(keys) != 1 {
+		t.Fatalf("admin keys: %d, %v", len(keys), err)
+	}
+	bob, err := types.GenerateIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := openLog(t, c)
+	self := auth.State().Nodes()[0].Identity
+	for _, aum := range []types.AUM{
+		{Kind: types.KindRenameNode, Subject: &self, NodeName: new("lap\u2060top")},
+		{Kind: types.KindRenameNetwork, Network: new("ho\u00adme")},
+		{Kind: types.KindAddAdminKey, Admin: &types.AdminKey{Public: bob.Public(), Votes: 1, Name: "x\u00ady",
+			Holder: "bo\u2060b", Signing: new(bob.SigningKey()), Endorsement: bob.Endorsement()}},
+	} {
+		aum.Prev = new(auth.Head())
+		if err := aum.Sign(keys[0].priv); err != nil {
+			t.Fatal(err)
+		}
+		if err := auth.Inform(aum); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, args := range [][]string{
+		{"devices"}, {"log"}, {"status"}, {"admins"}, {"network"}, {"log", "verify"},
+		{"admins", "quorum", "2", "--yes"}, {"rotate", "group-secret"}, {"admins", "require", "bo\u2060b", "1"},
+	} {
+		if out := c.mustRun(args...); strings.ContainsAny(out, "\u2060\u00ad") {
+			t.Errorf("juist %s prints a name unescaped:\n%s", strings.Join(args, " "), out)
+		}
+	}
+	held, err := openLog(t, c).Builder().SetHolder(types.HolderPolicy{Name: "bo\u2060b", Votes: 1, Needed: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(workDir(t), "holder.rec")
+	if err := writeRecordFile(file, &held); err != nil {
+		t.Fatal(err)
+	}
+	if out := c.mustRun("log", "verify", file); strings.ContainsAny(out, "\u2060\u00ad") {
+		t.Errorf("juist log verify FILE prints a name unescaped:\n%s", out)
+	}
+}
 
 // A renamed device keeps everything but its name, is found by the new one
 // and no longer by the old, and the approval says what others reach it by.

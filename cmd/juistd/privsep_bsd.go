@@ -23,8 +23,9 @@ import (
 
 // split, started as root, keeps this process as the helper that plumbs the
 // daemon's devices and runs the daemon as [runAs] says, until it exits; it
-// reports the daemon's exit code, and whether it split. Root always splits:
-// a helper's descriptor in its environment is no helper's.
+// reports the daemon's exit code, and whether it split. Root splits wherever
+// it plumbs a device, so a helper's descriptor in its environment is no
+// helper's; a service member started as root keeps root.
 func split(args []string) (int, bool) {
 	if os.Getuid() != 0 || onNoDevice(args) || slices.ContainsFunc(args, func(a string) bool {
 		return a == "-h" || a == "--help" || a == "-help" || a == "__manpage"

@@ -327,22 +327,19 @@ func TestTrayOnTheBus(t *testing.T) {
 		return s, strings.Contains(s, "  [ ] None\n  [x] fb\n")
 	})
 
-	// A new warning, found as the state changes, is a notification and a
-	// badge.
+	// A new warning, found as the state changes, is a badge, no
+	// notification.
 	os.WriteFile(filepath.Join(dir, "warnings"), []byte("warning: DNS goes around fb\n"), 0o644)
 	st = operated()
 	st.Exit.Node, st.Exit.Name = fb, "fb"
 	st.TunnelsLive, st.TunnelsDown, st.Reach[2] = 3, nil, ipc.PeerReach{Identity: pho, Live: true, Direct: true}
 	d.set(st)
-	eventually(t, "notified of the warning", func() (string, bool) {
-		select {
-		case n := <-notes:
-			return n, n == "juist: warning: DNS goes around fb"
-		default:
-			return "", false
-		}
-	})
 	eventually(t, "the warning counted", title("juist: connected, exit node fb, 1 warning"))
+	select {
+	case n := <-notes:
+		t.Errorf("notified %q", n)
+	case <-time.After(time.Second):
+	}
 
 	// Another user than the operator: the state, no members, no switches.
 	r := st.ForReader()

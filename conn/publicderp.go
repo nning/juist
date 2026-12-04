@@ -42,7 +42,7 @@ var tailscaleRegions = sync.OnceValue(func() []*tailcfg.DERPRegion {
 // publicRegionCities are where Tailscale's regions stand, by its numbers,
 // which the embedded map names r1, r2 and on.
 var publicRegionCities = map[int]string{1: "New York", 2: "San Francisco", 3: "Singapore", 4: "Frankfurt",
-	5: "Sydney", 6: "Bangalore", 7: "Tokyo", 8: "London", 9: "Dallas", 10: "Seattle", 11: "São Paulo",
+	5: "Sydney", 7: "Tokyo", 8: "London", 9: "Dallas", 10: "Seattle", 11: "São Paulo",
 	12: "Chicago"}
 
 // PublicRegions names Tailscale's public DERP regions by the region number

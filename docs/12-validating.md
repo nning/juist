@@ -217,7 +217,7 @@ interop`).
 | a relay's addresses on this host's network first where it is seen from this host's public address, this device's own relay's at an address this host holds, its name at public ones alone; the proxy's user kept from the DERP client; a relay outlives a temporary accept error, bounds an IPv6 client by its /56 and spends nothing on keys of no member's; a challenge is ALPN's protocol alone and a held certificate is never locked out; a host waits at a relay's name where its port fails; the root helper binds no juist device's address | `conn`: `TestAnAddressOnThisHostsNetworkComesFirstAtOneSite`, `TestThisDevicesOwnRelayLeadsWithAnAddressItHolds`, `TestANamedRelaysAddressesArePublic`, `TestTheProxyIsForTheNamesOfHTTPSOnlyRelays`; `relay`: `TestARelayOutlivesATemporaryAcceptError`, `TestTheRendezvousBoundsClientsByNetwork`; `daemon`: `TestARelayOrdersItsCertificateSparingly`, `TestAFailedOrderLocksNoClientOutOfAHeldCertificate`, `TestThisNodesOwnRelayIsInItsOwnMap`; `internal/host`: `TestAHostWaitsAtARelaysNameWhereItsPortFails`; `internal/plumber`: `TestTheHelperBindsTheRelaysPortAtAHostsAddress` | no |
 | a public address of this host's is held past one report, a hello without ECDSA orders nothing, credentials taken back are sent no more, and the ingress is handed the name once the relay reads its header | `conn`: `TestAPublicAddressOfThisHostsIsHeld`, `TestTheProxyIsForTheNamesOfHTTPSOnlyRelays`; `daemon`: `TestAHelloWithoutECDSAOrdersNothing`, `TestTheRelayTakes443UnlessTheIngressDoes` | no |
 | a relay's name is taken once the server at it says whose it is, in the data plane and in invites; the rendezvous key is none a DHT message carries, and an older epoch's keys are only put, from a budget of their own; the hand-off socket takes the ingress user's connections alone, and one refused holds no slot; a member's name the same as the relay's is not served | `daemon`: `TestARelaysNameIsTakenOnceItsServerSaysWhoseItIs`, `TestAnInviteNamesARelayItCouldNotAsk`, `TestTheRendezvousKeyIsNoneTheDHTShows`, `TestTheRendezvousAnswersForMembersAlone`, `TestTheHandOffTakesTheIngressAlone`; `relay`: `TestARelaySaysWhoseItIsUnderItsName`, `TestAnOlderEpochsKeysSpendABudgetOfTheirOwn`, `TestARefusedHandOffHoldsNoSlot`; `internal/ingress`: `TestARelayKeepsItsNameFromAMembers`; `conn`: `TestARelayNameIsAPublicName` | no |
-| no redirect is followed, no SOCKS proxy taken, and a proxy that cannot be told is no way around it; a device not on HTTPS alone invites through no proxy; a proxy's password stays out of errors and off the command line; handshakes order no certificate, nor the relay on the ingress before the ingress hands its name on; an answer without end is cut off; a grant of 443 that outlived its name is warned of and taken back | `daemon`: `TestARelaysRedirectIsNotFollowed`, `TestAnEnvironmentsSOCKSProxyIsRefused`, `TestAnInviteTakesTheProxyOnHTTPSAloneOnly`, `TestARelayOrdersItsCertificateSparingly`, `TestTheRelayOrdersOnceTheIngressHandsItsNameOn`; `conn`: `TestTheProxyFailsClosed`; `ipc`: `TestAProxyRefusedKeepsItsPassword`; `relay/forward`: `TestAnEndlessAnswerIsCutOff`; `cmd/juist`: `TestSetSaysWhatItSetOf443`, `TestAGrantOf443WithoutANameIsTakenBack`; `packaging`: `TestFreeBSDRelayScriptGrantsAndTakesBack443` | no |
+| no redirect is followed, no SOCKS proxy taken, and a proxy that cannot be told is no way around it; a device not on HTTPS alone invites through no proxy; a proxy's password stays out of errors and off the command line; handshakes order no certificate, nor the relay on the ingress before the ingress hands its name on; an answer without end is cut off; a grant of 443 that outlived its name is warned of and taken back | `daemon`: `TestARelaysRedirectIsNotFollowed`, `TestAnEnvironmentsSOCKSProxyIsRefused`, `TestAnInviteTakesTheProxyOnHTTPSAloneOnly`, `TestARelayOrdersItsCertificateSparingly`, `TestTheRelayOrdersOnceTheIngressHandsItsNameOn`; `conn`: `TestTheProxyFailsClosed`, `TestAnEnvironmentsSOCKSProxyTakesNoRelay`; `ipc`: `TestAProxyRefusedKeepsItsPassword`; `relay/forward`: `TestAnEndlessAnswerIsCutOff`; `cmd/juist`: `TestSetSaysWhatItSetOf443`, `TestAGrantOf443WithoutANameIsTakenBack`; `packaging`: `TestFreeBSDRelayScriptGrantsAndTakesBack443` | no |
 | on FreeBSD the helper binds 443 for the relay where root granted it alone, and not where another program answers on the wildcard | `internal/plumber`: `TestTheRelaysPortIsTakenFromNoServer` | FreeBSD |
 | between hosts: a device that passes TCP to 443 and DNS alone, and one behind a CONNECT proxy alone, join by a link, reach fb and lx through their relays' names by Pebble's certificates, keep reaching fb once its home relay moves and again after a restart; the first's capture holds TLS to the relays' names and DNS alone, as nDPI classifies it, the second's its proxy alone, asked for those names on 443; fb, the ingress, serves its relay on 443 beside its names | `make interop`: `TestLinuxAndFreeBSD/HTTPS_alone` | qemu |
 | handshakes mix in the preshared key, by both paths into the engine; a peer newly keyed loses the session it had, passes nothing until no session without its key is left, and holding another key completes no handshake | `conn`: `TestHandshakesCarryThePresharedKey`, `TestAKeyWhereThereWasNoneEndsTheSession`, `TestAPeerCreatedWithTheKeyItHadPassesNothing`, `TestAPeerPassingNothingPassesNothing` | no |
@@ -233,7 +233,7 @@ interop`).
 | an offer a follower put off within the pace reaches the leader once the pace has passed, so every pair moves at an epoch bump without waiting for anti-entropy | `daemon`: `TestAnOfferPutOffByThePaceIsAnsweredOnceItPasses`, `TestAnEpochBumpMovesThePairKeys`; `internal/pairkey`: `TestGenerationsArePaced` | no |
 | between hosts: the previous release's network upgraded, every tunnel is on a pair key; an epoch bump moves both to a new one without a gap in a ping; a juistd stopped across two bumps reaches its peer again | `make interop`: `TestLinuxAndFreeBSDUpgraded/post-quantum`, `TestLinuxAndFreeBSDUpgraded/previous_release` | qemu |
 | a service member's stack takes UDP, and drops a datagram whose checksum fails; between hosts it serves HTTP/3 at its overlay address | `internal/netstack`: `TestTheStackTakesUDP`; `make interop`: `TestLinuxAndFreeBSD/service_member` | qemu, for the last |
-| a relay speaks HTTP/1.1 alone and holds 256 connections from one site (an IPv4 /24, an IPv6 /48) that nothing admitted yet, across its listeners, a newcomer closing the oldest of the host holding the most in the group (an IPv4 address, an IPv6 /56) holding the most there, and 1024 in all, a newcomer closing the same in the site holding the most, ties going to the oldest, so connections kept open or churned from a few places keep no member out, its own site's included, and listeners taking connections at once evict one another's safely; a DERP session leaves them for four under its key, the newest, a forwarded host for the forwarder's bounds, and a guest admitted to wait for those, any answer to it but the upgrade closing it and one with a body refused while still held | `relay`: `TestTheRelaySpeaksHTTP1Alone`, `TestRelayCapsConnectionsFromOneSite`, `TestASitesConnectionsKeepNoMemberOfItOut`, `TestAStrangerInAMembersSiteDisplacesItsOwn`, `TestRelayCapsConnectionsInAll`, `TestTheBoundInAllClosesTheLargestSitesOldest`, `TestHoldingRacesNoEviction`, `TestConnectionsHeldOpenKeepNoMemberOut`, `TestAWaitingHostLeavesTheBoundInAll`, `TestAGuestTurnedAwayIsClosed`, `TestAGuestWithABodyStaysBounded`, `TestRelayClosesTheOldestSessionOfAKey`, `TestAdmittedSessionsLeaveTheSourceBound`, `TestAFloodInAMembersSiteDisplacesItsOwn`, `TestANeighboursPrefixesDisplaceTheirOwn`, `TestPastTheBoundInAllTheLargestSiteGivesWay`, `TestThePendingSetsIndexesAgree` | no |
+| a relay speaks HTTP/1.1 alone, reads 16 KiB of a request head and 4 KiB of a ClientInfo before asking whether its client is a member, and holds 256 connections from one site (an IPv4 /24, an IPv6 /48) that nothing admitted yet, across its listeners, a newcomer closing the oldest of the host holding the most in the group (an IPv4 address, an IPv6 /56) holding the most there, and 1024 in all, a newcomer closing the same in the site holding the most, ties going to the oldest, so connections kept open or churned from a few places keep no member out, its own site's included, and listeners taking connections at once evict one another's safely; a DERP session leaves them for four under its key, the newest, a forwarded host for the forwarder's bounds, and a guest admitted to wait for those, any answer to it but the upgrade closing it and one with a body refused while still held | `relay`: `TestTheRelaySpeaksHTTP1Alone`, `TestTheRelayBoundsARequestsHead`, `TestAStrangersClientInfoIsBoundedBeforeItIsRead`, `TestRelayCapsConnectionsFromOneSite`, `TestASitesConnectionsKeepNoMemberOfItOut`, `TestAStrangerInAMembersSiteDisplacesItsOwn`, `TestRelayCapsConnectionsInAll`, `TestTheBoundInAllClosesTheLargestSitesOldest`, `TestHoldingRacesNoEviction`, `TestConnectionsHeldOpenKeepNoMemberOut`, `TestAWaitingHostLeavesTheBoundInAll`, `TestAGuestTurnedAwayIsClosed`, `TestAGuestWithABodyStaysBounded`, `TestRelayClosesTheOldestSessionOfAKey`, `TestAdmittedSessionsLeaveTheSourceBound`, `TestAFloodInAMembersSiteDisplacesItsOwn`, `TestANeighboursPrefixesDisplaceTheirOwn`, `TestPastTheBoundInAllTheLargestSiteGivesWay`, `TestThePendingSetsIndexesAgree` | no |
 | a rendezvous stream sends where it last heard its peer, while that address is heard; a stranger's packet carrying the session id points it nowhere else, and a peer whose address went quiet for three keepalives is followed, the unacknowledged window sent again at once; a window unacknowledged past an outage is sent again, keepalives going on beside it | `internal/rendezvous`: `TestAStrangerCannotPointTheStreamElsewhere`, `TestStreamFollowsAPeerThatMoved`, `TestStreamFollowsItsPeer`, `TestAStreamResendsPastAnOutage` | no |
 | a relay's names are asked about four at most, its own longest unclaimed giving way to a new one once every 10 minutes, and 64 in all, the longest unclaimed giving way, so one relay cycling names has few asked about and leaves another's new name provable | `daemon`: `TestOneRelayCyclingNamesLeavesAnothersProvable`, `TestARelaysNameIsTakenOnceItsServerSaysWhoseItIs` | no |
 | guests waiting at a relay are counted by group (an IPv4 address, an IPv6 /56), four from one at most, however many addresses it spreads them over | `relay`: `TestGuestsAreBoundedByTheirGroup`; `internal/admit`: `TestHostGroupAndSite` | no |
@@ -261,7 +261,7 @@ interop`).
 | Claim | Where it is checked | Privileged |
 |---|---|---|
 | the adversarial suite is rejected 100 % | `trust/log`: `adversarial_test.go`, one test per attack | no |
-| by model, in every order of delivery: each record on a chain has its quorum, no trusted state is below the floor, a removed key undoes no revocation, compaction, copies of one record, a holder's several keys and signing beside another removed key included, a key a raised quorum stripped undoes no raise, and two keys removing each other alarm until the lost removal is redone; a change that withdraws nothing, taken in on the head, raises no alarm; validators that trust their state hold one head where none compacts, and where they compact unless a change released below two checkpoints withdraws authority the chain past it stood on (residual weakness 14); freshness ends a lease's TTL, plus twice the clock skew, after fewer than the threshold of honest admin devices vouch; the code follows the model's traces | `make models`: `models/log`; `trust/log`: `TestTheCodeFollowsTheModelsTraces`, `TestARemovedKeyCannotUndoItsRemovalPastAThirdBranch`, `TestRemovedKeysCannotUndoTheirRemovalByCoSigning`, `TestKeysRemovingEachOtherAlarmBesideAThird`, `TestKeysRemovingEachOtherSettleOnceRedone`, `TestBranchesThatEachLoseToAnotherAlarm`, `TestARaiseHoldsAgainstTheKeysItStrips`, `TestAChangeReleasedBelowACompactionLoses` | no |
+| by model, in every order of delivery: each record on a chain has its quorum, no trusted state is below the floor, a removed key undoes no revocation, compaction, copies of one record, a holder's several keys and signing beside another removed key included, a key a raised quorum stripped undoes no raise, and two keys removing each other alarm until keys neither removed redo the lost removal, a removed key settling none by removing its remover and then itself, and its change that withdraws nothing raising no alarm; a change that withdraws nothing, taken in on the head, raises no alarm; validators that trust their state hold one head where none compacts, and where they compact unless a change released below two checkpoints withdraws authority the chain past it stood on (residual weakness 14); freshness ends a lease's TTL, plus twice the clock skew, after fewer than the threshold of honest admin devices vouch; the code follows the model's traces | `make models`: `models/log`; `trust/log`: `TestTheCodeFollowsTheModelsTraces`, `TestARemovedKeyCannotUndoItsRemovalPastAThirdBranch`, `TestRemovedKeysCannotUndoTheirRemovalByCoSigning`, `TestKeysRemovingEachOtherAlarmBesideAThird`, `TestKeysRemovingEachOtherSettleOnceRedone`, `TestARemovedKeyCannotTakeTheChainBack`, `TestARemovedKeysChangeRaisesNoAlarm`, `TestARemovedKeysEarlierChangeRaisesNoAlarm`, `TestBranchesThatEachLoseToAnotherAlarm`, `TestARaiseHoldsAgainstTheKeysItStrips`, `TestAChangeReleasedBelowACompactionLoses` | no |
 | a lost change settles once the chain holds it in effect, for good, and a change that withdraws nothing is judged beside the change it lost to; two changes made at once that disagree alarm | `trust/log`: `settle_test.go`, `TestConflictingConcurrentRecordsAlarm`, `TestReauthorizedRecordAtTheSamePosition` | no |
 | by model, against the network and an evicted device: a catch-up grant goes only to a listed member that proved itself over this nonce in this network, the evicted device is granted nothing, what the session carries stays secret, and a refusal is the responder's; the model's labels and fields are the code's | `make models`: `models/catchup.pv`; `gossip`: `TestCatchUpFollowsItsModel`; `trust/secrets`: `TestSealingFollowsTheModels` | no |
 | parsers survive fuzzing | `make fuzz-long` over `FuzzDecodeAUM`, `FuzzValidateAUM`, `FuzzChainValidate`, `FuzzParseInvite`, `FuzzDecodeEnrollFrames` | no |
@@ -290,7 +290,7 @@ interop`).
 | a member whose disco key is new since the announcement held, a restart's, is installed on the key a newer hint names while this device reaches it by no tunnel, log sync running through the tunnel; such a hint has its member probed at once, past an answer standing and a backoff, and two probes missed in a row, a handshake from before notwithstanding, find it down within seconds; a tunnel that answers keeps its key | `gossip`: `TestEd25519AnnouncementsAreHints`; `daemon`: `TestANewerHintsDiscoKeyIsInstalledWhileItsMemberIsNotReached`, `TestARestartedMembersHintMovesItsDiscoKeyWithinSeconds`; `make interop`: `TestLinuxAndFreeBSDUpgraded/previous_release` | qemu, for the last |
 | a log past what a hello lists, with no checkpoint, converges on a change; the admin's CLI follows the change that leaves 256 records past the last checkpoint with one, unasked | `daemon`: `TestALogPastWhatAHelloListsConverges`; `cmd/juist`: `TestAChangePastTheIntervalIsFollowedByACheckpoint` | no |
 | devices compact to the checkpoint before the newest once every live member is heard past the newest, or one heard compacted that far, keeping the chain up to it, and not while a lost revocation waits to be redone; a device behind a peer that compacted catches up from that; one further behind is invited again by a link naming its admin, onto a later epoch alone, a disabled log not at all, never by a typed code; a device answered only from beyond its log says so | `internal/guest`: `TestAnInvitesChainReplacesALogOnlyOnAnAdmission`; `daemon`: `TestADeviceOvertakenByItsPeersSaysSo`, `TestDevicesCompactOnceEveryMemberIsPastTheCheckpoint`, `TestCompactionWaitsForEveryMemberOrOneThatCompacted`, `TestCompactionFollowsEveryMemberHeardPastIt`, `TestADeviceBehindACompactedPeerCatchesUp`, `TestMissingRespectsThePeersAnchor`; `trust/log`: `TestAnOrphanedRevocationIsNamed`; `cmd/juist`: `TestADeviceBehindWhatItsPeersKeepIsInvitedAgain`; `trust/log`: `TestRebaseMovesALogBehindToTheInvitesChain`, `TestRebaseRefusesADisabledLog`, `TestBootstrapFromCheckpointAndCompact`; `trust/store`: `TestCompactionRemovesFilesAndSurvivesReopen` | no |
-| a pinned head juistd compacted away is stood in for by a checkpoint a quorum of the pinned keys signed and led to from the head, not by one at a later epoch alone, a counterfeit or one on a branch that lost to the head; no checkpoint is drafted or asked for under an alarm | `cmd/juist`: `TestAPinGoesOnPastACompaction`, `TestALosingCheckpointDoesNotStandIn`, `TestNoCheckpointOfALogUnderAnAlarm`, `TestStatusSaysThisDeviceIsBehindWhatItsPeersKeep` | no |
+| a pinned head juistd compacted away is stood in for by a checkpoint a quorum of the pinned keys signed and led to from the head, not by one at a later epoch alone, a counterfeit or one on a branch that lost to the head; no checkpoint is drafted or asked for, and no device admitted from the CLI or the phone, under an alarm here or in juistd | `cmd/juist`: `TestAPinGoesOnPastACompaction`, `TestALosingCheckpointDoesNotStandIn`, `TestNoCheckpointOfALogUnderAnAlarm`, `TestNoAdmissionWhileJuistdHoldsAnAlarm`, `TestStatusSaysThisDeviceIsBehindWhatItsPeersKeep`; `mobile`: `TestNoAdmissionUnderAnAlarm` | no |
 | a checkpoint that loses fork choice raises no alarm and asks no one to redo it | `trust/log`: `TestALostCheckpointRaisesNoAlarm` | no |
 | the anchor stays a checkpoint behind the newest, so a removal drafted beside the newest takes effect through sync on a device that compacted as on one that did not, and a record below the anchor, a settled orphan offered again included, is refused without an alarm; the chain kept below ends at a copy of the previous anchor; a rebase takes only a chain whose anchor the trusted admins signed, by a link naming its admin, and a chain holding the anchor or a copy is taken from there; the pin needs the way to its head; no checkpoint under an alarm | `trust/log`: `TestACompactedDeviceTakesARevocationBesideTheNewestCheckpoint`, `TestARecordBelowTheAnchorIsRefused`, `TestCompactedAnchorRejectsPreCheckpointFork`, `TestTheChainKeptBelowEndsAtACopyOfThePreviousAnchor`, `TestRebaseRefusesACheckpointOtherKeysSigned`; `daemon`: `TestARemovalBesideACheckpointReachesACompactedPeer`; `internal/guest`: `TestAnInvitesChainReplacesALogOnlyOnAnAdmission`; `cmd/juist`: `TestALosingCheckpointDoesNotStandIn`, `TestNoCheckpointOfALogUnderAnAlarm` | no |
 | two checkpoints minted by a key a raised quorum left without one undo nothing; a device ahead is not said to be behind, nor one rebased; a compaction is not due again at once; a disable record counts in the CLI wherever it hangs | `trust/log`: `TestMintedCheckpointsDoNotUndoARevocation`; `daemon`: `TestADeviceOvertakenByItsPeersSaysSo`, `TestCompactionFollowsEveryMemberHeardPastIt` | no |
@@ -364,6 +364,8 @@ the reason.
 | rebase | the admission the link's admin key's, both halves, the link's signing key | `checkAdmission`, `Admission.Verify` | `TestTheGuestRequiresTheAdminsAdmission`, `trust/enroll`: `TestAnAdmissionHoldsToTheLinksSigningKey`, `TestLinksNameTheAdminAndAdmissionsBindTheGuest` |
 | rebase | the admission names this network, head and device | `checkAdmission` | `TestTheGuestRequiresTheAdminsAdmission` |
 | rebase | the anchor signed by this log's quorum, of this network, at a later epoch | `log.Authority.Rebase` | `trust/log`: `TestRebaseRefusesACheckpointOtherKeysSigned`, `TestRebaseRefusesAnotherNetworksChainItsAdminsSigned`, `TestRebaseMovesALogBehindToTheInvitesChain` |
+| rebase | no chain from an anchor at no later epoch, as an admin key the log removed forks one, whoever the link names | `log.Authority.Rebase` | `trust/log`: `TestRebaseRefusesARemovedAdminKeysFork`, `TestRebaseRefusesAForkPastAnOldAdmittedHead` |
+| rebase | the anchor names no admin key, votes or quorum the log's state does not grant, as a checkpoint signed beside a removal does | `log.Authority.Rebase`, `State.grantsAll` | `trust/log`: `TestRebaseRefusesARemovedAdminKeysForkOfAConcurrentCheckpoint`, `TestRebaseRefusesAnAnchorWithVotesTheLogDoesNotHold` |
 | relay | a registration signed by its owner over the relay's certificate, the ID and the nonce | `relay` `serveHost`, `forward.Message` | `relay`: `TestTheRelayHoldsInvitesOnlyForMembers` |
 | relay | the owner a member | `serveHost` | `TestTheRelayHoldsInvitesOnlyForMembers` |
 | relay | the item sealed for its role | `rendezvous.open` | `internal/rendezvous`: `TestItemsAreBoundToTheirRole` |
@@ -468,7 +470,7 @@ the reason.
 | a member takes from an ingress TCP to its own addresses on the ports it publishes and serves and log sync's, and replies to what it opened, nothing else, whatever the flags, the protocol or the address it serves; the engine's own hooks still run | `conn`: `TestTheConfinerKeepsAnIngressToItsPorts`, `TestTheConfinerCallsTheEnginesHooks`, `TestAnIngressReachesItsPortsAlone` | no |
 | an ingress is confined, and reaches the published port only once the operator agreed and while the view is fresh; the word is kept and goes with the network, and the status says what is served or why not | `daemon`: `TestAnIngressReachesWhatIsServedAlone`, `TestThePublishWordIsKept`; `ipc`: `TestEachCommandTakesItsOwnFields`, `TestEveryStatusFieldIsClassifiedForReaders`; `cmd/juist`: `TestServingANamePublishedHere` | no |
 | the user juist-ingress may ask what is published and nothing else, from a pool of its own; an ingress is told every published name and where it goes, and nothing once it is no ingress or stale; it reads a reply of a newer juistd | `daemon`: `TestTheIngressAsksWhatIsPublishedAlone`, `TestReadersCannotCrowdOutTheIngress`, `TestAnIngressServesWhatIsPublishedWhileFresh`; `ipc`: `TestTheIngressReadsAReplyOfANewerJuistd`, `FuzzDecodePublished` | no |
-| an ingress passes a connection for a published name to its target untouched, its ClientHello first and a PROXY v2 header where asked, past an address that does not answer; a name not published reaches nothing; HTTP redirects a served name to https alone; a silent juistd takes the names down after two asks, and a client that says nothing is let go | `internal/ingress`: `TestTheIngressSplicesByServerName`, `TestTheIngressSaysWhoTheClientIs`, `TestTheIngressRedirectsToHTTPS`, `TestASilentJuistdPublishesNothing`, `TestAClientThatSaysNothingIsLetGo` | no |
+| an ingress passes a connection for a published name to its target untouched, its ClientHello first and a PROXY v2 header where asked, past an address that does not answer; a name not published reaches nothing; HTTP redirects a served name to https alone, reading 16 KiB of a request head; a silent juistd takes the names down after two asks, and a client that says nothing is let go | `internal/ingress`: `TestTheIngressSplicesByServerName`, `TestTheIngressSaysWhoTheClientIs`, `TestTheIngressRedirectsToHTTPS`, `TestTheRedirectBoundsARequestsHead`, `TestASilentJuistdPublishesNothing`, `TestAClientThatSaysNothingIsLetGo` | no |
 | the ingress logs each connection with its client, name, outcome, bytes each way and duration, and each request on port 80 with its path and User-Agent, quoted | `internal/ingress`: `TestTheIngressLogsEachConnection` | no |
 | `juist ingress serve` runs the package's script on a device that is an ingress alone, and lists what it serves; the script starts the unit and opens 443 and 80, and takes both back, and removing the package does | `cmd/juist`: `TestIngressServe`; `packaging`: `TestIngressScriptOpensAndCloses`, `TestARemovalStopsTheIngress`, `TestFirewalldServicesParse` | no |
 | flows this node opened to confined peers are bounded per address and in all; one peer's churn evicts its own flows, never another's, and a peer no longer confined leaves none behind | `conn`: `TestOnePeersFlowsEvictNoOthers` | no |
@@ -517,11 +519,11 @@ the reason.
 | where firewalld keeps the port a device serves on from arriving on its juist device, `juist share` and `juist publish NAME` say so, with the command that puts the device in the trusted zone, and say nothing where it lets the port in; an interface counts as blocked as log sync's check counts it | `cmd/juist`: `TestAFirewallKeepingOutWhatIsServedIsSaid`; `internal/firewalld`: `TestBlocksAsksFirewalldOnTheSystemBus`, `TestAZoneWhosePortsCannotBeAskedCountsAsFirewalled` | no |
 | a public TCP port is one name's, off 80, 443, juist's own ports and those an ingress's own names go to | `types`: `TestNamesPublishedByTCP`, `TestTheIngressHoldsThePublicPorts`; `trust/log`: `TestNamesPublishedByTCP` | no |
 | every ingress holds each public port, passes TCP at once, with a PROXY header where asked, within the bounds, and closes a port withdrawn | `internal/ingress`: `tcp_test.go`; `make interop`: `TestLinuxAndFreeBSD/TCP` | qemu, for the last |
-| the terminator passes a name by TCP on unread, from an ingress's header where asked | `internal/terminator`: `tcp_test.go` | no |
+| the terminator passes a name by TCP on unread, from an ingress's header where asked, and gives ingresses half its connections at most | `internal/terminator`: `tcp_test.go` | no |
 | the firewall follows the public ports while the ingress runs, one run at a time, its own rules noted and others' left; it lets in those alone the ingress listens on, never one another program holds, and juistd's restart leaves them | `packaging`: `TestIngressScriptFollowsThePorts`, `TestIngressScriptRunsOneAtATime`; `daemon`: `TestTheIngressPortsFollowTheLog`, `TestTheFirewallLetsInWhatTheIngressHolds`; by hand on Fedora and Ubuntu | no |
 | `juist publish … --tcp`, its approval, the status and the listings | `cmd/juist`: `tcp_test.go` | no |
-| the Initial packets of versions 1 and 2 read by the keys their DCID gives, coalesced ones of one connection alone, the ClientHello reassembled out of order and over datagrams within its bounds, and the header IDs read without keys | `internal/quicinitial`: `quicinitial_test.go`, `FuzzParse`, `FuzzHello` | no |
-| the ingress passes QUIC by the name the Initials ask for and no datagram for another; keeps nothing of what does not parse; drops a client's PROXY header; passes three times what an unproven client sent until the terminator says, naming the client, it is proven; bounds unproven flows by host, the oldest giving way past the bound in all, one without a target first, ends them after twice the hello timeout and logs them once a second; carries connections from one socket to the same target, eight live at most and any number one after another, refuses one to another target and any past the rate of new flows; ends a flow once the terminator says its connections ended, a withdrawn name's and a quiet one's; takes 443/udp once free, telling juistd meanwhile | `internal/ingress`: `quic_test.go` | no |
+| the Initial packets of versions 1 and 2 read by the keys their DCID gives, coalesced ones of one connection alone, the ClientHello reassembled out of order and over datagrams within its bounds, a repeated packet number dropped, and the header IDs read without keys | `internal/quicinitial`: `quicinitial_test.go`, `FuzzParse`, `FuzzHello` | no |
+| the ingress passes QUIC by the name the Initials ask for and no datagram for another; keeps nothing of what does not parse; drops a client's PROXY header; passes three times what an unproven client sent until the terminator says, naming the client, it is proven; bounds unproven flows by host, the oldest giving way past the bound in all, one without a target first, ends them after twice the hello timeout and logs them once a second; carries connections from one socket to the same target, eight live at most and any number one after another, refuses one to another target and any past the rate of new flows; decrypts every Initial within that rate, ends a waiting flow whose Initials do not decrypt, and passes no connection whose Initial does not; ends a flow once the terminator says its connections ended, a withdrawn name's and a quiet one's; takes 443/udp once free, telling juistd meanwhile | `internal/ingress`: `quic_test.go` | no |
 | the terminator ends QUIC for names offered HTTP/3 alone, proxies them as HTTP/1.1 or h2c over QUIC and TCP with `Alt-Svc`, tells an ingress, naming the client, that it completed its handshake and that its connection ended, believes a header from an ingress alone, counts QUIC against its bound, gives each client connection its own proxy, gone with it, the idle connections of others giving way past a service's bound, passes upgrades, takes headers of 64 KiB without a client's naming one, and ends a withdrawn name's QUIC | `internal/terminator`: `quic_test.go`, `proxy_test.go` | no |
 | a member lets an ingress send UDP to the ports of names offered HTTP/3 alone, and later fragments to itself; a reply from such a port opens nothing | `conn`: `TestTheConfinerKeepsAnIngressToItsPorts`, `TestFragmentsOfAConfinedPeersDatagramPass`, `TestAQUICReplyOpensNothing`; `daemon`: `TestAnIngressSendsQUICToNamesOfferedHTTP3Alone` | no |
 | `juist publish … --http3`, the HTTPS record it prints, and the hint that a name with records of its own needs its own addresses; the ingress's status says 443/udp, or that another program holds it | `cmd/juist`: `TestPublishingOffersHTTP3`, `TestPublishingHereEndsTLS`, `TestTheIngressSummaryNamesItsPorts`; `daemon`: `TestTheStatusSaysTheIngressPorts` | no |
@@ -593,8 +595,8 @@ the reason.
 | every lookup of the phone goes to juistd's resolver at the network's prefix and ::53, routed into the tunnel and taken before the engine from the phone's own packets alone, where no member's derived address lies; it answers the network's names and the reverse names of its addresses, over UDP and TCP, and searches the network's domain alone, asks the network beneath the VPN the rest by the resolvers the app last reported, protected, over TLS first, sessions resumed, where automatic Private DNS found them answering it, and in plain text for 10 minutes after TLS failed, and through the tunnel the exit node in use; a lookup it can ask no one of, or one for a refused exit node, fails at once, and a listener failing for good is not spun on; an answer longer than a datagram the stack carries goes out truncated and whole over TCP, and one from upstream keeps its TTL but for a name the network may answer itself; while Private DNS names a host the VPN takes no lookup, and the app says why and names each name for members alone then out of reach | `daemon`: `TestAPhoneAsksJuistdsResolverAlone`, `TestAPhoneWithoutResolversFailsAtOnce`, `TestPrivateDNSLeavesThePhonesNamesUnresolved`, `TestAPhonesOtherLookupsGoToTheExitNode`, `TestAPhoneAsksOverTLSWhereAndroidWould`, `TestARefusedExitNodesLookupsFailAtOnce`, `TestAPhoneKeepsUpstreamTTLs`, `TestAPhoneGetsALongAnswerOverTCP`; `internal/names`: `TestReverseNamesOfTheNetworkAreAnswered`; `conn`: `TestALocalAddressIsAnsweredInTheProcess`, `TestAVPNRoutesTheInternetToAnExitNodeAndItsDNS`, `TestAVPNDialLeavesByTheDeviceAlone`; `internal/dnsfwd`: `TestAQueryNoneCanBeAskedFailsAtOnce`, `TestAForwarderListensAndDialsAsItIsGiven`, `TestAResolverOn853IsAskedOverTLS`, `TestAFailingListenerIsNotSpunOn`, `TestCappedSaysWhichAnswersAreCapped`, `TestAnAnswerTooLongForUDPIsTruncated`; `types`: `TestTheResolverAddressIsTheNetworksAndNoMembers`; `mobile`: `TestTheViewSaysWhyNamesAreNotResolved`, `TestTheUnderlaysResolversAreReadAsTheAppSaysThem`, `TestTheVPNConfigIsWhatTheAppReads`; `android/app`: `UnderlayTest`, `VpnConfigTest`; [Check names on Android](#check-names-on-android) | no |
 | the app joins by a link beside two members, resolves a member's name, pings it and is pinged; its process killed in the background, which Android restarts no VPN after, the VPN is on again by the resume job and by opening the app; joins a second network of two, one reached through the other's relay alone, reaches both networks' members by address and name, and leaves the second without the first's tunnel going down; `make ci-vm`'s lab runs it where `ANDROID_HOME` and the AVD `juist` are, and a run without it says so and closes nothing | `make android-smoke`; `ci`: `TestOnlyAWholeRunCloses` | the emulator |
 | several networks run in one core behind one VPN device, each in a slot of its own, slot 0 in the app's earlier state directory: all routed, the phone's lookups at the lowest slot's resolver searching every domain, each network's names answered by the others' resolvers, a restart finding all of them, one left without the others' routes or keys; the app lists them, follows each by slot, reads the status an earlier app kept, and leaves a network's screen once it is gone | `mobile`: `TestACoreRunsTwoNetworksBehindOneVPN`, `TestACoreClearsWhatAnUnfinishedJoinLeft`; `android/app`: `JuistTest`, `AppRootTest` (`severalNetworksAreListed`, `aNetworkLeftLeavesItsScreen`, `aLinkInANetworkAsksToJoinAnother`, `aLinkAtTheMostNetworksIsIgnored`) | no |
-| the VPN hub hands each packet to the network its destination is in, a subnet two route to the lower slot, the internet to the exit node's network, whose resolver then takes the lookups; a packet the phone sent from another network's address leaves from this one's, and answers, echoes and ICMP errors about it come back to the first, a datagram's fragments with it, a translation dropped once the phone sends from the tuple itself, by a SYN for TCP, and with the network it was made for; no network writes to another's addresses, nor to any but its own and multicast groups, nor from where another network's routes lead; a mesh restarting establishes the device no more than once, and the last network gone takes it down | `conn`: `TestAHub…` | no |
-| a network in an IPv4 range a lower slot holds runs on IPv6 alone and says so; a join takes a slot above every network the phone is in, the most four, and one into a network a slot holds already is undone; one exit node is chosen at a time, the new one before the other goes, the new one's network back to its own where the other cannot go | `mobile`: `TestASecondNetworkInTheFirstsIPv4RunsWithoutIt`, `TestAJoinLeavesTheNetworksThePhoneIsIn`, `TestAnExitNodeIsChosenBeforeTheOtherGoes`, `TestExitNodesAreChosenOneAtATime` | no |
+| the VPN hub hands each packet to the network its destination is in, a subnet two route to the lower slot, the internet to the exit node's network, whose resolver then takes the lookups; a packet the phone sent from another network's address leaves from this one's, and answers, echoes and ICMP errors about it come back to the first, a datagram's fragments with it, a translation dropped once the phone sends from the tuple itself, by a SYN for TCP, and with the network it was made for; no network writes to another's addresses, nor to any but its own and multicast groups, nor from where another network's routes lead; a mesh restarting establishes the device no more than once, and the last network gone takes it down; an exit node chosen while its network's mesh does not run keeps the internet routed into the device, refused there | `conn`: `TestAHub…` | no |
+| a network in an IPv4 range a lower slot holds runs on IPv6 alone and says so; a join takes a slot above every network the phone is in, the most four, and one into a network a slot holds already is undone; one exit node is chosen at a time, the new one before the other goes, the new one's network back to its own where the other cannot go; a chosen exit node keeps the internet in the VPN, refused and not bypassable, while no mesh runs, as on a phone the network removed after its process restarted | `mobile`: `TestASecondNetworkInTheFirstsIPv4RunsWithoutIt`, `TestAJoinLeavesTheNetworksThePhoneIsIn`, `TestAnExitNodeIsChosenBeforeTheOtherGoes`, `TestExitNodesAreChosenOneAtATime`, `TestAChosenExitNodeStaysRefusedWithoutAMesh` | no |
 | an idle phone in the emulator stays within its budget, with and without a relay, and answers a member's ping with its screen off | `make android-idle` | the emulator |
 
 ### The status bar
@@ -604,7 +606,7 @@ the reason.
 | the item appears on a bar's D-Bus, its menu lists the exit nodes granted, choosing one runs `juist exit use`, and the icon says so | `internal/tray`: `TestTrayOnTheBus`; the lab's `tray` | `make interop` for the route |
 | another user than the operator gets the state, no devices and no switches | `internal/tray`: `TestReaderGetsNoMembersAndNoSwitches`, `TestTrayOnTheBus`; the lab's `tray` | no |
 | juistd stopping turns the icon off, starting it brings the state back | `internal/tray`: `TestWatcherFollowsJuistd`, `TestTrayOnTheBus`; the lab's `tray` | no |
-| the icon is grey where status has no tunnel, and each alarm and new warning is a notification | `internal/tray`: `TestNoTunnelIsNotConnected`, `TestNews`, `TestTrayOnTheBus` | no |
+| the icon is grey where status has no tunnel, and each alarm, and no warning, is a notification | `internal/tray`: `TestNoTunnelIsNotConnected`, `TestNews`, `TestTrayOnTheBus` | no |
 | the tray names the network to its juist, and its juist reads health, status and exit beside an instance down | `internal/tray`: `TestClicksRunJuist`; `cmd/juist`: `TestTrayJuistBesideAnInstanceDown` | no |
 | it ends on a signal, at once though juist or a notification daemon hangs, and an update's juist takes its place | `internal/tray`: `TestTrayEndsOnASignal`, `TestTheTrayEndsWithoutWaitingForJuist`, `TestTrayEndsThoughNotificationsHang`, `TestTrayEndsWhenJuistIsReplaced`; `cmd/juist`: `TestTrayRestartsFromWhereItStarted` | no |
 | a bar that missed its registration gets it again, and one that shows none is said | `internal/tray`: `TestTrayRegistersAgainWhereTheBarMissedIt`, `TestTraySaysWhereNoStatusBarShowsIt` | no |
@@ -637,7 +639,7 @@ clear how old the evidence is.
   limit arrived, juist's names on and off. The user then sent a sound
   through Family Link that arrived through an exit node, on LTE, and
   after the screen was off a long time (by hand, 2026-11-25). Not
-  tried: Family Link's lock (M39).
+  tried: Family Link's lock (M41).
 
 - **M30 in the emulator, 2026-11-17**, the app with the resume job at
   this commit: in the AVD `juistgms` (Android 13, Google APIs) the app's
@@ -686,6 +688,30 @@ clear how old the evidence is.
   install, `steamos-update` to 20261023.100 (SteamOS 3.9.5, systemd 261)
   kept the extension merged, juistd started at boot, its node ID, network
   and addresses, the `juist` user and `juist0` in the trusted zone.
+- **`make ci-vm`, 2026-12-02 to 04, at M34** (M34's three review
+  rounds, before M34 done), one stage group at a time beside `make models`:
+  `STAGES=vm,check` passed in 14m3s (`20261202-212903-M34`, `make
+  test-race` 8m0s, the privileged tests 2m32s); `STAGES=lab` passed in
+  36m8s (`20261202-214313-M34-dirty`, an untracked review note in
+  `private/` beside a clean tree); `STAGES=build` passed in 3m43s
+  (`20261204-142128-M34`), after two runs on 12-02 lost the VM's
+  ssh in `make pkg-freebsd` while TLC held the host's memory, which built
+  here. `make android-check` and `make android-smoke` (the AVD `juist`:
+  "the phone joined, resolved, reached and was reached") passed at
+  M34. The closing sessions after it changed documents alone.
+- **The internal review, M34, 2026-11-29 to 12-03**, by the protocol of
+  [15-security-review.md](15-security-review.md): the audit scope at
+  M34, core 8 384 and scope 29 814 lines, at the close 8 595 and
+  30 230; an inventory and fourteen sessions, each over one package or
+  cluster; 70 findings, refuted or confirmed by another agent: 3 high, 12
+  medium, 52 low, 3 refuted; three review rounds and the rereads of each
+  high fix; two closing sessions. Each finding's decision is in
+  `private/review/settlement.md`. Fuzzing: `make fuzz-long` over the 35
+  targets (below), replayed after the module update; no target yet for
+  the parsers the inventory found undriven ("Later — Every outside parser
+  fuzzed" in the roadmap). Not run: the root helper's fixes on FreeBSD and
+  macOS hardware, a phone for the exit and resolver fixes beyond the smoke
+  test, and fuzzing of the fixed parsers.
 - **`make ci-vm`, 2026-11-27, at M33** (M33's closing review and its
   two follow-ups, before M33 done): every stage passed, a closing run, in
   42m31s: `make test-race` 13m48s, the lab's normal and upgrade runs
@@ -832,32 +858,99 @@ clear how old the evidence is.
   passed at the commit closing M23.
 - **`make test-acme`, 2026-10-02, at M9 review 1**: passed, the CAA record's
   account among it.
-- **The models, 2026-11-26 and 27, M33's close**: every outcome
-  `models/expected` holds, run as `make models` runs them, here in the
-  container, one TLC at a time with `TLC_OPTS=-Xmx5g` after two at once
-  beside `make check` were killed for memory; about 16 hours on four
-  shared cores in all, at M33 to M33, which change no model's
-  meaning. ProVerif 2.05 proved every lemma of enrollment, the pair key
-  (forward secrecy among them, and its absence in the older exchange
-  found), catch-up, waiting changes (the guess found by no one), the relay
-  and the DHT, and rebasing, under 15 s each. TLC 1.8.0 checked whole, in
-  distinct states: `Log` 2.8 million (83 min, `ExtendingRaisesNoAlarm`
-  with it), `LogCompact` 2.8 million, `LogCompactHeard` 4.9 million with
-  beacons that lag, `LogCompactLate` 0.23 million, `LogForge` 2.5 million,
-  `LogForgeCosign` 2.4 million, `LogForgeRaise` 1.4 million (the raise
-  holds), `LogHolders` 1.7 million, `LogHoldersBoth` 2.6 million,
-  `LogHoldersForge` 1.8 million, `LogKinds` 3.3 million (90 min),
-  `LogKindsForge` 3.9 million, `LogStop` 2.1 million, `LogSettles` 32 000
-  (liveness), `Freshness` 3.3 million and `PairKey` 0.25 million; it found
-  `Agreement` broken in `LogCompactAgreement` and `LogCompactHeardLate`, as
-  residual weakness 14 says, `FollowerKeyIsOneTheLeaderTries` in
-  `PairKeyRestore`, and each `LogWitness*` configuration's trace. Every
-  log trace and counterexample replays against `trust/log`. Not checked:
-  more than three records, a third validator, a third admin past
-  `LogKinds`, every kind in one configuration.
-- **`make fuzz-long`**: no run over every target is recorded. `FuzzPayloads`
-  (`internal/quicinitial`) ran clean for 72 CPU-hours at M11, 3.43
-  billion inputs, and `FuzzParse` for 5 CPU-hours, on 2026-10-06.
+- **The models, 2026-12-02 to 04, M34's close**, at M34: every
+  outcome `models/expected` holds, run as `make models` runs them, one TLC
+  at a time, in two parts: the run stopped silently in `LogStop` after 32
+  models, and `ONLY='LogStop|LogWitness|PairKey|Trace'` ran the rest at the
+  same commit; about 20 hours on four shared cores. ProVerif 2.05 proved
+  every lemma of enrollment, the pair key, catch-up, waiting changes, the
+  relay and the DHT, and rebasing, the removed admin key with a link of its
+  own among them, under 15 s each. TLC 1.8.0 checked whole, in distinct
+  states: `Log` 2.8 million (97 min), `LogCompact` 2.8 million,
+  `LogCompactHeard` 4.9 million, `LogCompactLate` 0.23 million, `LogForge`
+  2.5 million, `LogForgeCosign` 2.4 million, `LogForgeRaise` 1.4 million,
+  `LogForgeRemoved` 34 000, `LogForgeLost` 0.98 million, `LogHolders` 1.7
+  million, `LogHoldersBoth` 2.6 million, `LogHoldersForge` 1.8 million,
+  `LogKinds` 3.3 million (102 min), `LogKindsForge` 3.9 million, `LogStop`
+  2.1 million, `LogSettles` 32 000 (liveness), `Freshness` 3.3 million and
+  `PairKey` 0.25 million; it found `Agreement` broken in
+  `LogCompactAgreement` and `LogCompactHeardLate`, as residual weakness 14
+  says, `FollowerKeyIsOneTheLeaderTries` in `PairKeyRestore`, and each
+  `LogWitness*` configuration's trace, `LogWitnessRemovedKey` among them.
+  `make model-traces` wrote 217 traces; four counterexamples came out other
+  than those committed (TLC picks one of several), and both the committed
+  and the new ones replay against `trust/log`. Not checked: more than three
+  records, a third validator, a third admin past `LogKinds`, every kind in
+  one configuration.
+- **`make fuzz-long`, 2026-11-11 to 2026-11-28**, every one of the 35
+  targets `make fuzz-matrix` lists, 72 CPU-hours each, on a Hetzner cx43
+  (8 vCPU, two targets at a time) with `make fuzz-one`. Each target's last
+  run below was clean; the commit is the one the VM held when it started.
+  `internal/dnsfwd` `FuzzForwarded` failed on 2026-11-17 at M30 after
+  3 minutes: an answer whose question alone was longer than `MaxUDP` was
+  sent too long rather than truncated. M30 fixed it, with the input
+  as a seed, and the target then ran its full budget clean. Targets whose
+  code changed after their run were fuzzed again: `trust/log` and
+  `trust/enroll` at M30, then `trust/log`, `internal/pairkey` and
+  `internal/waiting` at M33, where a pairkey run at M30 was
+  stopped after 12 h as superseded. Between each target's commit and
+  M33, `types` (labels, the schema constant 25 to 26), `ipc` (an
+  exported wrapper), `discovery/mdns` (a comment) and `conn` (not the
+  unwrap code) changed, no code path these targets take; M28's
+  go.mod named Go 1.27.3, the later commits' 1.27.4. Not fuzzed long:
+  the modules M34 updated after the run, among them
+  `fxamacker/cbor` 2.9.3 to 2.10.0, which every target but `dnsfwd`,
+  `names`, `proxyproto` and `quicinitial` decodes with, `anacrolix/torrent`
+  (bencode: `discovery/dht`, `internal/rendezvous`, `ipc`) and `x/net`
+  0.60.0 to 0.63.0 (`names`). The corpus, 18 297 inputs, and the logs are
+  kept off the repository. On 2026-11-29 the corpus was replayed at
+  M34, with those modules, as each target's seeds: every input
+  passed. It was decoded under cbor 2.9.3 and 2.10.0 alike as well, each
+  `Unmarshal` logged with its outcome and its CTAP2 re-encoding: the
+  15 166 inputs both runs saw decoded alike, to the same error type or
+  the same bytes. `dns/dnsmessage` and `idna` are unchanged in x/net
+  0.63.0, and bencode's decoder changed only to bound a string's
+  allocation and a big integer's length, so no target was fuzzed long
+  again.
+
+  | target | commit | started | time × workers | result |
+  |---|---|---|---|---|
+  | `conn` `FuzzUnwrapGroup` | M29 | 2026-11-13 | 18 h × 4 | clean |
+  | `conn` `FuzzUnwrapGroup6` | M29 | 2026-11-13 | 18 h × 4 | clean |
+  | `discovery/dht` `FuzzOpenItem` | M29 | 2026-11-14 | 18 h × 4 | clean |
+  | `discovery/mdns` `FuzzBeaconHandle` | M29 | 2026-11-14 | 18 h × 4 | clean |
+  | `discovery/mdns` `FuzzInviteMessages` | M30 | 2026-11-15 | 18 h × 4 | clean |
+  | `gossip` `FuzzAskCatchUp` | M30 | 2026-11-16 | 18 h × 4 | clean |
+  | `gossip` `FuzzDecodeCatchUp` | M30 | 2026-11-16 | 18 h × 4 | clean |
+  | `gossip` `FuzzDecodeEndpoint` | M30 | 2026-11-15 | 18 h × 4 | clean |
+  | `gossip` `FuzzDecodeFrame` | M30 | 2026-11-15 | 18 h × 4 | clean |
+  | `gossip` `FuzzOpenFrame` | M30 | 2026-11-15 | 18 h × 4 | clean |
+  | `internal/dnsfwd` `FuzzForwarded` | M30 | 2026-11-24 | 18 h × 4 | clean |
+  | `internal/names` `FuzzAnswer` | M30 | 2026-11-17 | 18 h × 4 | clean |
+  | `internal/pairkey` `FuzzDecodeStore` | M33 | 2026-11-27 | 18 h × 4 | clean |
+  | `internal/pairkey` `FuzzTake` | M33 | 2026-11-27 | 18 h × 4 | clean |
+  | `internal/plumber` `FuzzServe` | M30 | 2026-11-24 | 18 h × 4 | clean |
+  | `internal/policy` `FuzzParse` | M30 | 2026-11-18 | 18 h × 4 | clean |
+  | `internal/proxyproto` `FuzzRead` | M30 | 2026-11-18 | 18 h × 4 | clean |
+  | `internal/proxyproto` `FuzzReadUDP` | M30 | 2026-11-18 | 18 h × 4 | clean |
+  | `internal/quicinitial` `FuzzHello` | M30 | 2026-11-20 | 18 h × 4 | clean |
+  | `internal/quicinitial` `FuzzParse` | M30 | 2026-11-19 | 18 h × 4 | clean |
+  | `internal/quicinitial` `FuzzPayloads` | M30 | 2026-11-19 | 18 h × 4 | clean |
+  | `internal/rendezvous` `FuzzStreamPackets` | M30 | 2026-11-20 | 18 h × 4 | clean |
+  | `internal/waiting` `FuzzDecode` | M33 | 2026-11-28 | 9 h × 8 | clean |
+  | `ipc` `FuzzDecodeIPCRequest` | M30 | 2026-11-21 | 18 h × 4 | clean |
+  | `ipc` `FuzzDecodeIPCResponse` | M30 | 2026-11-21 | 18 h × 4 | clean |
+  | `ipc` `FuzzDecodePublished` | M30 | 2026-11-21 | 18 h × 4 | clean |
+  | `relay` `FuzzForwardRequests` | M30 | 2026-11-21 | 18 h × 4 | clean |
+  | `relay/forward` `FuzzRelayAnswers` | M30 | 2026-11-22 | 18 h × 4 | clean |
+  | `trust/enroll` `FuzzDecodeEnrollFrames` | M30 | 2026-11-25 | 18 h × 4 | clean |
+  | `trust/enroll` `FuzzParseInvite` | M30 | 2026-11-25 | 18 h × 4 | clean |
+  | `trust/log` `FuzzAdmissibleAlike` | M33 | 2026-11-26 | 18 h × 4 | clean |
+  | `trust/log` `FuzzChainValidate` | M33 | 2026-11-26 | 18 h × 4 | clean |
+  | `types` `FuzzDecodeAUM` | M28 | 2026-11-12 | 18 h × 4 | clean |
+  | `types` `FuzzDecodeLease` | M30 | 2026-11-23 | 18 h × 4 | clean |
+  | `types` `FuzzValidateAUM` | M28 | 2026-11-12 | 18 h × 4 | clean |
+
 - **The privileged tests beside firewalld and tailscaled, 2026-10-03, at
   M9**: on a Fedora 44 Cloud VM, kernel 6.19.10, SELinux enforcing, all
   23 passed, none skipped.
@@ -1396,7 +1489,7 @@ gh run view <id> --log-failed | sed 's/.*make test-os-plumbing\t//'
   `JUIST_PUBLIC_TESTS=1 go test -run PublicDHT -v ./internal/rendezvous`.
 - **Upgrades across more than one release.** `make interop` runs the previous
   release beside this build; nothing older. The readiness check that would
-  stop an admin stranding members is M36's
+  stop an admin stranding members is M38's
   ([08-trust-layer-notes.md](08-trust-layer-notes.md)).
 - **The freshness TTL on a real clock.** The tests move a fake one. On real
   devices, stopping every admin device for longer than the TTL is what shows the

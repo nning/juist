@@ -96,7 +96,9 @@ moment while the service restarts.
 - Without an [access policy]({{< relref "docs/access" >}}), every member may
   use an exit node. With one, a device can use only the exit nodes that a rule
   such as `pass from laptop to internet via vps` allows, and the exit node
-  forwards only that traffic.
+  forwards only that traffic. Its own public addresses count as vps itself:
+  a rule such as `pass from laptop to vps` opens them, `internet via vps`
+  does not.
 - If you configured the exit node's firewall by hand, it must allow UDP and TCP
   41646 on `juist0`, where the exit node answers its members' DNS queries
   ([Relays, ports and firewalls]({{< relref "docs/relays" >}})).

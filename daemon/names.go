@@ -109,6 +109,15 @@ func defaultNamesServer(dev string, listen func(netip.AddrPort) (net.PacketConn,
 	}
 }
 
+// namesDomain is the domain the network's names are under, "" where its name
+// is no DNS label.
+func namesDomain(state *log.State) string {
+	if network := names.Label(state.Network()); network != "" {
+		return network + "." + types.NamesTLD
+	}
+	return ""
+}
+
 // noZone is the zone of a device that cannot tell who is a member.
 var noZone = &names.Zone{}
 
@@ -138,9 +147,7 @@ func (d *Daemon) namesZone(state *log.State, view policy.View, fresh log.Freshne
 	serves func(types.Identity) bool) (*names.Zone, []heldOverride, int64) {
 	z := &names.Zone{Members: map[string][]netip.Addr{}, Overrides: map[string]names.Override{}, Public: state.Domain(),
 		Reverse: append(slices.Clone(state.V4RangesAt(now)), state.ULA())}
-	if network := names.Label(state.Network()); network != "" {
-		z.Domain = network + "." + types.NamesTLD
-	}
+	z.Domain = namesDomain(state)
 	shared := map[string]bool{}
 	var held []heldOverride
 	for _, n := range state.Nodes() {

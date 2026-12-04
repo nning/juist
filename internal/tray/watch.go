@@ -107,7 +107,7 @@ func (w *watcher) round(ctx context.Context, out chan<- []network) {
 		nw.st = st
 		key := ""
 		if st == nil {
-			nw.checked, nw.warnings, nw.summary = false, nil, nil
+			nw.warnings, nw.summary = nil, nil
 		} else {
 			key = fmt.Sprint(head(st), networkMenu(network{n: n, st: st}, false))
 		}
@@ -127,7 +127,7 @@ func (w *watcher) round(ctx context.Context, out chan<- []network) {
 		w.mu.Lock()
 		if nw := w.nets[n]; nw != nil && nw.st != nil {
 			if werr == nil {
-				nw.checked, nw.warnings = true, warnings
+				nw.warnings = warnings
 			}
 			if serr == nil {
 				nw.summary = summary
@@ -296,25 +296,16 @@ func firstLine(s string) string {
 	return l
 }
 
-// news is what is new in now since before for a notification: each alarm
-// raised since, and the warnings juist health gave no earlier check. A first
-// check is news only for its alarms.
-func news(before, now network) (alarms, warnings []string) {
+// news is each alarm raised in now since before, for a notification;
+// juist health's warnings show in the icon and menu alone.
+func news(before, now network) (alarms []string) {
 	was := alarmsOf(before.st)
 	for _, a := range alarmsOf(now.st) {
 		if !slices.Contains(was, a) {
 			alarms = append(alarms, a)
 		}
 	}
-	if !before.checked || !now.checked {
-		return alarms, nil
-	}
-	for _, w := range now.warnings {
-		if !slices.Contains(before.warnings, w) && !slices.Contains(alarms, w) {
-			warnings = append(warnings, w)
-		}
-	}
-	return alarms, warnings
+	return alarms
 }
 
 // alarmsOf is each alarm s raises, as juist status says it in red.

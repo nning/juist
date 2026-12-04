@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -120,11 +121,15 @@ func WriteSecret(path string, lines []string) error {
 	return atomicfile.Write(path, []byte(strings.Join(lines, "\n")+"\n"), FileMode)
 }
 
-// ReadTagged reads a key file and returns each tag's base64 fields, decoded. A
-// repeated tag is an error: a file with two identity lines has no single
-// answer to "which key is this device's".
-func ReadTagged(path string) (map[string][][]byte, error) {
-	info, err := os.Stat(path)
+// ReadPrivate reads a file of secrets, refusing one that group or other may
+// read; the mode checked is that of the file read.
+func ReadPrivate(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +137,14 @@ func ReadTagged(path string) (map[string][][]byte, error) {
 		return nil, fmt.Errorf("%s is mode %o; key material must not be readable by others. Run: chmod 600 %s",
 			path, perm, path)
 	}
-	b, err := os.ReadFile(path)
+	return io.ReadAll(f)
+}
+
+// ReadTagged reads a key file and returns each tag's base64 fields, decoded. A
+// repeated tag is an error: a file with two identity lines has no single
+// answer to "which key is this device's".
+func ReadTagged(path string) (map[string][][]byte, error) {
+	b, err := ReadPrivate(path)
 	if err != nil {
 		return nil, err
 	}

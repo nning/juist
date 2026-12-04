@@ -105,7 +105,7 @@ A source is a device, a `<table>`, `any` for every device, or several of
 these in braces. A destination is any of those, or:
 
 - `internet`, through any exit node, or `internet via vps`, through one
-  device or table;
+  device or table, not to the exit node's own addresses;
 - an address or prefix behind a subnet router, such as `192.168.1.0/24` or
   `192.168.1.20`;
 - `name photos`, a published name, given by its label under the network's
