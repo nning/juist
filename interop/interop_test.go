@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -307,7 +308,6 @@ func joinPair(t *testing.T, fb, lx *vm) (glass, fb4, fb6, lx4, lx6 string) {
 	if glass == "" {
 		t.Fatal("juist create showed no break-glass line")
 	}
-	invite(t, fb, lx, "juist join '%s'")
 
 	// The overlay addresses arrive with the join, not at once.
 	addr := func(v *vm, what, script string) string {
@@ -315,10 +315,45 @@ func joinPair(t *testing.T, fb, lx *vm) (glass, fb4, fb6, lx4, lx6 string) {
 			func(out string) bool { return strings.TrimSpace(out) != "" }))
 	}
 	fb4 = addr(fb, "its overlay IPv4 address", `ifconfig juist0 inet | awk '/inet / {print $2; exit}'`)
+	lx.run(t, "rm -f /tmp/join.paired /tmp/join.ping /tmp/join.wg; "+
+		"setsid -f /tmp/probe pairwait /var/lib/juist/pairs.secret > /tmp/join.paired 2>&1 < /dev/null; "+
+		"setsid -f tcpdump -n -tt -l -x -s 128 -i any 'udp port 41643 and (udp[8] = 1 or udp[8] = 2 or udp[8] = 4)' > /tmp/join.wg 2>/dev/null < /dev/null; "+
+		"setsid -f sh -c 'while ! ip route get "+fb4+" 2>/dev/null | grep -q \"dev juist0\"; do sleep 0.01; done; "+
+		"exec ping -D -i 0.05 -c 1200 -W 1 "+fb4+" > /tmp/join.ping 2>&1' >/dev/null 2>&1 < /dev/null")
+	defer lx.try("pkill -INT -f '[p]ing -D -i 0.05'; pkill -f '[t]cpdump -n -tt -l -x -s 128'; pkill -f '[p]robe pairwait'", time.Minute)
+
+	invite(t, fb, lx, "juist join '%s'")
 	fb6 = addr(fb, "its overlay IPv6 address", `ifconfig juist0 inet6 | awk '/inet6 / && !/fe80/ {print $2; exit}'`)
 	lx4 = addr(lx, "its overlay IPv4 address", `ip -4 -br addr show juist0 | awk '{print $3}' | cut -d/ -f1`)
 	lx6 = addr(lx, "its overlay IPv6 address", `ip -6 -br addr show juist0 scope global | awk '{print $3}' | cut -d/ -f1`)
 	t.Logf("fb %s %s, lx %s %s", fb4, fb6, lx4, lx6)
+
+	pairedRaw := strings.TrimSpace(lx.eventually(t, "a confirmed pair key", 3*time.Minute, "cat /tmp/join.paired 2>/dev/null",
+		func(out string) bool { _, err := strconv.ParseFloat(strings.TrimSpace(out), 64); return err == nil }))
+	pingOut := lx.eventually(t, "the first answered ping", 3*time.Minute, "cat /tmp/join.ping 2>/dev/null", has("bytes from"))
+	lx.try("pkill -INT -f '[p]ing -D -i 0.05'; pkill -f '[t]cpdump -n -tt -l -x -s 128'", time.Minute)
+	pairedAt, err := strconv.ParseFloat(pairedRaw, 64)
+	if err != nil {
+		t.Fatalf("reading pair confirmation time %q: %v", pairedRaw, err)
+	}
+	echoMatch := regexp.MustCompile(`(?m)^\[([0-9.]+)\] \d+ bytes from `).FindStringSubmatch(pingOut)
+	if echoMatch == nil {
+		t.Fatalf("no timestamped reply in join ping:\n%s", pingOut)
+	}
+	firstEcho, err := strconv.ParseFloat(echoMatch[1], 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wgOut, _ := lx.try("cat /tmp/join.wg", time.Minute)
+	var hs []string
+	for _, h := range wgHandshakes(wgOut) {
+		hs = append(hs, h.String())
+	}
+	t.Logf("join: pair confirmed at %.3f, first ping reply at %.3f (+%.0f ms); handshakes: %s",
+		pairedAt, firstEcho, (firstEcho-pairedAt)*1000, strings.Join(hs, " ; "))
+	if firstEcho < pairedAt {
+		t.Fatalf("ping reply at %.6f preceded pair key confirmation at %.6f:\n%s", firstEcho, pairedAt, pingOut)
+	}
 	return glass, fb4, fb6, lx4, lx6
 }
 

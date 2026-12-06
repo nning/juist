@@ -76,9 +76,9 @@ type Peer struct {
 	Access *Access
 
 	// PSK is the preshared key every handshake with the peer mixes in, zero
-	// for none. A change keeps the session and takes effect at the next
-	// handshake, which fails unless the peer holds the same key.
-	PSK [32]byte
+	// for none, and Paired reports whether it is a confirmed pair key.
+	PSK    [32]byte
+	Paired bool
 }
 
 // Self is the local node's identity and overlay addressing. Addrs follows the

@@ -570,3 +570,107 @@ func TestTheConfinerTakesPacketsAtOnce(t *testing.T) {
 		t.Errorf("the confiner counts %d flows and holds %d, of at most 64", held, n)
 	}
 }
+
+// ownOnlyAccess is the daemon's for a peer on the group key: log sync on
+// 7946 alone.
+func ownOnlyAccess() *Access {
+	gossip := []Ports{{Proto: ipproto.TCP, First: 7946, Last: 7946}}
+	return &Access{Open: gossip, Sends: gossip}
+}
+
+// A peer falling back to its own traffic alone takes nothing else out of
+// this node, nor back, whether it was restricted or not before: neither a
+// flow opened before nor TCP without a SYN nor another protocol. Log sync
+// and its replies still pass.
+func TestAFallbackEndsWhatItsAccessNoLongerOpens(t *testing.T) {
+	self := []netip.Prefix{netip.MustParsePrefix("100.64.0.1/32")}
+	selfAddr, peerAddr := netip.MustParseAddr("100.64.0.1"), netip.MustParseAddr("100.64.0.2")
+	for _, before := range []*Access{nil, {Open: []Ports{{Proto: ipproto.TCP, First: 7946, Last: 7946}}, Sends: []Ports{{}}}} {
+		c := &confiner{}
+		c.maxFlowsPerAddr = 16
+		peer := Peer{Addrs: []netip.Prefix{netip.MustParsePrefix("100.64.0.2/32")}, Access: before}
+		c.set([]Peer{peer}, self)
+		for _, opened := range [][]byte{
+			tcpPacket(ap("100.64.0.1:40000"), ap("100.64.0.2:22"), tcpSyn),
+			udpPacket(ap("100.64.0.1:40001"), ap("100.64.0.2:6000")),
+			tcpPacket(ap("100.64.0.1:40002"), ap("100.64.0.2:7946"), tcpSyn),
+		} {
+			if got := c.out(parsed(opened), nil); got != filter.Accept {
+				t.Fatalf("restricted %v: opening while paired: %v", before != nil, got)
+			}
+		}
+		peer.Access = ownOnlyAccess()
+		c.set([]Peer{peer}, self)
+		for _, v := range []struct {
+			what string
+			in   bool
+			pkt  []byte
+			want filter.Response
+		}{
+			{"more of a TCP flow opened before", false, tcpPacket(ap("100.64.0.1:40000"), ap("100.64.0.2:22"), tcpAck), filter.Drop},
+			{"its reply", true, tcpPacket(ap("100.64.0.2:22"), ap("100.64.0.1:40000"), tcpAck), filter.Drop},
+			{"more of a UDP flow opened before", false, udpPacket(ap("100.64.0.1:40001"), ap("100.64.0.2:6000")), filter.Drop},
+			{"its reply", true, udpPacket(ap("100.64.0.2:6000"), ap("100.64.0.1:40001")), filter.Drop},
+			{"SCTP", false, ipPacket(ipproto.SCTP, selfAddr, peerAddr, make([]byte, 16)), filter.Drop},
+			{"a FIN of a flow opened before", false, tcpPacket(ap("100.64.0.1:40000"), ap("100.64.0.2:22"), 0x01|tcpAck), filter.Drop},
+			{"log sync this node opened", false, tcpPacket(ap("100.64.0.1:40002"), ap("100.64.0.2:7946"), tcpAck), filter.Accept},
+			{"a reply to log sync the peer opened", false, tcpPacket(ap("100.64.0.1:7946"), ap("100.64.0.2:40003"), tcpAck), filter.Accept},
+			{"a ping's reply", false, icmpPacket(selfAddr, peerAddr, 0, 0, []byte{0, 1, 0, 1}), filter.Accept},
+		} {
+			got := filter.Accept
+			if v.in {
+				got = c.in(parsed(v.pkt), nil)
+			} else {
+				got = c.out(parsed(v.pkt), nil)
+			}
+			if got != v.want {
+				t.Errorf("restricted %v: %s: %v, want %v", before != nil, v.what, got, v.want)
+			}
+		}
+	}
+}
+
+// Later fragments leave towards every restricted peer, whatever its access
+// passes, answers to its group datagrams included: they carry no port to
+// judge them by.
+func TestLaterFragmentsLeave(t *testing.T) {
+	self, peer := netip.MustParseAddr("100.64.0.1"), netip.MustParseAddr("100.64.0.2")
+	selves := []netip.Prefix{netip.PrefixFrom(self, 32)}
+	udp := []Ports{{Proto: ipproto.UDP, First: 5000, Last: 5000}}
+	for _, v := range []struct {
+		what string
+		acc  *Access
+	}{
+		{"sending UDP", &Access{Sends: udp}},
+		{"answering UDP", &Access{Open: udp}},
+		{"answering its group datagrams", &Access{Open: ownOnlyAccess().Open, Sends: ownOnlyAccess().Sends, GroupsFrom: udp}},
+		{"its own traffic alone", ownOnlyAccess()},
+	} {
+		c := &confiner{}
+		c.set([]Peer{{Addrs: []netip.Prefix{netip.PrefixFrom(peer, 32)}, Access: v.acc}}, selves)
+		if got := c.out(parsed(fragment4(self, peer, 1232)), nil); got != filter.Accept {
+			t.Errorf("%s: %v", v.what, got)
+		}
+	}
+}
+
+// A flow a packet opens under the policy before stays out of the flows once
+// the next policy has pruned them.
+func TestAFlowOpenedAcrossAFallbackIsNotKept(t *testing.T) {
+	self := []netip.Prefix{netip.MustParsePrefix("100.64.0.1/32")}
+	peer := Peer{Addrs: []netip.Prefix{netip.MustParsePrefix("100.64.0.2/32")}, Access: serviceAccess()}
+	c := &confiner{}
+	c.set([]Peer{peer}, self)
+	pol := c.policy.Load()
+	acc := pol.peers[netip.MustParseAddr("100.64.0.2")]
+	peer.Access = ownOnlyAccess()
+	c.set([]Peer{peer}, self)
+	opened := udpPacket(ap("100.64.0.1:40001"), ap("100.64.0.2:6000"))
+	c.sends(pol, acc, parsed(opened))
+	if got := c.out(parsed(opened), nil); got != filter.Drop {
+		t.Errorf("more of it: %v", got)
+	}
+	if got := c.in(parsed(udpPacket(ap("100.64.0.2:6000"), ap("100.64.0.1:40001"))), nil); got != filter.Drop {
+		t.Errorf("its reply: %v", got)
+	}
+}

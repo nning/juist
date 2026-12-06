@@ -136,20 +136,27 @@ kann, warum juist das hinnimmt und was du dagegen tun kannst. Kurz gefasst:
 
 ## Post-Quantum
 
-Ein künftiger Quantencomputer könnte heute übliche Verschlüsselung brechen
-und heute übliche Signaturen fälschen, und heute mitgeschnittener Verkehr
-ließe sich dann entschlüsseln. juist schützt vor beidem:
+Ein künftiger Quantencomputer oder ein klassischer Bruch von RSA oder
+elliptischen Kurven könnte heute übliche Verschlüsselung brechen und heute
+übliche Signaturen fälschen, und heute mitgeschnittener Verkehr ließe sich
+dann entschlüsseln. juist schützt vor beidem:
 
-- Jeder WireGuard-Handshake mischt einen Preshared Key ein. Zwei Geräte nutzen
-  zuerst einen, der aus dem Gruppengeheimnis des Netzes abgeleitet ist. Sobald
-  sie ihre Logs abgeglichen haben, wechseln sie zu einem, den nur die beiden
-  haben: Eines kapselt ein Geheimnis an den ML-KEM-768-Schlüssel des anderen,
-  das andere an einen ML-KEM-768-Schlüssel, der für diesen Austausch gezogen
-  und vergessen wird, sobald er beantwortet ist. Dieser Schlüssel erneuert
-  sich mit jeder Änderung der Mitglieder, und ein später gestohlenes Gerät
-  gibt nur seinen aktuellen und seinen vorigen Schlüssel preis. Ältere
-  löscht juist, überschreibt sie aber nicht: Wer freie Blöcke der Platte,
-  einen Snapshot, ein Backup oder den Swap liest, kann noch einen finden.
+- Jeder WireGuard-Handshake mischt einen Preshared Key ein. Zwei Geräte bauen
+  ihren Tunnel zuerst mit einem Schlüssel auf, der aus dem Gruppengeheimnis
+  des Netzes abgeleitet ist, und mit diesem Schlüssel trägt der Tunnel nur den
+  Log-Abgleich — nichts von deinem Verkehr außer dem Rest eines Pakets, das
+  für den Weg zu groß ist und dessen erstes Fragment er verwirft. Sobald sie
+  sich abgeglichen und beide einen Paarschlüssel bestätigt haben, setzen sie
+  die Sitzung auf diesen Schlüssel zurück, was den Tunnel etwa fünf Sekunden
+  und mitunter eine halbe Minute anhalten kann, und lassen Verkehr durch:
+  Eines kapselt ein Geheimnis an den ML-KEM-768-Schlüssel des anderen, das
+  andere an einen ML-KEM-768-Schlüssel, der für diesen Austausch gezogen und
+  vergessen wird, sobald er beantwortet ist. Dieser Schlüssel erneuert sich
+  mit jeder Änderung der Mitglieder ohne Unterbrechung des Tunnels, und ein
+  später gestohlenes Gerät gibt nur seinen aktuellen und seinen vorigen
+  Schlüssel preis. Ältere löscht juist, überschreibt sie aber nicht: Wer freie
+  Blöcke der Platte, einen Snapshot, ein Backup oder den Swap liest, kann noch
+  einen finden.
 - Gruppengeheimnisse sind mit X25519 und ML-KEM-768 zusammen versiegelt.
 - Jede Änderung am Netz und jede Nachricht, die Geräte füreinander
   signieren, ist mit ML-DSA-44 signiert; Ed25519 allein wird abgewiesen. Die
@@ -159,34 +166,39 @@ ließe sich dann entschlüsseln. juist schützt vor beidem:
 - Der ML-DSA-Schlüssel jedes Geräts und jedes Admins leitet sich aus dem
   Schlüssel ab, den es schon hat, also deckt dessen Backup ihn mit ab.
 - Der Beitritt vereinbart nach der Prüfung von Code oder Link einen Schlüssel
-  mit ML-KEM-768. Wer einen Beitritt mitschneidet und später einen
-  Quantencomputer hat, erfährt daraus nichts.
+  mit ML-KEM-768. Wer einen Beitritt mitschneidet und später elliptische
+  Kurven bricht oder einen Quantencomputer hat, erfährt daraus nichts.
 - Relays und juists übrige Enden nehmen nur TLS 1.3 mit X25519 und
   ML-KEM-768 an, und Geräte, die nur HTTPS erreichen, verlangen es.
   Verbindungen durch den Ingress vereinbaren ihren Schlüssel so, wo immer die
   Gegenseite es anbietet, wie aktuelle Browser es tun.
 
-Jeder Tunnel zwischen Geräten mit der aktuellen Version ist Post-Quantum.
-Ein Gerät mit einer älteren Version bekommt nichts von deinem Verkehr, bis es
-aktualisiert ist: `juist health` warnt, dass es ein älteres juist hat, und
-`juist devices` zeigt es als `outdated`.
+Jeder Tunnel, der deinen Verkehr trägt, ist durch einen Paarschlüssel zwischen
+seinen beiden Geräten geschützt. Ein Gerät mit einer älteren Version oder
+eines, das noch keinen Paarschlüssel vereinbart hat, bekommt nichts von deinem
+Verkehr: `juist health` warnt, und `juist devices` zeigt `outdated` oder
+`no pair key`.
 
-Die Grenze: Wer ein Gerät stiehlt und später einen Quantencomputer hat, liest,
-was dieses Gerät noch lesen kann. Vom heute mitgeschnittenen Verkehr seiner
-eigenen Tunnel ist das, was seit der vorletzten Änderung der Mitglieder
-gesendet wurde, was mit dem Gruppenschlüssel gesendet wurde, und was an ein
-Gerät mit einer Version vor Schema 26 ging. Entferne ein verlorenes Gerät
-sofort.
+Die Grenze: Wer ein Gerät stiehlt und X25519 bricht (oder einen
+Quantencomputer hat), liest, was dieses Gerät noch lesen kann. Vom heute
+mitgeschnittenen Verkehr seiner eigenen Tunnel ist das, was seit der
+vorletzten Änderung der Mitglieder gesendet wurde, und was an ein Gerät mit
+einer Version vor Schema 26 ging. Entferne ein verlorenes Gerät sofort.
 
 juist liest Netze, deren Log auf Schema 18 oder später steht, in denen jede
 Änderung so signiert ist. Ein Netz, das mit einer älteren Version angelegt
 wurde, liest es nicht mehr: Seine Admins legen es neu an, und seine Geräte
 treten dem neuen bei.
 
-Was klassisch bleibt: Ein Relay weist sich mit einem klassischen Zertifikat
-aus, da ihm nur das Weiterreichen von Verkehr anvertraut ist, und ein Proxy,
-der TLS ohne ML-KEM beendet, kann ein Gerät, das nur HTTPS erreicht, nicht
-tragen.
+Was klassisch bleibt: Release-Signaturen (`ssh-ed25519`), Schlüssel der
+Paket-Repositorys und das Zertifikat der Android-APK; der SPAKE2-Schritt einer
+Einladung gegen einen aktiven Angreifer, der ihn während der Einladung bricht
+(das Vergleichen der vier Wörter erkennt es, `juist invite --yes` nicht); das
+TLS-Zertifikat eines Relays und ACME-Kontoschlüssel, da einem Relay nur das
+Weiterreichen von Verkehr anvertraut ist; sowie Discovery-Hinweise,
+Pfadproben und DHT-Einträge, die Anwahlversuche verzögern oder umlenken, aber
+weder Verkehr lesen noch die Mitgliedschaft ändern können. Ein Proxy, der TLS
+ohne ML-KEM beendet, kann ein Gerät, das nur HTTPS erreicht, nicht tragen.
 
 ## Gut zu wissen
 

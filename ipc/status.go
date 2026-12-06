@@ -331,6 +331,11 @@ type Tunnels struct {
 	// schema.
 	OlderBuild []string `cbor:"79,keyasint,omitempty"`
 
+	// Unpaired names the members whose tunnel is live, whose log sync works,
+	// and who still have no pair key with this device after minutes: their
+	// tunnel carries juist's own traffic alone.
+	Unpaired []string `cbor:"91,keyasint,omitempty"`
+
 	// Firewalled names the TUN device when a running firewalld lets log sync
 	// in on it neither by its zone accepting everything nor by the port.
 	// FirewallUnsure says the zone is not trusted, and its ports were not
@@ -437,7 +442,8 @@ func (s *Status) ForReader() Status {
 			Reach: p.reach(s.Reach), ReachChecked: s.ReachChecked, HomeRelay: p.of(s.HomeRelay),
 			Seeking: p.all(s.Seeking), Absent: p.all(s.Absent), NotAtRelay: p.all(s.NotAtRelay),
 			SyncFailing: p.all(s.SyncFailing), SyncNewer: p.all(s.SyncNewer),
-			SyncBroken: p.all(s.SyncBroken), Outdated: p.all(s.Outdated), OlderBuild: p.all(s.OlderBuild), Firewalled: s.Firewalled,
+			SyncBroken: p.all(s.SyncBroken), Outdated: p.all(s.Outdated), OlderBuild: p.all(s.OlderBuild),
+			Unpaired: p.all(s.Unpaired), Firewalled: s.Firewalled,
 			FirewallUnsure: s.FirewallUnsure, Unguarded: s.Unguarded, RelayedFor: s.RelayedFor, RelayUnreached: s.RelayUnreached,
 			RelayPort: s.RelayPort, Underlay: s.Underlay,
 		},
@@ -564,9 +570,10 @@ type PeerReach struct {
 	Heard int64 `cbor:"7,keyasint,omitempty"`
 
 	// Outdated says the peer is one of [Tunnels.Outdated], OlderBuild one
-	// of [Tunnels.OlderBuild].
+	// of [Tunnels.OlderBuild], and Unpaired one of [Tunnels.Unpaired].
 	Outdated   bool `cbor:"9,keyasint,omitempty"`
 	OlderBuild bool `cbor:"10,keyasint,omitempty"`
+	Unpaired   bool `cbor:"16,keyasint,omitempty"`
 
 	// Handshake is when the tunnel's last handshake completed, in Unix
 	// seconds, and RxBytes and TxBytes what it carried since juistd started;

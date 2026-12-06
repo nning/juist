@@ -413,6 +413,7 @@ type Daemon struct {
 	// what each installed peer was last given, under mu.
 	pairs      *pairStore
 	psks       map[types.Identity]pskGiven
+	pairing    map[types.Identity]int  // sessions in flight that moved a pair, under mu
 	pairWanted map[types.Identity]bool // peers an exchange waits on, under mu
 
 	// signingKeys are the members' signing keys the announcement cache holds
@@ -516,6 +517,7 @@ type Daemon struct {
 	syncRetried map[types.Identity]time.Time       // when a failing sync was last retried
 	behind      map[types.Identity]time.Time       // since when live members have announced no epoch, or running ones without a tunnel an older build
 	olderBuild  map[types.Identity]time.Time       // since when live members have announced an older schema
+	unpaired    map[types.Identity]time.Time       // since when live members have had no pair key
 
 	// moving follows a renumbering while one is under way.
 	moving *renumbering

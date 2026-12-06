@@ -94,8 +94,8 @@ func (d *Daemon) planSubnets(s snapshot, fresh bool, held map[types.Identity]gos
 				r.Why = "its router has no IPv4 in the network"
 			case !held[n.Identity].Subnets:
 				r.Why = "its router's operator has not agreed to route it"
-			case notPQ(named[i].stage):
-				r.Why = "its router " + errNotPQ
+			case unpaired(named[i].stage):
+				r.Why = "its router " + unpairedWhy(named[i].stage)
 			case len(parts) == 0 && len(foreign) == 0:
 				r.Why = "the access policy passes none of it to this device"
 			case len(parts) == 0:

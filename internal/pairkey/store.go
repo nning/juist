@@ -232,6 +232,18 @@ func (s *Store) Generations() map[types.WGKey]uint64 {
 	return out
 }
 
+// Paired reports whether any pair holds a confirmed pair key.
+func (s *Store) Paired() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.pairs {
+		if p.Cur.N > 0 || p.Next != nil && !p.Flip {
+			return true
+		}
+	}
+	return false
+}
+
 // Prune drops the pairs with peers whose WireGuard keys keep refuses,
 // reporting whether any went.
 func (s *Store) Prune(keep func(types.WGKey) bool) bool {

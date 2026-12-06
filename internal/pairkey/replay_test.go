@@ -247,11 +247,17 @@ func (r *pairReplay) check(st map[string]any) error {
 			return fmt.Errorf("the %s is %v, the model's %v", c.what, c.code, c.want)
 		}
 	}
-	kl, _ := r.l.store.Key(r.envL(epoch))
-	kf, _ := r.f.store.Key(r.envF(epoch))
+	kl, stageL := r.l.store.Key(r.envL(epoch))
+	kf, stageF := r.f.store.Key(r.envF(epoch))
 	keyL := rec(L, "cur")
 	if next := rec(L, "next"); num(next, "n") != 0 && !rec(L, "flip").(bool) {
 		keyL = next
+	}
+	if (stageL == StagePair) != (num(keyL, "n") != 0) {
+		return fmt.Errorf("the leader's stage is %v, the model's generation %d", stageL, num(keyL, "n"))
+	}
+	if (stageF == StagePair) != (num(rec(F, "cur"), "n") != 0) {
+		return fmt.Errorf("the follower's stage is %v, the model's generation %d", stageF, num(rec(F, "cur"), "n"))
 	}
 	same := key(keyL) == key(rec(F, "cur"))
 	if num(keyL, "n") == 0 && num(rec(F, "cur"), "n") == 0 {

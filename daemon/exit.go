@@ -219,8 +219,8 @@ func (d *Daemon) planExit(s snapshot, fresh bool, held map[types.Identity]gossip
 		p.status.Refused = "it cannot be reached"
 	case !held[choice.Node].Exit:
 		p.status.Refused = "its operator has not agreed to serve"
-	case notPQ(named[i].stage):
-		p.status.Refused = "it " + errNotPQ
+	case unpaired(named[i].stage):
+		p.status.Refused = "it " + unpairedWhy(named[i].stage)
 	case d.userEgress != "":
 		p.status.Refused = d.userEgress
 	default:

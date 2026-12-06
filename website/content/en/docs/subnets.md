@@ -99,6 +99,8 @@ On a device that cannot reach a subnet, `juist subnet` gives the reason after
 |---|---|
 | `its router cannot be reached` | bring the router back online |
 | `its router's operator has not agreed to route it` | run `juist subnet serve` on the router |
+| `its router has no pair key with this device yet` | wait until the two agree one, usually seconds; if it stays, see [no pair key]({{< relref "docs/troubleshooting" >}}#warning-no-pair-key-with-nas-yet-so-only-juists-own-traffic-passes) |
+| `its router runs an older juist, or has yet to catch up` | update juist on the router |
 | `subnets are off on this device` | run `juist subnet on` |
 | `the access policy passes none of it to this device` | add a rule for the subnet ([Access policy]({{< relref "docs/access" >}})) |
 | `another network on this host uses it` | nothing: the subnet overlaps the addresses of another network this device is in ([Several networks]({{< relref "docs/networks" >}}#overlapping-address-ranges)) |

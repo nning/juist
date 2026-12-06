@@ -73,12 +73,7 @@ func (f *reconcileFixture) learnExit(t *testing.T, dev *device, port uint16, ser
 		t.Fatal(err)
 	}
 	e.Exit, e.Seq = serving, e.Seq+1
-	if err := e.SignPQ(dev.identity); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.d.Learn(e); err != nil {
-		t.Fatal(err)
-	}
+	f.learnPaired(t, dev, e)
 }
 
 // learnNoEpoch hands the daemon dev's announcement as a device holding no

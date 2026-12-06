@@ -120,13 +120,13 @@ What you can do
 
 ### Cryptography
 
-{{< trade title="A tunnel starts on the group's key" knob="no setting" >}}
+{{< trade title="A new tunnel waits for the pair's key" knob="no setting" >}}
 What happens
-: Two devices get their own key one log sync after their tunnel comes up. Until then, their traffic is protected by a key any member could derive.
+: Two devices agree their own key one log sync after their tunnel comes up. Until both confirm it, the tunnel carries log sync alone, and your traffic waits.
 
 Why accepted
-: Against everyone outside the network it is post-quantum from the start. Only a member, or a device removed since, with a quantum computer could read those first seconds.
+: The first handshake uses a key derived from the group secret, which every member of that epoch holds. Waiting for the pair's own ML-KEM-768 key keeps other members and removed devices out even if elliptic curves are broken.
 
 What you can do
-: Nothing; it lasts until the next log sync between the two.
+: Nothing; it takes one log sync between the two, and `juist health` warns if a tunnel stays without one.
 {{< /trade >}}

@@ -319,6 +319,8 @@ func (a *app) reachWord(r ipc.PeerReach) string {
 		return a.paint("33", "no answer")
 	case r.Outdated:
 		return a.paint("33", "outdated")
+	case r.Unpaired:
+		return a.paint("33", "no pair key")
 	case r.Direct:
 		return "direct"
 	default:

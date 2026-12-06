@@ -857,6 +857,9 @@ func syncNotes(n *notes, s *ipc.Status) {
 	if len(s.OlderBuild) > 0 {
 		n.note(lineWarn, "%s an older juist and applies no changes until updated", runs(s.OlderBuild))
 	}
+	if len(s.Unpaired) > 0 {
+		n.note(lineWarn, "no pair key with %s yet, so only juist's own traffic passes", strings.Join(s.Unpaired, ", "))
+	}
 }
 
 // reachNotes are who answers on no path, and who fell behind. A peer the

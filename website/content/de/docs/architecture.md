@@ -113,15 +113,17 @@ juist betreibt WireGuard auf allen Plattformen im Userspace, und zwar mit
 NAT-Traversal (siehe unten) das voraussetzt. Unter Linux und FreeBSD wäre
 WireGuard im Kernel schneller.
 
-Jeder WireGuard-Handshake mischt einen Preshared Key ein, den ein künftiger
-Quantencomputer nicht herausfinden kann. Heute mitgeschnittener Verkehr bleibt
-also geheim. Zwei Geräte beginnen mit einem Schlüssel, der aus dem
-[Gruppengeheimnis](#log) abgeleitet ist. Beim Log-Abgleich kapselt dann eines
-ein Geheimnis an den ML-KEM-768-Schlüssel des anderen, das andere an einen
-ML-KEM-768-Schlüssel, der nur für diesen Austausch gezogen und danach
-vergessen wird, und sie wechseln zu einem Schlüssel, den nur die beiden haben.
-Dieser Schlüssel wird mit jeder Änderung der Mitglieder erneuert, und ein
-später gestohlenes Gerät gibt nur seinen aktuellen und seinen vorigen
+Jeder WireGuard-Handshake mischt einen Preshared Key ein, den weder ein
+Quantencomputer noch ein klassischer Bruch elliptischer Kurven herausfindet.
+Heute mitgeschnittener Verkehr bleibt also geheim. Zwei Geräte beginnen ihren
+Tunnel mit einem Schlüssel aus dem [Gruppengeheimnis](#log) und übertragen
+damit nur den Log-Abgleich, bis sie einen eigenen Schlüssel vereinbart haben.
+Bei diesem Abgleich kapselt eines ein Geheimnis an den ML-KEM-768-Schlüssel
+des anderen, das andere an einen ML-KEM-768-Schlüssel, der nur für diesen
+Austausch gezogen und danach vergessen wird; sobald beide den Paarschlüssel
+bestätigt haben, setzen sie die Sitzung darauf zurück und lassen Nutzerverkehr
+durch. Dieser Schlüssel wird mit jeder Änderung der Mitglieder erneuert, und
+ein später gestohlenes Gerät gibt nur seinen aktuellen und seinen vorigen
 Schlüssel preis.
 
 ## Was juist von Tailscale übernimmt {#tailscale}

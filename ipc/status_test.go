@@ -69,7 +69,7 @@ func TestAFullStatusDecodes(t *testing.T) {
 
 // statusGolden is a full status as the CLI reads it. Adding a field changes it;
 // nothing else may.
-const statusGolden = "b8580158200100000000000000000000000000000000000000000000000000000000000000028141ff03582003000000" +
+const statusGolden = "b8590158200100000000000000000000000000000000000000000000000000000000000000028141ff03582003000000" +
 	"000000000000000000000000000000000000000000000000000000000462733405582005000000000000000000000000" +
 	"0000000000000000000000000000000000000006060707080809090a637331300b637331310c0c0d0d0e0e0f0f10f511" +
 	"f5121213637331391463733230151516f5171718186373323418191819181a181a181b181b181cf5181df5181ef5181f" +
@@ -81,7 +81,7 @@ const statusGolden = "b858015820010000000000000000000000000000000000000000000000
 	"00000000000000000000000000000000000000000000000000000000001840a01841a01842a01843a01845a018461846" +
 	"1847637337311848a0184981a10260184b8163733735184c8163733736184d8163733737184e8163733738184f816373" +
 	"37391850f51851637338311852637338321853185318548163733834185563733835185681a201582000000000000000" +
-	"0000000000000000000000000000000000000000000000000002001857a01858a01859f5185af5"
+	"0000000000000000000000000000000000000000000000000002001857a01858a01859f5185af5185b8163733931"
 
 // operatorOnly are the status fields a caller who may not operate is not
 // shown. Every other field must be copied by [Status.ForReader].
@@ -92,7 +92,7 @@ var operatorOnly = map[string]bool{"Devices": true, "Builds": true, "Unmoved": t
 // or not named at all.
 var byPseudonym = map[string]bool{"Alarm": true, "Silent": true, "Unrevoked": true, "Lost": true, "NoKey": true, "TunnelsDown": true,
 	"Reach": true, "HomeRelay": true, "Seeking": true, "Absent": true, "NotAtRelay": true, "SyncFailing": true,
-	"SyncNewer": true, "SyncBroken": true, "Outdated": true, "OlderBuild": true}
+	"SyncNewer": true, "SyncBroken": true, "Outdated": true, "OlderBuild": true, "Unpaired": true}
 
 // A field added to Status is shown to every local user or kept from them by
 // decision, not by default.
@@ -170,7 +170,7 @@ func TestAReaderSeesNoMembersNames(t *testing.T) {
 		NoKey: []string{"laptop"}, Exit: &Exit{Node: laptop, Name: "laptop"}},
 		Tunnels: Tunnels{TunnelsDown: []string{"phone", "laptop"}, Seeking: []string{"phone"}, Absent: []string{"laptop"},
 			NotAtRelay: []string{"phone"}, SyncFailing: []string{"laptop"}, SyncNewer: []string{"phone"},
-			SyncBroken: []string{"laptop"}, Outdated: []string{"phone"}, OlderBuild: []string{"laptop"},
+			SyncBroken: []string{"laptop"}, Outdated: []string{"phone"}, OlderBuild: []string{"laptop"}, Unpaired: []string{"phone"},
 			Reach: []PeerReach{{Identity: phone, Relay: "laptop"}, {Identity: laptop, Relay: "lx"}}, HomeRelay: "laptop"}}
 	read := st.ForReader()
 	b, err := encode(&read, MaxResponse)

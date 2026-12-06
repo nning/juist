@@ -516,8 +516,8 @@ func (d *Daemon) refreshReach(ctx context.Context) {
 	v := classifyReach(checks, reachFacts{
 		now: now, schema: d.status.Schema, settle: settle, relays: relays, public: public, via: via,
 		failed: failed, held: held, announced: announced, gone: gone,
-	}, reachPast{down: d.down, behind: d.behind, olderBuild: d.olderBuild, syncRetried: d.syncRetried})
-	d.down, d.behind, d.olderBuild = v.past.down, v.past.behind, v.past.olderBuild
+	}, reachPast{down: d.down, behind: d.behind, olderBuild: d.olderBuild, unpaired: d.unpaired, syncRetried: d.syncRetried})
+	d.down, d.behind, d.olderBuild, d.unpaired = v.past.down, v.past.behind, v.past.olderBuild, v.past.unpaired
 	if d.syncRetried == nil {
 		d.syncRetried = map[types.Identity]time.Time{}
 	}
@@ -587,7 +587,7 @@ func (d *Daemon) refreshReach(ctx context.Context) {
 			TunnelsChecked: true, TunnelsLive: v.live, TunnelsDown: v.down,
 			Reach: reach, ReachChecked: now.Unix(), HomeRelay: home,
 			Seeking: v.seeking, Absent: v.absent, NotAtRelay: notAtRelay, SyncFailing: syncFailing, SyncNewer: syncNewer,
-			SyncBroken: syncBroken, Outdated: v.outdated, OlderBuild: v.olderBuild,
+			SyncBroken: syncBroken, Outdated: v.outdated, OlderBuild: v.olderBuild, Unpaired: v.unpaired,
 			Firewalled: firewalled, FirewallUnsure: firewallUnsure, Unguarded: d.manager.Unguarded(),
 			RelayedFor: relayedFor, RelayUnreached: unreached, RelayPort: relayPort,
 			Underlay: underlayStatus(d.manager.Underlay()),
@@ -597,9 +597,9 @@ func (d *Daemon) refreshReach(ctx context.Context) {
 
 // reachPast is what one tunnel check leaves the next.
 type reachPast struct {
-	down               map[types.Identity]*downPeer
-	behind, olderBuild map[types.Identity]time.Time
-	syncRetried        map[types.Identity]time.Time // read alone
+	down                         map[types.Identity]*downPeer
+	behind, olderBuild, unpaired map[types.Identity]time.Time
+	syncRetried                  map[types.Identity]time.Time // read alone
 }
 
 // reachFacts are what refreshReach gathers for classifyReach.
@@ -618,12 +618,12 @@ type reachFacts struct {
 
 // A reachVerdict is what classifyReach makes of a tunnel check.
 type reachVerdict struct {
-	reach                                       []ipc.PeerReach
-	live                                        int
-	down, seeking, absent, outdated, olderBuild []string
-	resync                                      []types.Identity
-	lookup                                      bool
-	past                                        reachPast
+	reach                                                 []ipc.PeerReach
+	live                                                  int
+	down, seeking, absent, outdated, olderBuild, unpaired []string
+	resync                                                []types.Identity
+	lookup                                                bool
+	past                                                  reachPast
 }
 
 // classifyReach says what checks show of each peer, given f and what the
@@ -634,6 +634,7 @@ func classifyReach(checks []tunnelCheck, f reachFacts, past reachPast) reachVerd
 	v := reachVerdict{reach: make([]ipc.PeerReach, len(checks)), past: reachPast{
 		down:   make(map[types.Identity]*downPeer, len(checks)),
 		behind: map[types.Identity]time.Time{}, olderBuild: map[types.Identity]time.Time{},
+		unpaired: map[types.Identity]time.Time{},
 	}}
 	for i, c := range checks {
 		v.reach[i] = c.reach
@@ -660,6 +661,17 @@ func classifyReach(checks []tunnelCheck, f reachFacts, past reachPast) reachVerd
 				if f.now.Sub(since) >= outdatedAfter && f.failed[c.id] == 0 {
 					v.reach[i].Outdated = true
 					v.outdated = append(v.outdated, c.name)
+				}
+			}
+			if c.stage == pairkey.StageGroup {
+				since, was := past.unpaired[c.id]
+				if !was {
+					since = f.now
+				}
+				v.past.unpaired[c.id] = since
+				if f.now.Sub(since) >= outdatedAfter && f.failed[c.id] == 0 {
+					v.reach[i].Unpaired = true
+					v.unpaired = append(v.unpaired, c.name)
 				}
 			}
 			// It reaches this device, and applies no change past what its
@@ -711,7 +723,7 @@ func classifyReach(checks []tunnelCheck, f reachFacts, past reachPast) reachVerd
 			}
 		}
 	}
-	for _, names := range [][]string{v.down, v.seeking, v.absent, v.outdated, v.olderBuild} {
+	for _, names := range [][]string{v.down, v.seeking, v.absent, v.outdated, v.olderBuild, v.unpaired} {
 		slices.Sort(names)
 	}
 	return v

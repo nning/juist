@@ -15,6 +15,7 @@ import (
 	"github.com/nning/juist/conn"
 	"github.com/nning/juist/gossip"
 	"github.com/nning/juist/internal/addrkey"
+	"github.com/nning/juist/internal/pairkey"
 	"github.com/nning/juist/internal/policy"
 	"github.com/nning/juist/trust/log"
 	"github.com/nning/juist/types"
@@ -197,6 +198,7 @@ func TestThePolicyNarrowsSubnets(t *testing.T) {
 // passed.
 func TestAStaleViewFailsClosedUnderAPolicy(t *testing.T) {
 	f := newFreshFixture(t, "")
+	f.learnOthers(t)
 	voucher, other := f.nw.devices[1], f.nw.devices[2]
 	f.nw.setPolicy(t, f.reconcileFixture, "pass from any to any\n")
 	f.d.offerLeases([][]byte{f.leaseFrom(t, 1, f.auth.Head(), f.start)})
@@ -222,20 +224,33 @@ func TestAStaleViewFailsClosedUnderAPolicy(t *testing.T) {
 
 // openAs is what dev opens of owner's sealed addresses with the key owner's
 // record wraps for it; nil where none is wrapped for it.
-func openAs(t *testing.T, network types.Hash, dev, owner *device, rec gossip.AddrKey, sealed []byte) []netip.AddrPort {
+func (f *reconcileFixture) openAs(t *testing.T, network types.Hash, dev, owner *device, rec gossip.AddrKey, sealed []byte) []netip.AddrPort {
 	t.Helper()
 	scalar, _ := dev.recipient.Bytes()
 	pair, err := addrkey.Pair(scalar, dev.record.Identity, owner.record.Identity, owner.record.X25519, network)
 	if err != nil {
 		t.Fatal(err)
 	}
+	pairs := [][32]byte{pair}
+	if ps := f.peerStores[dev.record.WireGuard]; ps != nil {
+		_, _, all := ps.Held(&pairkey.Env{
+			Self:      pairkey.Side{ID: dev.record.Identity, WG: dev.record.WireGuard},
+			Peer:      pairkey.Side{ID: owner.record.Identity, WG: owner.record.WireGuard},
+			PeerStore: f.d.pairs.ID(),
+		})
+		for _, psk := range all {
+			pairs = append(pairs, addrkey.WithPSK(pair, psk))
+		}
+	}
 	for _, w := range rec.Wraps {
-		if k, ok := addrkey.Unwrap(pair, owner.record.Identity, rec.ID, w); ok {
-			addrs, err := addrkey.Open(k, sealed)
-			if err != nil {
-				t.Fatal(err)
+		for _, p := range pairs {
+			if k, ok := addrkey.Unwrap(p, owner.record.Identity, rec.ID, w); ok {
+				addrs, err := addrkey.Open(k, sealed)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return addrs
 			}
-			return addrs
 		}
 	}
 	return nil
@@ -266,10 +281,10 @@ func TestAddressesAreForPeersAlone(t *testing.T) {
 		t.Fatalf("n0's address key is %+v", rec)
 	}
 	network := f.auth.State().GenesisHash()
-	if got := openAs(t, network, n2, n0, rec, e.Sealed); !slices.Contains(got, netip.MustParseAddrPort("198.51.100.7:41641")) {
+	if got := f.openAs(t, network, n2, n0, rec, e.Sealed); !slices.Contains(got, netip.MustParseAddrPort("198.51.100.7:41641")) {
 		t.Errorf("the peer n2 opens %v", got)
 	}
-	if got := openAs(t, network, n1, n0, rec, e.Sealed); got != nil {
+	if got := f.openAs(t, network, n1, n0, rec, e.Sealed); got != nil {
 		t.Errorf("n1, kept apart, opens %v", got)
 	}
 

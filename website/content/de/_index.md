@@ -122,13 +122,13 @@ Was du tun kannst
 
 ### Kryptographie
 
-{{< trade title="Ein Tunnel beginnt mit dem Schlüssel der Gruppe" knob="keine Einstellung" >}}
+{{< trade title="Ein neuer Tunnel wartet auf den Schlüssel des Paars" knob="keine Einstellung" >}}
 Was passiert
-: Zwei Geräte bekommen ihren eigenen Schlüssel einen Log-Abgleich nach dem Aufbau ihres Tunnels. Bis dahin schützt ihren Verkehr ein Schlüssel, den jedes Mitglied ableiten könnte.
+: Zwei Geräte vereinbaren ihren eigenen Schlüssel einen Log-Abgleich nach dem Aufbau ihres Tunnels. Bis beide ihn bestätigt haben, trägt der Tunnel nur den Log-Abgleich, und dein Verkehr wartet.
 
 Warum juist das hinnimmt
-: Gegen alle außerhalb des Netzes ist er von Anfang an Post-Quantum. Nur ein Mitglied oder ein seither entferntes Gerät mit einem Quantencomputer könnte diese ersten Sekunden lesen.
+: Der erste Handshake nutzt einen Schlüssel aus dem Gruppengeheimnis, das jedes Mitglied dieser Epoche hat. Erst auf den eigenen ML-KEM-768-Schlüssel des Paars zu warten hält andere Mitglieder und entfernte Geräte auch dann draußen, wenn elliptische Kurven gebrochen werden.
 
 Was du tun kannst
-: Nichts; es dauert bis zum nächsten Log-Abgleich der beiden.
+: Nichts; es dauert einen Log-Abgleich zwischen den beiden, und `juist health` warnt, falls ein Tunnel ohne Paarschlüssel bleibt.
 {{< /trade >}}

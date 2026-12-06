@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/nning/juist/internal/keys"
+	"github.com/nning/juist/internal/pairkey"
 	"github.com/nning/juist/internal/statedir"
 
 	"github.com/nning/juist/conn"
@@ -25,12 +26,13 @@ import (
 // reconcileFixture is a daemon with a recording data plane, LAN discovery off
 // and no IPC: everything except the decision under test.
 type reconcileFixture struct {
-	nw      *network
-	d       *Daemon
-	mgr     *fakeManager
-	auth    *log.Authority
-	storage log.Storage
-	self    *device
+	nw         *network
+	d          *Daemon
+	mgr        *fakeManager
+	auth       *log.Authority
+	storage    log.Storage
+	self       *device
+	peerStores map[types.WGKey]*pairkey.Store
 }
 
 func newReconcileFixture(t *testing.T, members int) *reconcileFixture {
@@ -106,6 +108,74 @@ func (f *reconcileFixture) learnAt(t *testing.T, dev *device, port uint16, schem
 	if err := f.d.Learn(e); err != nil {
 		t.Fatalf("learning an announcement: %v", err)
 	}
+	return e
+}
+
+// learnPaired hands the daemon e signed by dev and completes a pair-key
+// exchange with dev's store.
+func (f *reconcileFixture) learnPaired(t *testing.T, dev *device, e gossip.Endpoint) gossip.Endpoint {
+	t.Helper()
+	if f.peerStores == nil {
+		f.peerStores = map[types.WGKey]*pairkey.Store{}
+	}
+	ps := f.peerStores[dev.record.WireGuard]
+	if ps == nil {
+		ps = pairkey.NewStore()
+		f.peerStores[dev.record.WireGuard] = ps
+	}
+	f.d.backfillEpochs()
+	f.nw.mu.Lock()
+	for ep, sec := range f.nw.secretByEpoch {
+		ps.AddSeed(ep, sec.PSKSeed(ep))
+	}
+	f.nw.mu.Unlock()
+	f.d.keepSeeds()
+	if cur, ok := f.d.endpoints.Get(dev.record.Identity); ok && e.Seq <= cur.Seq {
+		e.Seq = cur.Seq + 1
+	}
+	e.PairStore = ps.ID()
+	if err := e.SignPQ(dev.identity); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.d.Learn(e); err != nil {
+		t.Fatalf("learning an announcement: %v", err)
+	}
+	env, ok := f.d.pairEnvFor(dev.record.Identity)
+	state, err := f.d.TrustedState()
+	if !ok || err != nil {
+		return e
+	}
+	selfRec, ok := state.Node(f.d.self)
+	if !ok {
+		return e
+	}
+	peerEnv := &pairkey.Env{
+		Network:     state.GenesisHash(),
+		Self:        pairkey.Side{ID: dev.record.Identity, WG: dev.record.WireGuard},
+		Peer:        pairkey.Side{ID: f.d.self, WG: selfRec.WireGuard},
+		PeerMLKEM:   selfRec.MLKEM,
+		PeerSigning: selfRec.Signing,
+		PeerStore:   f.d.pairs.ID(),
+		Epoch:       env.Epoch,
+		PeerSchema:  types.CurrentSchema,
+		Schema:      state.Schema(),
+		Decap:       dev.recipient.Decapsulate,
+		Now:         f.d.now(),
+	}
+	for range 3 {
+		_, _ = ps.Advance(peerEnv)
+		pm := ps.Outgoing(peerEnv)
+		if err := pm.Sign(dev.identity, peerEnv.Network); err != nil {
+			t.Fatal(err)
+		}
+		f.d.onPair(&pm)
+		if dm := f.d.pairMsg(dev.record.Identity); dm != nil {
+			if _, err := ps.Take(peerEnv, dm); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	f.d.takePairWanted()
 	return e
 }
 

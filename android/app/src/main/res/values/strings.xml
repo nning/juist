@@ -156,6 +156,7 @@
     <string name="reach_direct">Direct</string>
     <string name="reach_relay">Through a relay</string>
     <string name="reach_outdated">Outdated</string>
+    <string name="reach_unpaired">No pair key</string>
     <string name="reach_down">No answer</string>
     <string name="reach_sought">Searching</string>
     <string name="reach_absent">Offline</string>
@@ -169,6 +170,7 @@
     <string name="reach_relay_about_public">Traffic passes through one of Tailscale’s public DERP servers and stays encrypted end to end. Tailscale sees which devices talk, when and how much, not what they say.</string>
     <string name="reach_relay_about_named">Traffic passes through the relay on %1$s, one of your devices, and stays encrypted end to end.</string>
     <string name="reach_outdated_about">It runs an older juist. Until juist is updated there, the tunnel carries juist\'s own traffic alone: a ping gets through, other apps do not.</string>
+    <string name="reach_unpaired_about">This phone has no pair key with it yet. Until they exchange one, the tunnel carries juist\'s own traffic alone: a ping gets through, other apps do not.</string>
     <string name="reach_down_about">The device is offline, or a firewall blocks the tunnel.</string>
     <string name="reach_sought_about">The device may have restarted or changed networks. juist is looking for it.</string>
     <string name="reach_absent_about">Probably offline.</string>
@@ -202,6 +204,7 @@
     <string name="alarm_outdated_hint">Other apps reach it once juist is updated there.</string>
     <string name="alarm_older">%1$s runs an older juist</string>
     <string name="alarm_older_hint">It applies no changes, removals included, until juist is updated there.</string>
+    <string name="alarm_unpaired">No pair key with %1$s yet, so only juist\'s own traffic passes</string>
     <plurals name="alarm_conflicted">
         <item quantity="one">%d device announces another’s key and is ignored</item>
         <item quantity="other">%d devices announce another’s key and are ignored</item>
@@ -236,6 +239,7 @@
     <string name="section_identity">Identity</string>
     <string name="ping_about">Other apps reach the device at these addresses while the VPN is on.</string>
     <string name="ping_about_outdated">Other apps reach the device at these addresses once juist is updated there.</string>
+    <string name="ping_about_unpaired">Other apps reach the device at these addresses once it and this phone exchange a pair key.</string>
     <string name="action_ping">Ping</string>
     <string name="action_open_web">Open in browser</string>
     <string name="ping_ms">%1$.1f ms</string>

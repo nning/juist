@@ -218,6 +218,9 @@ func (d *Daemon) overrideNot(h heldOverride, until int64) string {
 		return ""
 	}
 	if r := d.reachable.Load(); r != nil && (*r)[h.target] {
+		if why := d.peerUnpaired(h.target); why != "" {
+			return cmp.Or(h.device, h.target.ShortString()) + " " + why
+		}
 		return ""
 	}
 	return cmp.Or(h.device, h.target.ShortString()) + " is not reachable"

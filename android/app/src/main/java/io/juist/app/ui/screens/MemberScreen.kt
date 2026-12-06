@@ -170,11 +170,17 @@ fun MemberScreen(
                 }
 
                 SectionTitle(stringResource(R.string.section_reach))
-                // A ping passes an outdated member's filter; no other app does.
-                val outdated = member.reach == Reach.Outdated
+                // A ping passes an outdated or unpaired member's filter; no other app does.
+                val outdated = member.reach == Reach.Outdated || member.reach == Reach.Unpaired
                 Panel(Modifier.animateContentSize()) {
                     Text(
-                        stringResource(if (outdated) R.string.ping_about_outdated else R.string.ping_about),
+                        stringResource(
+                            when (member.reach) {
+                                Reach.Outdated -> R.string.ping_about_outdated
+                                Reach.Unpaired -> R.string.ping_about_unpaired
+                                else -> R.string.ping_about
+                            },
+                        ),
                         Modifier.padding(Space.l),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

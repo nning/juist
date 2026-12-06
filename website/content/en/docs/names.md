@@ -136,6 +136,8 @@ each. If names are not resolved, or a public name is off,
 |---|---|
 | `1 public name, off on this device` | there is a public name, but this device has not turned names on |
 | `mail.example.org resolved publicly: nas is not reachable` | the public name leads to its public address for now |
+| `mail.example.org resolved publicly: nas has no pair key with this device yet` | the same, until the two agree a pair key |
+| `mail.example.org resolved publicly: nas runs an older juist, or has yet to catch up` | the same, until juist is updated on nas |
 | `warning: home.juist not resolved here: systemd-resolved refused juistd` | systemd-resolved did not let juistd set up DNS |
 | `warning: home.juist not resolved here: systemd-resolved refused juistd: polkit is not installed` | the same, on a host without polkit, which runs the package's rule |
 | `warning: home.juist not resolved here: /etc/resolv.conf lists every link's servers, systemd-resolved's uplink mode, not its stub` | programs here bypass systemd-resolved |

@@ -1,8 +1,10 @@
 package daemon
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
+	"io"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -131,6 +133,15 @@ func TestAnEpochBumpMovesThePairKeys(t *testing.T) {
 	m := startMeshWith(t, 3, inTunnel)
 	waitFor(t, 30*time.Second, "the mesh to converge", m.converged)
 	m.waitForPairs(t, 30*time.Second, "every pair to hold a pair key", m.paired)
+	// The first move onto a pair key may pause a tunnel for a handshake
+	// timeout; the bump is measured past it.
+	for _, from := range m.nodes {
+		for _, to := range m.nodes {
+			if from != to && !pingUntil(from, to.overlayV4(), 20*time.Second) {
+				t.Fatalf("no tunnel from %v to %v on pair keys", from.overlayV4(), to.overlayV4())
+			}
+		}
+	}
 	a, b := m.nodes[0], m.nodes[1]
 	before := m.pairKeys()
 
@@ -701,4 +712,427 @@ func TestADeadTunnelRetriesItsUnconfirmedPair(t *testing.T) {
 			t.Fatalf("check %d: key %x, want %x", attempt+1, got[:4], want[:4])
 		}
 	}
+}
+
+const userEchoPort = 8080
+
+func (n *meshNode) overlayV6() netip.Addr { return n.auth.State().Addr6(n.id()) }
+
+// A pairGate holds a member's pair store open while it starts, then blocks or
+// allows writes to it on demand.
+type pairGate struct {
+	dir     string
+	path    string
+	blocked atomic.Bool
+}
+
+func newPairGate(t *testing.T, blocked bool) *pairGate {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "pairs")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	g := &pairGate{dir: dir, path: filepath.Join(dir, "pairs.secret")}
+	g.blocked.Store(blocked)
+	return g
+}
+
+func (g *pairGate) block(t *testing.T) {
+	t.Helper()
+	g.blocked.Store(true)
+	if err := os.RemoveAll(g.dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(g.dir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (g *pairGate) allow(t *testing.T) {
+	t.Helper()
+	g.blocked.Store(false)
+	if err := os.RemoveAll(g.dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(g.dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (g *pairGate) applyTo(t *testing.T, o *Options) {
+	t.Helper()
+	o.PairsPath = g.path
+	inner := o.Connect
+	o.Connect = func(co conn.Options) (conn.Manager, error) {
+		if g.blocked.Load() {
+			g.block(t)
+		}
+		return inner(co)
+	}
+}
+
+func startUserEcho(t *testing.T, n *meshNode) {
+	t.Helper()
+	for _, addr := range []netip.Addr{n.overlayV4(), n.overlayV6()} {
+		ap := netip.AddrPortFrom(addr, userEchoPort).String()
+		ln, err := n.d.ListenOverlay(ap)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { ln.Close() })
+		go func() {
+			for {
+				c, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				go func() {
+					defer c.Close()
+					_, _ = io.Copy(c, c)
+				}()
+			}
+		}()
+		pc, err := n.d.ListenOverlayUDP(ap)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { pc.Close() })
+		go func() {
+			var buf [64]byte
+			for {
+				m, from, err := pc.ReadFrom(buf[:])
+				if err != nil {
+					return
+				}
+				_, _ = pc.WriteTo(buf[:m], from)
+			}
+		}()
+	}
+}
+
+func canEchoTCP(from *meshNode, dst netip.Addr, timeout time.Duration) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	c, err := from.d.stack.DialContextTCPAddrPort(ctx, netip.AddrPortFrom(dst, userEchoPort))
+	if err != nil {
+		return false
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(timeout))
+	var got [2]byte
+	_, err = c.Write([]byte("hi"))
+	if err != nil {
+		return false
+	}
+	_, err = io.ReadFull(c, got[:])
+	return err == nil && string(got[:]) == "hi"
+}
+
+func canEchoUDP(from *meshNode, dst netip.Addr, timeout time.Duration) bool {
+	c, err := from.d.stack.DialUDPAddrPort(netip.AddrPortFrom(dst, userEchoPort))
+	if err != nil {
+		return false
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(timeout))
+	var got [2]byte
+	if _, err := c.Write([]byte("hi")); err != nil {
+		return false
+	}
+	n, err := c.Read(got[:])
+	return err == nil && n == 2 && string(got[:]) == "hi"
+}
+
+func assertNoOverlayTrafficFrom(t *testing.T, from, to *meshNode, checkPing bool) {
+	t.Helper()
+	const wait = 250 * time.Millisecond
+	for _, dst := range []netip.Addr{to.overlayV4(), to.overlayV6()} {
+		if canEchoTCP(from, dst, wait) {
+			t.Fatalf("TCP reached %v on the group key", dst)
+		}
+		if canEchoUDP(from, dst, wait) {
+			t.Fatalf("UDP reached %v on the group key", dst)
+		}
+	}
+	if checkPing && ping(from, to.overlayV4(), wait) {
+		t.Fatalf("ICMP reached %v on the group key", to.overlayV4())
+	}
+}
+
+func assertUserTrafficBothWays(t *testing.T, a, b *meshNode) {
+	t.Helper()
+	for _, pair := range [][2]*meshNode{{a, b}, {b, a}} {
+		from, to := pair[0], pair[1]
+		if !pingUntil(from, to.overlayV4(), 20*time.Second) {
+			t.Fatalf("no ICMP from %v to %v on the pair key", from.overlayV4(), to.overlayV4())
+		}
+		for _, dst := range []netip.Addr{to.overlayV4(), to.overlayV6()} {
+			waitFor(t, 10*time.Second, fmt.Sprintf("TCP to %v", dst), func() bool {
+				return canEchoTCP(from, dst, time.Second)
+			})
+			waitFor(t, 10*time.Second, fmt.Sprintf("UDP to %v", dst), func() bool {
+				return canEchoUDP(from, dst, time.Second)
+			})
+		}
+	}
+}
+
+func assertOwnTrafficBothWays(t *testing.T, m *mesh, a, b *meshNode, suffix string) {
+	t.Helper()
+	nameA := "from-a-" + suffix
+	m.apply(t, a, func(lb *log.Builder) (types.AUM, error) { return lb.RenameNetwork(nameA) })
+	waitFor(t, 15*time.Second, "b to sync a's log change over the group-key tunnel", func() bool {
+		return b.d.Status().NetworkName == nameA
+	})
+	nameB := "from-b-" + suffix
+	m.apply(t, b, func(lb *log.Builder) (types.AUM, error) { return lb.RenameNetwork(nameB) })
+	waitFor(t, 15*time.Second, "a to sync b's log change over the group-key tunnel", func() bool {
+		return a.d.Status().NetworkName == nameB
+	})
+}
+
+func waitForLiveGroupTunnel(t *testing.T, m *mesh, a, b *meshNode) {
+	t.Helper()
+	m.waitForPairs(t, 30*time.Second, "a live tunnel on the group key", func() bool {
+		if a.pskOf(b.id()).stage != pairkey.StageGroup || b.pskOf(a.id()).stage != pairkey.StageGroup {
+			return false
+		}
+		liveA, _ := a.d.Tunnels(500 * time.Millisecond)
+		liveB, _ := b.d.Tunnels(500 * time.Millisecond)
+		return liveA == 1 && liveB == 1
+	})
+}
+
+// From the first handshake, a tunnel on the group key passes juist's own
+// traffic both ways and no user traffic either way until the pair key is
+// confirmed.
+func TestAGroupKeyTunnelPassesOwnTrafficAloneFromTheFirstHandshake(t *testing.T) {
+	m := &mesh{t: t, nw: newNetworkWithAdminDevices(t, 2, 0), hub: &lanHub{}}
+	gates := []*pairGate{newPairGate(t, true), newPairGate(t, true)}
+	for i, g := range gates {
+		auth, st := m.nw.authorityFor(t)
+		m.nodes = append(m.nodes, m.startOn(t, i, m.nw.devices[i], auth, st, func(o *Options) {
+			inTunnel(o)
+			g.applyTo(t, o)
+		}))
+		startUserEcho(t, m.nodes[i])
+	}
+	a, b := m.nodes[0], m.nodes[1]
+	waitFor(t, 30*time.Second, "the mesh to converge", m.converged)
+	waitForLiveGroupTunnel(t, m, a, b)
+
+	assertOwnTrafficBothWays(t, m, a, b, "first")
+	assertNoOverlayTrafficFrom(t, a, b, true)
+	assertNoOverlayTrafficFrom(t, b, a, true)
+
+	for _, g := range gates {
+		g.allow(t)
+	}
+	for _, n := range m.nodes {
+		if err := n.d.Reconcile(); err != nil {
+			t.Fatal(err)
+		}
+		n.d.MarkDirty()
+	}
+	m.waitForPairs(t, 30*time.Second, "the pair key to be confirmed", m.paired)
+	assertUserTrafficBothWays(t, a, b)
+}
+
+// After falling back to the group key, either from an unconfirmed offer or
+// because the peer lost its pair store, the tunnel passes juist's own traffic
+// alone until a new pair key is confirmed.
+func TestAGroupKeyTunnelPassesOwnTrafficAloneAfterAFallback(t *testing.T) {
+	t.Run("unconfirmed-pair", func(t *testing.T) {
+		nw := newNetworkWithAdminDevices(t, 2, 0)
+		leader, follower := 0, 1
+		if !pairkey.Leads(nw.devices[0].record.WireGuard, nw.devices[1].record.WireGuard) {
+			leader, follower = 1, 0
+		}
+		m := &mesh{t: t, nw: nw, hub: &lanHub{}}
+		gates := []*pairGate{newPairGate(t, true), newPairGate(t, true)}
+		next := &pairkey.Gen{N: 1, Epoch: 1, Key: pairkey.Key{9}}
+		pLeader := &pairkey.Pair{
+			Self: nw.devices[leader].record.WireGuard, Peer: nw.devices[follower].record.WireGuard, PeerStore: 2,
+			Next: next, Last: 1,
+		}
+		pFollower := &pairkey.Pair{
+			Self: nw.devices[follower].record.WireGuard, Peer: nw.devices[leader].record.WireGuard, PeerStore: 1,
+			Offered: next,
+		}
+		stores := make([]map[int]any, 2)
+		stores[leader] = map[int]any{1: uint64(1), 2: []*pairkey.Pair{pLeader}, 4: uint64(1)}
+		stores[follower] = map[int]any{1: uint64(2), 2: []*pairkey.Pair{pFollower}}
+		for i, raw := range stores {
+			b, err := cbor.Marshal(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(gates[i].path, []byte(base64.StdEncoding.EncodeToString(b)+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for i, g := range gates {
+			auth, st := m.nw.authorityFor(t)
+			m.nodes = append(m.nodes, m.startOn(t, i, m.nw.devices[i], auth, st, func(o *Options) {
+				inTunnel(o)
+				g.applyTo(t, o)
+			}))
+			startUserEcho(t, m.nodes[i])
+		}
+		l, f := m.nodes[leader], m.nodes[follower]
+		waitFor(t, 30*time.Second, "the mesh to converge", m.converged)
+		for range 3 {
+			l.d.Tunnels(200 * time.Millisecond)
+			if err := l.d.Reconcile(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		waitForLiveGroupTunnel(t, m, l, f)
+		assertOwnTrafficBothWays(t, m, l, f, "unconfirmed")
+		assertNoOverlayTrafficFrom(t, l, f, true)
+		assertNoOverlayTrafficFrom(t, f, l, true)
+
+		for _, g := range gates {
+			g.allow(t)
+		}
+		for _, n := range m.nodes {
+			if err := n.d.Reconcile(); err != nil {
+				t.Fatal(err)
+			}
+			n.d.MarkDirty()
+		}
+		m.waitForPairs(t, 30*time.Second, "the pair key to be confirmed after fallback", m.paired)
+		assertUserTrafficBothWays(t, l, f)
+	})
+
+	t.Run("reset-store", func(t *testing.T) {
+		gates := []*pairGate{newPairGate(t, false), newPairGate(t, false)}
+		m := &mesh{t: t, nw: newNetworkWithAdminDevices(t, 2, 0), hub: &lanHub{}}
+		kept := []*persisted{keep(t, m.nw), keep(t, m.nw)}
+		clock := &passing{}
+		start := func(i int) *meshNode {
+			n := m.startOn(t, i, m.nw.devices[i], kept[i].auth, kept[i].st, func(o *Options) {
+				inTunnel(o)
+				o.GossipPort = kept[i].port
+				o.EndpointCachePath = kept[i].cache
+				o.KeyringPath = filepath.Join(kept[i].home, "keyring.secret")
+				o.Clock = clock.now
+				o.SyncInterval = 2 * time.Second
+				gates[i].applyTo(t, o)
+			})
+			startUserEcho(t, n)
+			return n
+		}
+		a, b := start(0), start(1)
+		m.nodes = []*meshNode{a, b}
+		waitFor(t, 30*time.Second, "the mesh to converge", m.converged)
+		m.waitForPairs(t, 30*time.Second, "the pair key to be confirmed", m.paired)
+		assertUserTrafficBothWays(t, a, b)
+
+		b.halt()
+		clock.advance(10 * time.Second)
+		if err := os.Remove(gates[1].path); err != nil {
+			t.Fatal(err)
+		}
+		gates[0].blocked.Store(true)
+		gates[0].block(t)
+		gates[1].blocked.Store(true)
+		b = start(1)
+		m.nodes = []*meshNode{a, b}
+		var ep gossip.Endpoint
+		waitFor(t, 10*time.Second, "b's signed announcement", func() bool {
+			var ok bool
+			ep, ok = b.d.Announcement()
+			return ok && ep.PQ()
+		})
+		if err := a.d.Learn(ep); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.d.Reconcile(); err != nil {
+			t.Fatal(err)
+		}
+		waitForLiveGroupTunnel(t, m, a, b)
+
+		assertOwnTrafficBothWays(t, m, a, b, "reset")
+		assertNoOverlayTrafficFrom(t, a, b, true)
+		assertNoOverlayTrafficFrom(t, b, a, true)
+
+		for _, g := range gates {
+			g.allow(t)
+		}
+		for _, n := range m.nodes {
+			if err := n.d.Reconcile(); err != nil {
+				t.Fatal(err)
+			}
+			n.d.MarkDirty()
+		}
+		m.waitForPairs(t, 30*time.Second, "a new pair key after the reset", m.paired)
+		assertUserTrafficBothWays(t, a, b)
+	})
+}
+
+// previousReleaseManager installs group-keyed peers unrestricted and without
+// session resets, as the previous release did before pair keys gated user
+// traffic.
+type previousReleaseManager struct{ conn.Manager }
+
+func (m *previousReleaseManager) SetPeers(peers []conn.Peer) error {
+	prev := make([]conn.Peer, len(peers))
+	copy(prev, peers)
+	for i := range prev {
+		if prev[i].PSK != ([32]byte{}) {
+			prev[i].Paired = false
+			prev[i].Access = nil
+		}
+	}
+	return m.Manager.SetPeers(prev)
+}
+
+// Towards a peer on the previous release, which leaves group-keyed tunnels
+// open to all member traffic, this build still passes juist's own traffic
+// alone in both directions until the pair key is confirmed, and resets the
+// session when moving onto it.
+func TestAGroupKeyTunnelPassesOwnTrafficAloneTowardsThePreviousRelease(t *testing.T) {
+	m := &mesh{t: t, nw: newNetworkWithAdminDevices(t, 2, 0), hub: &lanHub{}}
+	gates := []*pairGate{newPairGate(t, true), newPairGate(t, true)}
+	for i, g := range gates {
+		auth, st := m.nw.authorityFor(t)
+		prev := i == 1
+		m.nodes = append(m.nodes, m.startOn(t, i, m.nw.devices[i], auth, st, func(o *Options) {
+			inTunnel(o)
+			if prev {
+				inner := o.Connect
+				o.Connect = func(co conn.Options) (conn.Manager, error) {
+					mgr, err := inner(co)
+					if err != nil {
+						return nil, err
+					}
+					return &previousReleaseManager{Manager: mgr}, nil
+				}
+			}
+			g.applyTo(t, o)
+		}))
+		startUserEcho(t, m.nodes[i])
+	}
+	cur, old := m.nodes[0], m.nodes[1]
+	waitFor(t, 30*time.Second, "the mesh to converge", m.converged)
+	waitForLiveGroupTunnel(t, m, cur, old)
+
+	assertOwnTrafficBothWays(t, m, cur, old, "prev")
+	// Check inbound from the unrestricted previous release (TCP, UDP, ICMP)
+	// and outbound from this build's stack (TCP, UDP).
+	assertNoOverlayTrafficFrom(t, old, cur, true)
+	assertNoOverlayTrafficFrom(t, cur, old, false)
+
+	for _, g := range gates {
+		g.allow(t)
+	}
+	for _, n := range m.nodes {
+		if err := n.d.Reconcile(); err != nil {
+			t.Fatal(err)
+		}
+		n.d.MarkDirty()
+	}
+	m.waitForPairs(t, 30*time.Second, "the pair key with the previous release to be confirmed", m.paired)
+	assertUserTrafficBothWays(t, cur, old)
 }

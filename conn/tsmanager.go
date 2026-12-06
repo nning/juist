@@ -167,10 +167,17 @@ type tsManager struct {
 	// handshake sent on none is lost, and its retry waits five seconds.
 	unproven sync.Map // key.NodePublic → time.Time
 
-	// keying are the peers newly given a preshared key, and since when:
-	// each passes nothing until its reset is repeated, as a peer the engine
+	// keying are the peers whose preshared-key reset must be repeated, and
+	// since when: each passes nothing until it is, where a peer the engine
 	// created concurrently may hold the key it had. Guarded by apply.
-	keying map[key.NodePublic]time.Time
+	keying    map[key.NodePublic]time.Time
+	everReset map[key.NodePublic]bool
+
+	// lookupMu orders state swaps with peerConfig so SetPeers knows whether
+	// an engine peer lookup could still hold the snapshot before.
+	lookupMu   sync.Mutex
+	totalCalls map[key.NodePublic]int
+	syncCalls  map[key.NodePublic]int
 
 	// routerStale records that the last reconfiguration failed, so the OS may
 	// not match what the engine believes it programmed, and osRouter is the

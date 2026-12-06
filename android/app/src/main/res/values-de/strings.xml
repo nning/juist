@@ -155,6 +155,7 @@
     <string name="reach_direct">Direkt</string>
     <string name="reach_relay">Über ein Relay</string>
     <string name="reach_outdated">Veraltet</string>
+    <string name="reach_unpaired">Kein Paarschlüssel</string>
     <string name="reach_down">Keine Antwort</string>
     <string name="reach_sought">Wird gesucht</string>
     <string name="reach_absent">Offline</string>
@@ -168,6 +169,7 @@
     <string name="reach_relay_about_public">Der Verkehr läuft über einen öffentlichen DERP-Server von Tailscale und bleibt durchgehend verschlüsselt. Tailscale sieht, welche Geräte wann wie viel miteinander reden, nicht was.</string>
     <string name="reach_relay_about_named">Der Verkehr läuft über das Relay auf %1$s, eines deiner Geräte, und bleibt durchgehend verschlüsselt.</string>
     <string name="reach_outdated_about">Dort läuft ein älteres juist. Bis es aktualisiert ist, trägt der Tunnel nur juists eigenen Verkehr: Ein Ping kommt durch, andere Apps nicht.</string>
+    <string name="reach_unpaired_about">Mit diesem Gerät wurde noch kein Paarschlüssel getauscht. Bis dahin trägt der Tunnel nur juists eigenen Verkehr: Ein Ping kommt durch, andere Apps nicht.</string>
     <string name="reach_down_about">Das Gerät ist offline, oder eine Firewall blockiert den Tunnel.</string>
     <string name="reach_sought_about">Das Gerät wurde vielleicht neu gestartet oder hat das Netz gewechselt. juist sucht es.</string>
     <string name="reach_absent_about">Wahrscheinlich offline.</string>
@@ -201,6 +203,7 @@
     <string name="alarm_outdated_hint">Andere Apps erreichen es, sobald juist dort aktualisiert ist.</string>
     <string name="alarm_older">Auf %1$s läuft ein älteres juist</string>
     <string name="alarm_older_hint">Bis juist dort aktualisiert ist, gilt dort keine Änderung, auch kein Entfernen.</string>
+    <string name="alarm_unpaired">Noch kein Paarschlüssel mit %1$s, daher fließt nur juists eigener Verkehr</string>
     <plurals name="alarm_conflicted">
         <item quantity="one">%d Gerät meldet den Schlüssel eines anderen und wird ignoriert</item>
         <item quantity="other">%d Geräte melden den Schlüssel eines anderen und werden ignoriert</item>
@@ -235,6 +238,7 @@
     <string name="section_identity">Identität</string>
     <string name="ping_about">Andere Apps erreichen das Gerät unter diesen Adressen, solange das VPN an ist.</string>
     <string name="ping_about_outdated">Andere Apps erreichen das Gerät unter diesen Adressen, sobald juist dort aktualisiert ist.</string>
+    <string name="ping_about_unpaired">Andere Apps erreichen das Gerät unter diesen Adressen, sobald es und dieses Telefon einen Paarschlüssel getauscht haben.</string>
     <string name="action_ping">Ping</string>
     <string name="action_open_web">Im Browser öffnen</string>
     <string name="ping_ms">%1$.1f ms</string>

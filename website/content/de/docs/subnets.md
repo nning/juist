@@ -102,6 +102,8 @@ hinter `not in use:`:
 |---|---|
 | `its router cannot be reached` | Bring den Router wieder online. |
 | `its router's operator has not agreed to route it` | Führe auf dem Router `juist subnet serve` aus. |
+| `its router has no pair key with this device yet` | Warte, bis beide einen vereinbart haben, meist Sekunden; bleibt es so, siehe [kein Paarschlüssel]({{< relref "docs/troubleshooting" >}}#warning-no-pair-key-with-nas-yet-so-only-juists-own-traffic-passes). |
+| `its router runs an older juist, or has yet to catch up` | Aktualisiere juist auf dem Router. |
 | `subnets are off on this device` | Führe `juist subnet on` aus. |
 | `the access policy passes none of it to this device` | Ergänze eine Regel für das Subnetz ([Zugriffsregeln]({{< relref "docs/access" >}})). |
 | `another network on this host uses it` | Nichts: Das Subnetz überschneidet sich mit den Adressen eines anderen Netzes, in dem dieses Gerät ist ([Mehrere Netze]({{< relref "docs/networks" >}}#überlappende-adressbereiche)). |

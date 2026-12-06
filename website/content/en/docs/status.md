@@ -169,6 +169,7 @@ phone                 198.18.36.4  relayed  20      -
 | `direct` | a direct tunnel works |
 | `relayed` | the tunnel goes through a relay |
 | `outdated` | the device runs an older juist, and is unreachable until it is updated |
+| `no pair key` | the tunnel is up, but the two devices have not agreed a pair key yet, so it carries juist's own traffic alone, log sync and `juist ping` |
 | `no answer` | the device did not answer: it is offline, or a firewall blocks it |
 | `offline`, `offline, heard 3h ago` | the device is most likely offline and has not been heard from since |
 | `not heard from` | the device has not announced where to reach it yet |

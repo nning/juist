@@ -162,6 +162,7 @@ enum class Reach {
     @SerialName("direct") Direct,
     @SerialName("relay") Relay,
     @SerialName("outdated") Outdated,
+    @SerialName("unpaired") Unpaired,
     @SerialName("down") Down,
     @SerialName("sought") Sought,
     @SerialName("absent") Absent,

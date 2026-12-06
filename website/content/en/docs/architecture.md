@@ -104,14 +104,15 @@ of [wireguard-go](https://git.zx2c4.com/wireguard-go/), because Tailscale's
 NAT traversal (see below) requires it. Kernel WireGuard would be faster on
 Linux and FreeBSD.
 
-Every WireGuard handshake mixes in a preshared key that a future quantum
-computer cannot recover, so traffic recorded today stays secret. Two devices
-start with a key derived from the [group secret](#log). When they sync the
-log, one encapsulates a secret to the other's ML-KEM-768 key, the other to an
-ML-KEM-768 key drawn for this exchange alone and then forgotten, and they
-switch to a key that only the two of them hold. That key is renewed with every
-change to the members, and a device stolen later gives away its current and
-previous key alone.
+Every WireGuard handshake mixes in a preshared key that neither a quantum
+computer nor a classical break of elliptic curves recovers, so traffic recorded
+today stays secret. Two devices start their tunnel on a key derived from the
+[group secret](#log), carrying log sync alone until they have agreed a key of
+their own. In that sync, one encapsulates a secret to the other's ML-KEM-768
+key, the other to an ML-KEM-768 key drawn for this exchange alone and then
+forgotten; once both confirm the pair key, they reset the session onto it and
+pass user traffic. That key is renewed with every change to the members, and a
+device stolen later gives away its current and previous key alone.
 
 ## What juist takes from Tailscale {#tailscale}
 

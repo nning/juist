@@ -12,7 +12,7 @@
 
 | Adversary | Capability assumed | Primary defense |
 |---|---|---|
-| Network observer (on-path) | Read/inject/drop packets anywhere between members, and record them for a quantum computer later | WireGuard (Noise IKpsk2) with a preshared key from ML-KEM-768 (M15); control traffic signed by ML-DSA-44, inside tunnels, or sealed under the epoch's key, which keeps outsiders out and no member (a hello's head and anchor are unsigned, residual weakness 14); enrollment SPAKE2 with ML-KEM-768 (residual weaknesses 12, 13) |
+| Network observer (on-path) | Read/inject/drop packets anywhere between members, break RSA and elliptic curves classically, or record packets for a quantum computer | WireGuard (Noise IKpsk2) carrying user traffic only under a confirmed pair key from ML-KEM-768 (M15, M35); control traffic signed by ML-DSA-44, inside tunnels, or sealed under the epoch's key, which keeps outsiders out and no member (a hello's head and anchor are unsigned, residual weakness 14); enrollment SPAKE2 with ML-KEM-768 (residual weaknesses 12, 13) |
 | Malicious rendezvous infra | Controls public DHT nodes / STUN servers we query | Trust-free construction: DHT/STUN can delay discovery (DoS), never alter membership; announcements AEAD-encrypted, topics blinded |
 | Evicted member | Was a member; retains all old keys and state | Signed revocation records + epoch bump (loses group secret → loses discovery) + WG peer removal + fail-closed freshness TTL |
 | Stolen/lost device | Full key material of one member | Same as evicted member, after detection; per-device keys mean no shared secrets to rotate |
@@ -289,8 +289,9 @@ them by number.
    underlay addresses, sealed for its peers under a pair key that mixes in
    the pair's preshared key once it has one (M15); mDNS still shows the LAN a
    beacon's source address. The address key under the wraps stays the same
-   for an epoch and peer set, so a member with a quantum computer that
-   recorded a wrap from before a peer's pair key, or one for a peer that
+   for an epoch and peer set, so a member, or a device removed within the
+   seeds kept, that breaks X25519 (classically or with a quantum computer)
+   and recorded a wrap from before a peer's pair key, or one for a peer that
    never gets one, opens what is sealed under it later too.
    Relays and vouchers peer every member, so each learns every member's
    addresses, as a relay already sees its clients' from DERP; in a network
@@ -307,16 +308,22 @@ them by number.
    receiving side lets in what it chooses, its own risk. Past the target
    scale, address keys beyond a frame's 2 MiB travel from their owners
    alone.
-12. **A tunnel is post-quantum against outsiders at once, against members
-   once its pair has a key (M15).** A pair's first preshared key comes from
-   the group secret, so a member holding that epoch's secret, one removed
-   since included, and a quantum computer could read what the pair sent on
-   it: until the pair's first exchange, one log sync after its tunnel comes
-   up, and while one of the two is behind. A device stolen later opens
-   every epoch secret sealed to the keys it still holds, in its log or
-   recorded off the wire, until `juist rotate` replaces them, and with them
-   those epochs' group keys; the seeds of the last 64 epochs' group keys
-   stay in `pairs.secret`, which no rotation clears. A pair's own key is held by the two alone: the
+12. **A tunnel carries user traffic only once its pair has a key (M15, M35).**
+   Where X25519 is broken — classically by spending enough on a key, or with
+   a quantum computer — WireGuard's static handshake authenticates and hides
+   nothing on its own, and a tunnel is only as strong as its preshared key.
+   A pair's first preshared key comes from the group secret, which every
+   member of that epoch and any device removed within the last 64 epochs
+   (`pairkey.SeedDepth`) holds: on the group key a tunnel carries juist's own
+   traffic alone, which signs and seals itself, and no user traffic, exit
+   route, subnet route or public name override, enforced by each end in both
+   directions. Moving onto a confirmed pair key resets the WireGuard peer so
+   no session made on the group key carries user traffic, and falling back
+   off a pair key resets the peer as well, dropping any staged user packets.
+   A later fragment carries no port to judge it by and leaves towards any
+   peer, so the rest of a datagram above the path's MTU sent towards a peer
+   on the group key leaves on it though its first fragment does not.
+   A pair's own key is held by the two alone: the
    follower encapsulates to an ML-KEM-768 key the leader draws for the
    generation and forgets once it has the answer, so a device stolen later
    opens no generation it no longer holds (`models/pairkey-fs.pv`). What
@@ -324,13 +331,16 @@ them by number.
    collector, and an older `pairs.secret` or `epochs.secret` is unlinked
    by the rename that replaces it, so a thief who reads freed blocks, a
    snapshot, a backup or swap may find a generation or epoch secret since
-   dropped. It holds the one in use and the one before, and while a
-   generation is being agreed that one besides, and a
-   generation starts when the pair's epoch rises, or when the follower
-   says it holds none, which a member replaying the follower's message
-   from before the first key makes the leader do once a pace; so a thief
-   with a quantum computer reads what the pair sent since the change to
-   the members before last.
+   dropped. A device stolen later also opens every epoch secret sealed to
+   the keys it still holds, in its log or recorded off the wire, until
+   `juist rotate` replaces them, and the seeds of the last 64 epochs' group
+   keys stay in `pairs.secret`, which no rotation clears. A store holds the
+   pair key in use and the one before, and while a generation is being
+   agreed that one besides, and a generation starts when the pair's epoch
+   rises, or when the follower says it holds none, which a member replaying
+   the follower's message from before the first key makes the leader do once
+   a pace; so a thief who also breaks X25519 reads what the pair sent since
+   the change to the members before last.
    A pair one of whose builds is older than schema 26 keeps the older
    exchange, in which the follower encapsulates to the leader's own key and
    a device stolen later opens every generation recorded
@@ -341,54 +351,75 @@ them by number.
    generation without the drawn key. A leader restarted between its offer
    and the answer has lost the drawn key, never kept, and starts the
    generation again, the pair staying on the key it had. A pair moving from
-   one preshared key to another keeps its running WireGuard session until
-   the next handshake: two minutes where it sends, three at most where it
-   only receives. A member's announcement says
-   whether it sets preshared keys; one that says
-   not, an older build or one behind the upgrade, is kept to juist's own
-   traffic, which seals itself. A pairs file restored from an older copy can
+   one confirmed pair key to another keeps its running WireGuard session
+   until the next handshake: two minutes where it sends, three at most where
+   it only receives. A member whose announcement says it sets no preshared
+   keys, an older build or one behind the upgrade, is kept to juist's own
+   traffic as well. A pairs file restored from an older copy can
    leave its device on a key its peer has moved past, cutting that tunnel
    until the file is removed and the device starts a store of its own; so
    can a member handing a device that holds no newer announcement of the
    peer an older one, naming a store the peer has since replaced.
 
-13. **What a quantum computer still forges.** Every record, announcement,
+13. **What still rests on RSA or elliptic curves.** Every record, announcement,
    address key, lease, waiting change, pair-key and catch-up message and
    admission is signed by ML-DSA-44 and verified by it; a log, genesis or
    checkpoint below schema 18 is not read. ML-DSA signs a labelled SHA-256
    digest of the canonical encoding, deterministically, so that one key
-   signing one record twice makes one record. Three things are still taken
-   on Ed25519 alone, which a quantum computer forges. Hints, the DHT's, a
-   relay's rendezvous's and the LAN's copies of announcements, sealed under
-   the epoch's key: a member, or a device removed within the last four
-   epochs, points another member's dialing elsewhere (its addresses, gossip
-   port and home relay), and where no announcement of that member is held,
-   or this device reaches it by no tunnel, names its disco key too, which
-   costs that member's dials alone: a member's disco key is new each run,
-   and log sync runs through the tunnel, so after a restart hints alone
-   bring it. The gossip port it names is the port this device may open to
-   that member under a restricted access policy, while this device is
-   stale, or while that member sets no preshared key. A hint naming another
-   disco key has its member probed at once, two probes missed in a row
-   finding it down; it changes the disco key of no tunnel that answers,
-   nor an announcement's relay, epoch or pair store, makes no member
-   rest and be checked quietly, adds no
-   relay, relay name, route or consent, and a disco key it shares with an
-   announcement leaves the hint's member out, not the announcement's. A
-   device known by a hint alone exchanges no pair key, its preshared key is
-   this device's newest group key or the pair key held, whatever the hint
-   names, and the WireGuard handshake is keyed by the log. A catch-up
-   answer from a device the asker's log does not name yet, which hands over
-   only records the asker verifies by ML-DSA. A host's proof to its relay,
-   and a relay's ECDSA certificate, a relay being trusted for liveness
-   alone. Enrollment adds ML-KEM-768 to SPAKE2, so a recorded one opens to
-   nobody, and its words cover every key of the new device, its ML-DSA key
-   included. juist's TLS between its own ends is 1.3 with X25519MLKEM768
-   alone, except the relay client of the embedded Tailscale stack, which
-   takes what a relay offers: an honest relay offers X25519MLKEM768 alone,
-   and whoever ends TLS as the relay learns nothing a relay does not. A
-   release is signed by ssh-ed25519 alone until the OpenSSH that Debian
-   stable and FreeBSD install verifies ML-DSA.
+   signing one record twice makes one record. Whoever breaks RSA or elliptic
+   curves classically, or with a quantum computer, still reaches what rests
+   on them:
+   - **Release, package and app signing.** A release's `SHA256SUMS` is signed
+     by `ssh-ed25519` alone until the OpenSSH that Debian stable and FreeBSD
+     install verifies ML-DSA; the apt, dnf and pkg repositories sign their
+     indexes with classical keys (weakness 25); and the Android APK is signed
+     by an RSA/ECDSA certificate (`packaging/android-release.sha256`).
+     Breaking any of those keys forges an update on that channel.
+   - **Enrollment's SPAKE2 over edwards25519.** Enrollment runs ML-KEM-768
+     inside SPAKE2, so a passive recording of a join opens to nobody, and its
+     four confirmation words cover every key of the new device, its ML-DSA
+     key included. An active attacker who breaks SPAKE2's ephemeral
+     edwards25519 key during an invite opens the exchange in flight and
+     substitutes its own ML-KEM key; only comparing the four words out of
+     band catches it, and `juist invite --yes` compares none (weakness 6).
+   - **Relays, ACME and public WebPKI.** A relay's TLS certificate, a host's
+     proof to its relay, and the ACME account keys of a named relay or a
+     terminator use ECDSA, and WebPKI CAs sign with RSA or ECDSA. A relay is
+     trusted for liveness and metadata alone: juist's own TLS ends require
+     TLS 1.3 with X25519MLKEM768 (the embedded Tailscale DERP client takes
+     what a relay offers, and an honest relay offers X25519MLKEM768 alone),
+     and whoever ends TLS as a relay sees only WireGuard ciphertext under
+     pair keys or self-sealed control traffic. Breaking a terminator's ACME
+     account key or WebPKI for a published name intercepts outside clients'
+     HTTPS to that name, as any rogue CA does.
+   - **Hints, disco and the DHT's records.** Hints — copies of announcements
+     in the DHT, a relay's rendezvous and LAN multicast, sealed under the
+     epoch's key — are signed by Ed25519 alone: a member, or a device removed
+     within the last four epochs, that breaks a member's Ed25519 key points
+     dials to that member elsewhere (its addresses, gossip port and home
+     relay) and, where no announcement of that member is held or no tunnel
+     answers, names its disco key too, since a restarted member's new disco
+     key arrives by hints until its tunnel comes up. The gossip port a hint
+     names is the port this device may open to that member under a restricted
+     access policy, while stale, or while unpaired. A hint naming another
+     disco key has its member probed at once, two missed probes in a row
+     finding it down; it changes no answering tunnel's disco key, nor an
+     announcement's relay, epoch or pair store, makes no member rest, adds no
+     relay, relay name, route or consent, and yields any shared disco key to
+     an announcement. A device known by a hint alone exchanges no pair key
+     and routes nothing: without a held pair key it carries juist's own
+     traffic alone on this device's newest group key, and with a confirmed
+     pair key already held for the member's store it carries direct overlay
+     traffic under that pair key. Disco encrypts and authenticates path
+     probes with X25519 (`DiscoKey`), so breaking a disco key lets an
+     on-path or LAN/relay attacker spoof or read path probes and steer path
+     selection, never decrypt or inject WireGuard packets. Mutable DHT
+     records (BEP 44) are signed with Ed25519 derived from the epoch or
+     invite secret, so breaking that key lets an attacker overwrite a DHT
+     slot and delay discovery, while the sealed payload inside is still
+     checked after retrieval. A catch-up answer from a device the asker's
+     log does not name yet hands over only records the asker verifies by
+     ML-DSA.
 14. **A member can have devices compact early (M19).** juistd compacts its log
    to the checkpoint before the newest once every live member has been heard
    with a head past the newest, or one has compacted that far, and a hello's
@@ -630,9 +661,9 @@ them by number.
   the VPN runs; once the app or its service stops, Android sends traffic
   directly, unless Always-on VPN with blocking is set.
 - Prefer attributable signatures (audit trail) over threshold/aggregated ones.
-- The data plane never depends on the group secret alone: WireGuard's handshake
-  holds without it, and a pair key replaces it as the preshared key; discovery
-  privacy never gates data-plane security.
+- User traffic never rides the group secret: a tunnel on the group key
+  carries juist's own traffic alone until both ends confirm a pair key from
+  ML-KEM-768; discovery privacy never gates data-plane security.
 - The daemon runs with the narrowest host privilege that lets it own a TUN device:
   `CAP_NET_ADMIN` as an ambient capability on a dedicated unprivileged user, never
   as root (M3a; see `packaging/systemd/juistd.service`). That is the packaging's

@@ -173,6 +173,7 @@ phone                 198.18.36.4  relayed  20      -
 | `direct` | ein direkter Tunnel funktioniert |
 | `relayed` | der Tunnel läuft über ein Relay |
 | `outdated` | auf dem Gerät läuft ein älteres juist, und bis es aktualisiert ist, ist es nicht erreichbar |
+| `no pair key` | der Tunnel steht, aber die beiden Geräte haben noch keinen Paarschlüssel vereinbart, sodass er nur juists eigenen Verkehr trägt, den Log-Abgleich und `juist ping` |
 | `no answer` | das Gerät hat nicht geantwortet, weil es offline ist oder eine Firewall es blockiert |
 | `offline`, `offline, heard 3h ago` | das Gerät ist wahrscheinlich offline und hat sich seitdem nicht gemeldet |
 | `not heard from` | das Gerät hat noch nicht mitgeteilt, wo es erreichbar ist |

@@ -35,10 +35,14 @@ handshake. It reaches the engine as `conn.Peer.PSK`, with no patch:
   `SyncDevicePeer` (`wgengine/userspace.go:698`), which `SetPeers` calls for
   every kept peer.
 - **A change keeps the session.** `Peer.SetPresharedKey` (`device/peer.go:197`)
-  takes effect at the next handshake, so a session made without a key would
-  carry traffic for minutes after one is given. `SetPeers` therefore resets a
-  peer newly given a key, keeps it passing nothing, and resets it again 2 s
-  later, since `LookupPeer` may have created it from the older config.
+  takes effect at the next handshake, so a session made without a key, or on
+  the group key, would carry traffic for minutes after a pair key is given.
+  `SetPeers` therefore resets a peer newly given a key, or moving onto or off
+  a confirmed pair key (`Peer.Paired`), flushing any staged packets; a peer
+  newly keyed or whose older lookup may still be in flight passes nothing and
+  is reset again 2 s later. Moving between two confirmed pair keys keeps the
+  session. Both ends of a pair reset on its first pair key at once, so their
+  initiations usually cross and the tunnel waits out the 5 s `RekeyTimeout`.
 - **Each role reads the key at its own moment.** The responder mixes it into
   the response, the initiator when it consumes it (`device/noise-protocol.go`);
   a mismatch fails the initiator's decryption and is retried after
@@ -61,8 +65,10 @@ The exchange (`internal/pairkey`, `daemon/pairkeys.go`) keeps these rules:
 - **A group key first.** A pair's first key is `HKDF(seed, epoch, both
   WireGuard keys)`, the seed from the group secret of the lower of the two
   epochs the pair announce, so a member behind is reached without a message.
-  Seeds for the last 64 epochs (`pairkey.SeedDepth`) are kept apart from the
-  keyring, since a seed answers no gossip or discovery.
+  On the group key the tunnel carries juist's own traffic alone (`ownOnly`),
+  and user traffic waits until both ends confirm a pair key. Seeds for the
+  last 64 epochs (`pairkey.SeedDepth`) are kept apart from the keyring, since
+  a seed answers no gossip or discovery.
 - **A pair key next.** In log sync the member with the lower WireGuard key
   leads four signed messages, each naming both members, their WireGuard keys
   and both stores: it encapsulates to the follower's ML-KEM key and draws an
@@ -89,7 +95,8 @@ The exchange (`internal/pairkey`, `daemon/pairkeys.go`) keeps these rules:
   on the leader's confirmed commit; the leader uses the committed key and
   tries the one before only while the tunnel is down. Every key either side
   may use is a pair key or the group key, so blocking handshakes never takes a
-  pair to none.
+  pair to none, and falling back to the group key drops the session and keeps
+  the tunnel to juist's own traffic alone.
 - **Kept before told.** Pair keys and seeds live in `pairs.secret`, sealed as
   the keys are, and a change is written and synced before any message shows
   it. A store lost starts over under a new ID, which peers read as their pair
@@ -207,7 +214,7 @@ code directly, so they fail on the upgrade itself rather than in the field.
 | With `SetOnlyTCP443`, magicsock and netcheck send no UDP, take a peer's UDP path only from a pong or a peer relay, and the self node's only-TCP-443 capability turns peer relays off | HTTPS alone | `TestUpstreamOnlyTCP443SendsNoUDP`, `TestHTTPSOnlySendsNoUDP` |
 | derphttp dials a node's `DERPPort` at its host name in DNS where an address is empty, verifies a node without `CertName` by WebPKI, and asks `feature.HookProxyFromEnvironment` for each dial; no captive-portal probe is linked, and the port mapper is conn's own hook, which HTTPS alone turns off | relays on 443, the proxy | `TestUpstreamANamedNodeIsDialledByNameThroughTheProxy`, `TestUpstreamNoCaptivePortalOrOtherPortMapperIsLinked`, `TestPortMapperSendsNothingOnHTTPSAlone`, `TestMembersRelayThroughThePublicName` |
 | netns wraps every dialer it makes, the DERP client's among them, in `ALL_PROXY`'s SOCKS proxy, read once, whether its namespace control is on or not | `conn.IgnoreEnvironmentSOCKS`, which juistd's `run` calls first, unsetting `ALL_PROXY` and `all_proxy` | `TestAnEnvironmentsSOCKSProxyTakesNoRelay` |
-| A preshared key reaches a peer created on first contact through the config lookup and an active one in place through `SyncDevicePeer`, which keeps its session; a peer holding another completes no handshake | `conn.Peer.PSK` and the resets of a peer newly keyed | `TestHandshakesCarryThePresharedKey`, `TestAKeyWhereThereWasNoneEndsTheSession`, `TestAPeerCreatedWithTheKeyItHadPassesNothing` |
+| A preshared key reaches a peer created on first contact through the config lookup and an active one in place through `SyncDevicePeer`, which keeps its session; removing a peer stops it and flushes its staged queue; a peer holding another completes no handshake | `conn.Peer.PSK`, `conn.Peer.Paired`, and the resets when keying, pairing or unpairing | `TestHandshakesCarryThePresharedKey`, `TestAKeyWhereThereWasNoneEndsTheSession`, `TestAPeerCreatedWithTheKeyItHadPassesNothing`, `TestPairingAndUnpairingEndTheSession`, `TestUnpairingDropsStagedPackets` |
 | The wrapper hands each packet the device sends to `PreFilterPacketOutboundToWireGuardNetstackIntercept` before the engine's own hook and the filter, a hook nothing but Tailscale's netstack sets, and `InjectInboundCopy` writes to the device past the inbound filter | `conn.Options.Local`, the phone's resolver | `TestALocalAddressIsAnsweredInTheProcess` |
 | The wrapper hands each packet the device sends to `PreFilterPacketOutboundToWireGuardEngineIntercept` ahead of the filter, which drops every multicast destination, and each from a peer to `PreFilterPacketInboundFromWireGuard` ahead of it; `InjectOutbound` skips the outbound filter, and wireguard-go picks the peer by the outer destination | `conn.Options.Multicast` | `TestAGroupDatagramReachesEveryMember`, `TestTheMulticasterCallsTheEnginesHooks` |
 | The filter drops link-local unicast but where a `LinkLocalAllowHooks` hook passes it, and runs the hook on both directions before its rules | members' link-local addresses, `conn.Options.Multicast` | `TestAGroupDatagram6ReachesEveryMemberAndIsAnswered` |

@@ -13,24 +13,21 @@ import (
 // is repeated: past any lookup the engine made with the key it had.
 const keyingSettle = 2 * time.Second
 
-// noteKeying records the peers next gives a key prev gave none, forgets
-// those gone or keyless again, and has their resets repeated. The caller
-// holds m.apply.
-func (m *tsManager) noteKeying(prev, next map[key.NodePublic]Peer) {
+// noteKeying records the peers in uncertain whose reset must be repeated,
+// and forgets those gone, keyless or unpaired again. The caller holds m.apply.
+func (m *tsManager) noteKeying(prev, next map[key.NodePublic]Peer, uncertain map[key.NodePublic]bool) {
 	for nk := range m.keying {
-		if p, ok := next[nk]; !ok || p.PSK == [32]byte{} {
+		if p, ok := next[nk]; !ok || p.PSK == [32]byte{} || prev[nk].Paired && !p.Paired {
 			delete(m.keying, nk)
 		}
 	}
 	added := false
-	for nk, p := range next {
-		if old, ok := prev[nk]; ok && keyed(old, p) {
-			if m.keying == nil {
-				m.keying = map[key.NodePublic]time.Time{}
-			}
-			m.keying[nk], added = time.Now(), true
-			m.logf("conn: %v newly given a preshared key: nothing passes until it is reset again", nk.ShortString())
+	for nk := range uncertain {
+		if m.keying == nil {
+			m.keying = map[key.NodePublic]time.Time{}
 		}
+		m.keying[nk], added = time.Now(), true
+		m.logf("conn: %v newly keyed: nothing passes until it is reset again", nk.ShortString())
 	}
 	if added {
 		time.AfterFunc(keyingSettle, m.settleKeying)
@@ -38,7 +35,7 @@ func (m *tsManager) noteKeying(prev, next map[key.NodePublic]Peer) {
 }
 
 // settleKeying resets again each peer keyed keyingSettle ago, so no session
-// made without its key outlives the first, and gives it its access.
+// made under an earlier key outlives the first, and gives it its access.
 func (m *tsManager) settleKeying() {
 	m.apply.Lock()
 	defer m.apply.Unlock()
@@ -49,10 +46,14 @@ func (m *tsManager) settleKeying() {
 		if time.Since(since) < keyingSettle {
 			continue
 		}
+		if m.everReset == nil {
+			m.everReset = map[key.NodePublic]bool{}
+		}
+		m.everReset[nk] = true
 		m.evicting.Store(&nk)
 		m.eng.SyncDevicePeer(nk)
 		m.evicting.Store(nil)
-		m.eng.SyncDevicePeer(nk)
+		m.syncPeer(nk)
 		delete(m.keying, nk)
 		m.logf("conn: %v keyed: reset again", nk.ShortString())
 	}
@@ -115,13 +116,13 @@ func newPaths(prev, next map[key.NodePublic]Peer) (fresh []key.NodePublic) {
 	return fresh
 }
 
-// peerDelta reports which device peers must be reset, discarding session keys:
-// those that left the set, those whose disco key rotated, since that means
-// a restart and waiting out the rekey timers would blackhole traffic, and
-// those newly given a preshared key, whose session mixes in none.
+// peerDelta reports which device peers must be reset, discarding session keys
+// and staged packets: those that left the set, those whose disco key rotated,
+// those newly given a preshared key, and those moving onto or off a pair key.
 func peerDelta(prev, next map[key.NodePublic]Peer) (resets []key.NodePublic) {
 	for nk, old := range prev {
-		if cur, still := next[nk]; !still || cur.DiscoKey != old.DiscoKey || keyed(old, cur) {
+		if cur, still := next[nk]; !still || cur.DiscoKey != old.DiscoKey ||
+			keyed(old, cur) || old.Paired != cur.Paired {
 			resets = append(resets, nk)
 		}
 	}

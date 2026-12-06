@@ -123,5 +123,6 @@ moment while the service restarts.
 | on vps, `juist health`: `warning: members' DNS is not answered here: …` | see the reason, such as another program on port 41646; juistd tries again every 30 seconds |
 
 After `internet refused:`, the status gives the reason, such as
-`it cannot be reached`, `its operator has not agreed to serve` or
-`the network has not made it an exit node`.
+`it cannot be reached`, `its operator has not agreed to serve`,
+`the network has not made it an exit node`, `it has no pair key with this
+device yet` or `it runs an older juist, or has yet to catch up`.

@@ -188,10 +188,10 @@ type Options struct {
 
 	// Pair returns this node's message to a peer in the exchange of a
 	// preshared key, signed, or nil for none; OnPair takes a peer's, which
-	// it verifies, before the frame answering it is built. Nil sends and
-	// takes none.
+	// it verifies, before the frame answering it is built, returning a
+	// release function when the pair moved, or nil. Nil sends and takes none.
 	Pair   func(to types.Identity) *pairkey.Msg
-	OnPair func(m *pairkey.Msg)
+	OnPair func(m *pairkey.Msg) func()
 
 	// OnHave receives the head, the anchor and the record hashes a peer's
 	// hello says it holds, under the identity its announcement names, and

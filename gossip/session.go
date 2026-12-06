@@ -49,6 +49,25 @@ func (n *Node) session(c net.Conn, so sessionOpts) (uint64, error) {
 	return ss.epoch, err
 }
 
+type pairHold struct {
+	moved bool
+	fns   []func()
+}
+
+func (h *pairHold) add(done func()) {
+	if done != nil {
+		h.moved = true
+		h.fns = append(h.fns, done)
+	}
+}
+
+func (h *pairHold) release() {
+	for _, fn := range h.fns {
+		fn()
+	}
+	h.fns = nil
+}
+
 func (n *Node) runSession(c net.Conn, so sessionOpts, ss *sessionSeal) error {
 	if err := c.SetDeadline(time.Now().Add(n.timeout)); err != nil {
 		return err
@@ -58,12 +77,19 @@ func (n *Node) runSession(c net.Conn, so sessionOpts, ss *sessionSeal) error {
 		return fmt.Errorf("reading local log state: %w", err)
 	}
 	var peer frame
+	var changed Change
+	var hold pairHold
+	defer hold.release()
 	if so.initiator {
 		peer, err = n.initiatorHello(c, so, ss, &view)
 	} else {
-		peer, err = n.responderHello(c, so.authed, ss, &view)
+		peer, changed, err = n.responderHello(c, so.authed, ss, &view, &hold)
 	}
 	if err != nil {
+		if hold.moved {
+			hold.release()
+			n.onNews(false, Changed)
+		}
 		return err
 	}
 	if err := n.checkHello(&peer, &view); err != nil {
@@ -72,11 +98,11 @@ func (n *Node) runSession(c net.Conn, so sessionOpts, ss *sessionSeal) error {
 	switch {
 	case ss.catchUp == nil:
 		n.notePeer(&peer, ss.epoch)
+		changed = max(changed, n.heard(c, &peer))
 		if so.initiator {
-			n.takePair(&peer)
+			hold.add(n.takePair(&peer))
 		}
-		changed := n.heard(c, &peer)
-		return n.swapRecords(c, ss, &view, &peer, so.initiator, changed, so.extra)
+		return n.swapRecords(c, ss, &view, &peer, so.initiator, &hold, changed, so.extra)
 	case so.initiator:
 		return n.finishCatchUp(c, ss, &view, &peer)
 	default:
@@ -122,50 +148,52 @@ func (n *Node) initiatorHello(c net.Conn, so sessionOpts, ss *sessionSeal, view 
 // that is what it opens with, and answers under the same seal, so a peer
 // that is behind stays able to read this node for the whole session. authed
 // is called once the peer has proved it may speak.
-func (n *Node) responderHello(c net.Conn, authed func(), ss *sessionSeal, view *View) (frame, error) {
+func (n *Node) responderHello(c net.Conn, authed func(), ss *sessionSeal, view *View, hold *pairHold) (frame, Change, error) {
 	// A connection that has said nothing has proved nothing, so it gets a
 	// short deadline, covering a catch-up's proof too; the full one starts
 	// once its hello is in.
 	if err := c.SetDeadline(time.Now().Add(min(helloTimeout, n.timeout))); err != nil {
-		return frame{}, err
+		return frame{}, Unchanged, err
 	}
 	first, err := readBlob(c)
 	if err != nil {
-		return frame{}, err
+		return frame{}, Unchanged, err
 	}
 	var peer frame
+	var changed Change
 	var waiting []byte
 	var pair *pairkey.Msg
 	if isCatchUp(first) {
 		if ss.catchUp, ss.with, err = n.grantCatchUp(c, first, view); err != nil {
-			return frame{}, err
+			return frame{}, Unchanged, err
 		}
 		if err := n.authenticated(c, authed); err != nil {
-			return frame{}, err
+			return frame{}, Unchanged, err
 		}
 		if peer, err = n.readSealed(c, ss); err != nil {
-			return frame{}, err
+			return frame{}, Unchanged, err
 		}
 	} else {
 		if peer, err = n.openSealed(first, ss); err != nil {
-			return frame{}, err
+			return frame{}, Unchanged, err
 		}
 		// The frame opened, so the peer holds a group secret: it is a member
 		// or was recently one.
 		if err := n.authenticated(c, authed); err != nil {
-			return frame{}, err
+			return frame{}, Unchanged, err
 		}
-		if id, ok := n.claimed(&peer); ok && peer.Network == view.Network {
-			n.takePair(&peer)
+		if id, ok := n.claimed(&peer); ok && peer.Network == view.Network && n.checkHello(&peer, view) == nil {
+			changed = n.takeEndpoints(peer.Self, nil, nil)
+			hold.add(n.takePair(&peer))
 			waiting, pair = n.heldFor(view.Network, id), n.pairFor(id)
 		}
 	}
 	hello := n.hello(view)
 	hello.Waiting, hello.Pair = waiting, pair
 	if err := n.writeSealed(c, ss, &hello); err != nil {
-		return frame{}, err
+		return frame{}, changed, err
 	}
-	return peer, nil
+	return peer, changed, nil
 }
 
 // authenticated takes an inbound peer off the budget for connections that
@@ -202,14 +230,22 @@ func (n *Node) checkHello(peer *frame, view *View) error {
 // records it sends back, writing first where writeFirst says to and reading
 // first otherwise. changed reports that the session already cached a new
 // announcement.
-func (n *Node) swapRecords(c net.Conn, ss *sessionSeal, view *View, peer *frame, writeFirst bool, changed Change,
-	extra [][]byte) error {
+func (n *Node) swapRecords(c net.Conn, ss *sessionSeal, view *View, peer *frame, writeFirst bool, hold *pairHold,
+	changed Change, extra [][]byte) error {
+	notify := func() {
+		hold.release()
+		if hold.moved {
+			n.onNews(false, Changed)
+		}
+	}
 	reply, err := n.records(view, peer)
 	if err != nil {
+		notify()
 		return err
 	}
 	if len(extra) > 0 {
 		if err := withExtra(&reply, extra); err != nil {
+			notify()
 			return err
 		}
 	}
@@ -223,32 +259,62 @@ func (n *Node) swapRecords(c net.Conn, ss *sessionSeal, view *View, peer *frame,
 		with = types.Identity{}
 	}
 	if writeFirst {
-		reply.Pair = n.pairFor(with)
+		if m := n.pairFor(with); m != nil {
+			if m.CT == nil || len(m.Check) > 0 {
+				reply.Pair = m
+			} else {
+				changed = Changed
+			}
+		}
 		if err := n.writeSealed(c, ss, &reply); err != nil {
+			notify()
 			return err
 		}
 		n.handed(c, peer, sent)
 		if theirs, err = n.readRecords(c, ss, view); err != nil {
+			notify()
 			return err
 		}
-		n.takePair(&theirs)
+		hold.add(n.takePair(&theirs))
+		if n.opts.OverlayOnly && hold.moved {
+			_ = c.Close()
+		}
 	} else {
 		if theirs, err = n.readRecords(c, ss, view); err != nil {
+			notify()
 			return err
 		}
-		n.takePair(&theirs)
-		reply.Pair = n.pairFor(with)
+		hold.add(n.takePair(&theirs))
+		if m := n.pairFor(with); m != nil {
+			if m.CT == nil {
+				reply.Pair = m
+			} else {
+				changed = Changed
+			}
+		}
 		if err := n.writeSealed(c, ss, &reply); err != nil {
+			notify()
 			return err
 		}
 		n.handed(c, peer, sent)
+		if n.opts.OverlayOnly && hold.moved {
+			// Wait for the initiator to close after reading the commit before
+			// a reconcile resets the group-key tunnel carrying it.
+			_ = c.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+			var one [1]byte
+			_, _ = c.Read(one[:])
+		}
 	}
 	changed = max(changed, n.takeEndpoints(theirs.Self, theirs.Endpoints, theirs.Keys))
+	if hold.moved {
+		changed = Changed
+	}
 	applied, err := n.take(&theirs)
 	// After the records, which may be what a change waits on.
 	if ss.catchUp == nil && n.takeWaiting(view.Network, &theirs) {
 		changed = Changed
 	}
+	hold.release()
 	n.onNews(applied, changed)
 	return err
 }
@@ -263,11 +329,12 @@ func (n *Node) pairFor(id types.Identity) *pairkey.Msg {
 }
 
 // takePair hands the daemon a peer's message to this node in the exchange of
-// a preshared key.
-func (n *Node) takePair(f *frame) {
+// a preshared key, returning a release function where the pair moved.
+func (n *Node) takePair(f *frame) func() {
 	if f.Pair != nil && f.Pair.To == n.opts.Self && n.opts.OnPair != nil {
-		n.opts.OnPair(f.Pair)
+		return n.opts.OnPair(f.Pair)
 	}
+	return nil
 }
 
 // recordBytes is what a records frame's records, leases and address keys
@@ -301,7 +368,8 @@ func (n *Node) answerCatchUp(c net.Conn, ss *sessionSeal, view *View, peer *fram
 	if err := n.stillMember(ss.with); err != nil {
 		return err
 	}
-	return n.swapRecords(c, ss, view, peer, true, changed, nil)
+	var hold pairHold
+	return n.swapRecords(c, ss, view, peer, true, &hold, changed, nil)
 }
 
 // finishCatchUp is the initiator's side of a catch-up session past the

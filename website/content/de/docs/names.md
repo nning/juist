@@ -144,6 +144,8 @@ sagt [`juist health`]({{< relref "docs/status" >}}), warum:
 |---|---|
 | `1 public name, off on this device` | es gibt einen öffentlichen Namen, aber dieses Gerät hat öffentliche Namen nicht eingeschaltet |
 | `mail.example.org resolved publicly: nas is not reachable` | der öffentliche Name führt vorerst zu seiner öffentlichen Adresse |
+| `mail.example.org resolved publicly: nas has no pair key with this device yet` | ebenso, bis beide einen Paarschlüssel vereinbart haben |
+| `mail.example.org resolved publicly: nas runs an older juist, or has yet to catch up` | ebenso, bis juist auf nas aktualisiert ist |
 | `warning: home.juist not resolved here: systemd-resolved refused juistd` | systemd-resolved hat juistd nicht erlaubt, das DNS einzurichten |
 | `warning: home.juist not resolved here: systemd-resolved refused juistd: polkit is not installed` | dasselbe, auf einem Host ohne polkit, das die Regel des Pakets ausführt |
 | `warning: home.juist not resolved here: /etc/resolv.conf lists every link's servers, systemd-resolved's uplink mode, not its stub` | Programme auf diesem Gerät umgehen systemd-resolved |

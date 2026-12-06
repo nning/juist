@@ -123,19 +123,23 @@ why it is accepted, and what you can change. In short:
 
 ## Post-quantum
 
-A future quantum computer could break today's common encryption and forge
-today's common signatures, and traffic recorded now could be decrypted then.
-juist protects against both:
+A future quantum computer, or a classical break of RSA or elliptic curves,
+could break today's common encryption and forge today's common signatures, and
+traffic recorded now could be decrypted then. juist protects against both:
 
-- Every WireGuard handshake mixes in a preshared key. Two devices first use a
-  key derived from the network's group secret. Once they have synced their
-  logs, they switch to a key that only the two of them hold: one encapsulates
-  a secret to the other's ML-KEM-768 key, the other to an ML-KEM-768 key
-  drawn for this exchange and forgotten once it is answered. This key is
-  renewed with every change to the members, and a device stolen later gives
-  away its current and previous key alone. juist deletes older ones but
-  does not overwrite them, so someone who reads the disk's free blocks, a
-  snapshot, a backup or swap may still find one.
+- Every WireGuard handshake mixes in a preshared key. Two devices first bring
+  their tunnel up on a key derived from the network's group secret, and on
+  that key the tunnel carries log sync alone — none of your traffic, but for
+  the rest of a packet too large for the path, whose first fragment it drops.
+  Once they have synced and both confirmed a pair key, they reset the session
+  onto that key, which can pause the tunnel for about five seconds and now and
+  then half a minute, and start carrying traffic: one encapsulates a secret to
+  the other's ML-KEM-768 key, the other to an ML-KEM-768 key drawn for this
+  exchange and forgotten once it is answered. This key is renewed with every
+  change to the members, without interrupting the tunnel, and a device stolen
+  later gives away its current and previous key alone. juist deletes older
+  ones but does not overwrite them, so someone who reads the disk's free
+  blocks, a snapshot, a backup or swap may still find one.
 - Group secrets are sealed with X25519 combined with ML-KEM-768.
 - Every change to the network, and every message devices sign for one
   another, is signed with ML-DSA-44; Ed25519 alone is refused. The only
@@ -144,31 +148,36 @@ juist protects against both:
 - Each device's and admin's ML-DSA key derives from the key it already has,
   so its backup covers it.
 - Joining agrees a key with ML-KEM-768 after the code or link is checked, so
-  someone who records a join and later has a quantum computer learns
-  nothing from it.
+  someone who records a join and later breaks elliptic curves or has a quantum
+  computer learns nothing from it.
 - Relays and juist's other ends accept TLS 1.3 with X25519 and ML-KEM-768
   alone, and devices that reach only HTTPS require it. Connections
   through the ingress agree their key that way wherever the other end offers
   it, as current browsers do.
 
-Every tunnel between devices on the current version is post-quantum. A device
-on an older version gets none of your traffic until it is updated:
-`juist health` warns that it runs an older juist, and `juist devices` shows
-it as `outdated`.
+Every tunnel carrying your traffic is protected by a pair key between its two
+devices. A device on an older version, or one that has not agreed a pair key
+yet, gets none of your traffic: `juist health` warns, and `juist devices`
+shows `outdated` or `no pair key`.
 
-The limit: whoever steals a device and later has a quantum computer reads what
-that device could still read. Of its own tunnels' traffic recorded today, that
-is what was sent since the change to the members before last, what was sent
-on the group key, and what was sent to a device on a release from before
-schema 26. Remove a lost device at once.
+The limit: whoever steals a device and breaks X25519 (or has a quantum
+computer) reads what that device could still read. Of its own tunnels' traffic
+recorded today, that is what was sent since the change to the members before
+last, and what was sent to a device on a release from before schema 26. Remove
+a lost device at once.
 
 juist reads networks whose log is at schema 18 or later, where every change
 is signed this way. A network created with an older version is read no
 more: its admins create it again, and its devices join the new one.
 
-What stays classical: a relay proves itself with a classical certificate,
-since it is trusted only to pass traffic, and a proxy that ends TLS without
-ML-KEM cannot carry a device that reaches only HTTPS.
+What stays classical: release signatures (`ssh-ed25519`), package repository
+keys and the Android APK's certificate; the SPAKE2 step of an invite against
+an active attacker who breaks it while the invite runs (comparing the four
+words catches it; `juist invite --yes` does not); a relay's TLS certificate
+and ACME account keys, a relay being trusted only to pass traffic; and
+discovery hints, path probes and DHT records, which can delay or redirect
+dials but cannot read traffic or change membership. A proxy that ends TLS
+without ML-KEM cannot carry a device that reaches only HTTPS.
 
 ## Good to know
 

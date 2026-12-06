@@ -361,6 +361,8 @@ func reachWord(r ipc.PeerReach, installed, silent, unchecked bool) string {
 		return "no answer"
 	case r.Outdated:
 		return "outdated"
+	case r.Unpaired:
+		return "no pair key"
 	case r.Direct:
 		return "direct"
 	case r.Relay != "":

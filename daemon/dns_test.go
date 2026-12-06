@@ -98,12 +98,7 @@ func (f *reconcileFixture) learnExitDNS(t *testing.T, dev *device, port uint16, 
 		t.Fatal(err)
 	}
 	e.Exit, e.DNS, e.Seq = serving, dns, e.Seq+1
-	if err := e.SignPQ(dev.identity); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.d.Learn(e); err != nil {
-		t.Fatal(err)
-	}
+	f.learnPaired(t, dev, e)
 }
 
 // While an exit node is in use, the host's DNS goes to its resolver on its
@@ -377,12 +372,7 @@ func TestAnExitNodeOfOneFamilyIsSaid(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.Exit, e.DNS, e.NoV4, e.Seq = true, DefaultDNSPort, true, e.Seq+1
-	if err := e.SignPQ(exit.identity); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.d.Learn(e); err != nil {
-		t.Fatal(err)
-	}
+	f.learnPaired(t, exit, e)
 	f.d.SetExitChoice(ExitChoice{Chosen: true, Node: exit.record.Identity})
 	if err := f.d.Reconcile(); err != nil {
 		t.Fatal(err)

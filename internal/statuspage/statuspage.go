@@ -279,6 +279,8 @@ func devices(st *ipc.Status, now time.Time) []device {
 			dev.Reach, dev.Class = "not checked yet", "absent"
 		case r.Live && r.Outdated:
 			dev.Reach, dev.Class = "outdated", "outdated"
+		case r.Live && r.Unpaired:
+			dev.Reach, dev.Class = "no pair key", "outdated"
 		case r.Live && r.Direct:
 			dev.Reach, dev.Class = "direct", "direct"
 		case r.Live:
@@ -336,7 +338,7 @@ func services(p *ipc.StatusPage) []service {
 			switch {
 			case !served:
 				s.State, s.Class = "not served", "absent"
-			case self || r.Live && !r.Outdated:
+			case self || r.Live && !r.Outdated && !r.Unpaired:
 				s.State, s.Class = "up", "direct"
 			default:
 				s.State, s.Class = "unreached", "alarm"
@@ -403,6 +405,9 @@ func alarms(st *ipc.Status) []string {
 	}
 	if len(st.Outdated) > 0 {
 		add("%s an older juist, unreachable until updated", runs(st.Outdated))
+	}
+	if len(st.Unpaired) > 0 {
+		add("no pair key with %s yet, so only juist's own traffic passes", strings.Join(st.Unpaired, ", "))
 	}
 	if behind := st.Behind(); len(behind) > 0 {
 		add("%s fell too far behind to reach this device", strings.Join(behind, ", "))

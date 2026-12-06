@@ -37,7 +37,7 @@ has its own daemon and log: `journalctl -u juistd@juist1`, on FreeBSD
 | `juist status` says `not running` | [below](#not-running) |
 | a command says `operator only`, or needs sudo every time | [below](#read-only-to-manage-this-device-) |
 | another device does not answer a ping | `juist health`, then [no answer](#no-answer-from-nas-offline-or-udp41643-blocked) or [no tunnel traffic](#no-tunnel-traffic-from-nas) below |
-| ping works, but ssh or another service hangs | the [access policy]({{< relref "docs/access" >}}#why-a-connection-does-not-get-through), or the other device's firewall |
+| ping works, but ssh or another service hangs | [no pair key](#warning-no-pair-key-with-nas-yet-so-only-juists-own-traffic-passes) in `juist health`, the [access policy]({{< relref "docs/access" >}}#why-a-connection-does-not-get-through), or the other device's firewall |
 | `nas.home.juist` does not resolve | [Names]({{< relref "docs/names" >}}#troubleshooting) |
 | no internet while an exit node is in use | [below](#exit-node--vps-internet-refused-) |
 | a new device cannot join | [Inviting devices]({{< relref "docs/invites" >}}#troubleshooting) |
@@ -223,6 +223,15 @@ and none of its traffic reaches you. Its tunnel carries only the network's
 changes, so that nas can tell you the same. `juist devices` shows it as
 `outdated`. Where nas has no tunnel to this device at all, since its version
 knows no device that joined after the upgrade, it shows `no answer`.
+
+### `warning: no pair key with nas yet, so only juist's own traffic passes`
+
+The tunnel to nas is up and log sync reaches it, but the two devices have not
+finished agreeing their own pair key yet. Until they do, the tunnel carries
+only the network's changes and none of your traffic, and `juist devices` shows
+`no pair key`. If the warning stays, check juistd's log on both devices, for
+example whether disk space or permissions keep `pairs.secret` from being
+written, or whether nas has not received this device's announcement yet.
 
 ### `warning: nas runs an older juist and applies no changes until updated`
 

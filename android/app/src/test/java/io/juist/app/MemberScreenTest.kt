@@ -40,6 +40,15 @@ class MemberScreenTest {
         compose.onNodeWithText(text(R.string.action_open_web)).assertIsNotEnabled()
     }
 
+    /** A member without a pair key answers a ping but no other app, and needs no update. */
+    @Test
+    fun anUnpairedMemberPromisesNoAppAndNoUpdate() {
+        show(Reach.Unpaired)
+        compose.onNodeWithText(text(R.string.ping_about_unpaired)).assertExists()
+        compose.onNodeWithText(text(R.string.ping_about_outdated)).assertDoesNotExist()
+        compose.onNodeWithText(text(R.string.action_open_web)).assertIsNotEnabled()
+    }
+
     @Test
     fun aDirectMemberOpensInTheBrowser() {
         show(Reach.Direct)

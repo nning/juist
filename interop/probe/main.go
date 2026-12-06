@@ -14,6 +14,7 @@
 //	probe answer ADDR IP [NAME=IP]    answer DNS on ADDR, over UDP and TCP, with IP for every name, "-" for none, but NAMEs
 //	probe stun ADDR                   answer STUN binding requests on ADDR with the address each came from
 //	probe pairs FILE                  print the newest generation of a pair key in use in juistd's pairs file
+//	probe pairwait FILE               wait until juistd's pairs file holds a confirmed pair key and print its mtime
 //	probe pcap FILE                   print each TCP flow to 443 in a capture with its SNI, or empty, each DNS query, and any other packet
 //	probe proxy ADDR USER:PASS LOG NAME=IP...  serve HTTP CONNECT on ADDR to the NAMEs' port 443 alone, logging each request
 //	probe visitors [FLAGS] URL        load a website as browsers do, over HTTP/3 with -h3, and print what came of it
@@ -69,7 +70,7 @@ func main() {
 		!(len(os.Args) > 5 && os.Args[1] == "proxy") && !(len(os.Args) == 6 && os.Args[1] == "pqget") {
 		fmt.Fprintln(os.Stderr, "usage: probe serve NAME [PORT] | proxied NAME PORT | web PORT | get ADDR:PORT [FROM] | hold ADDR:PORT FROM SECS | "+
 			"dns ADDR | resolve ADDR LOG | tls NAME PORT | hello ADDR:PORT SNI [CA] | h3get ADDR:PORT NAME CA | pqget ADDR:PORT NAME CA PATH | "+
-			"answer ADDR IP [NAME=IP...] | stun ADDR | pairs FILE | pcap FILE")
+			"answer ADDR IP [NAME=IP...] | stun ADDR | pairs FILE | pairwait FILE | pcap FILE")
 		os.Exit(2)
 	}
 	var err error
@@ -104,6 +105,8 @@ func main() {
 		err = pcapFlows(os.Args[2])
 	case "pairs":
 		err = pairs(os.Args[2])
+	case "pairwait":
+		err = pairwait(os.Args[2])
 	case "proxy":
 		err = proxy(os.Args[2], os.Args[3], os.Args[4], os.Args[5:])
 	default:

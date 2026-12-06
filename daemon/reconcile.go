@@ -497,8 +497,8 @@ func (d *Daemon) buildPeers(s snapshot, held map[types.Identity]gossip.Endpoint,
 			Access:    ap.access(n, ep),
 		}
 		psk, stage := d.psk(s.state, n, ep)
-		p.PSK = psk
-		if notPQ(stage) {
+		p.PSK, p.Paired = psk, stage == pairkey.StagePair
+		if unpaired(stage) {
 			// juist's own traffic alone, which seals itself.
 			p.Access = ap.ownOnly(n, ep)
 		}

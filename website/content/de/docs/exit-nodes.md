@@ -132,5 +132,6 @@ Neustarts geht der Verkehr also kurz direkt ins Internet.
 | auf vps, `juist health`: `warning: members' DNS is not answered here: …` | Sieh dir den Grund an, etwa ein anderes Programm auf Port 41646; juistd versucht es alle 30 Sekunden erneut. |
 
 Hinter `internet refused:` nennt der Status den Grund, etwa
-`it cannot be reached`, `its operator has not agreed to serve` oder
-`the network has not made it an exit node`.
+`it cannot be reached`, `its operator has not agreed to serve`,
+`the network has not made it an exit node`, `it has no pair key with this
+device yet` oder `it runs an older juist, or has yet to catch up`.

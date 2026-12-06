@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/nning/juist/conn"
+	"github.com/nning/juist/gossip"
 	"github.com/nning/juist/internal/statedir"
 	"github.com/nning/juist/ipc"
 	"github.com/nning/juist/types"
@@ -45,12 +46,7 @@ func (f *reconcileFixture) learnRouter(t *testing.T, dev *device, port uint16, r
 		t.Fatal(err)
 	}
 	e.Subnets, e.Seq = routing, e.Seq+1
-	if err := e.SignPQ(dev.identity); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.d.Learn(e); err != nil {
-		t.Fatal(err)
-	}
+	f.learnPaired(t, dev, e)
 }
 
 func (f *reconcileFixture) peerSubnets(t *testing.T, dev *device) []netip.Prefix {
@@ -365,12 +361,7 @@ func TestAPeerWithoutIPv4IsSentNoIPv4(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.Subnets, e.NoV4, e.Seq = true, true, e.Seq+1
-	if err := e.SignPQ(router.identity); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.d.Learn(e); err != nil {
-		t.Fatal(err)
-	}
+	f.learnPaired(t, router, e)
 	if err := f.d.Reconcile(); err != nil {
 		t.Fatal(err)
 	}
@@ -379,5 +370,105 @@ func TestAPeerWithoutIPv4IsSentNoIPv4(t *testing.T) {
 	}
 	if r := f.subnetRoute(t, "192.168.50.0/24"); r.InUse || !strings.Contains(r.Why, "its router has no IPv4") {
 		t.Errorf("the status says %+v", r)
+	}
+}
+
+// A peer on the group key carries juist's own traffic alone: no exit route,
+// no subnet route, and no public name override. A peer held by a hint alone
+// carries juist's own traffic without a held pair key, and direct overlay
+// traffic alone when a confirmed pair key is already held.
+func TestAnUnpairedRouterCarriesNothingElse(t *testing.T) {
+	f := exitFixtureWith(t, func(nw *network) {
+		nw.devices[1].record.Roles = []types.Role{types.RoleExit}
+		nw.devices[1].record.Routes = prefixList("0.0.0.0/0", "::/0")
+		nw.devices[2].record.Routes = prefixList("192.168.50.0/24")
+	}, nil)
+	exit, router := f.nw.devices[1], f.nw.devices[2]
+	epExit, err := endpointFor(exit, 7001)
+	if err != nil {
+		t.Fatal(err)
+	}
+	epExit.Exit, epExit.Epoch, epExit.PairStore = true, 1, 1
+	if err := epExit.SignPQ(exit.identity); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.d.Learn(epExit); err != nil {
+		t.Fatal(err)
+	}
+	epRouter, err := endpointFor(router, 7002)
+	if err != nil {
+		t.Fatal(err)
+	}
+	epRouter.Subnets, epRouter.Epoch, epRouter.PairStore = true, 1, 2
+	if err := epRouter.SignPQ(router.identity); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.d.Learn(epRouter); err != nil {
+		t.Fatal(err)
+	}
+	f.d.SetExitChoice(ExitChoice{Chosen: true, Node: exit.record.Identity})
+	if err := f.d.Reconcile(); err != nil {
+		t.Fatal(err)
+	}
+	if e, _ := f.mgr.exitState(); e != conn.EgressRefused {
+		t.Fatalf("egress %v, want refused while exit node has no pair key", e)
+	}
+	if st := f.d.Status().Exit; st == nil || !strings.Contains(st.Refused, "no pair key") {
+		t.Errorf("exit status %+v", st)
+	}
+	if p := f.installed(t, 1); p.Paired || p.Access == nil || len(p.Routes) != 0 {
+		t.Errorf("unpaired exit peer installed as %+v", p)
+	}
+	if got := f.peerSubnets(t, router); len(got) != 0 {
+		t.Errorf("unpaired router carries %v", got)
+	}
+	if r := f.subnetRoute(t, "192.168.50.0/24"); r.InUse || !strings.Contains(r.Why, "its router has no pair key") {
+		t.Errorf("subnet status %+v", r)
+	}
+
+	nf, _, served := namesFixture(t, true)
+	n1 := nf.nw.devices[1]
+	nf.learn(t, n1, 7001)
+	if err := nf.d.Reconcile(); err != nil {
+		t.Fatal(err)
+	}
+	nf.d.reachable.Store(&map[types.Identity]bool{n1.record.Identity: true})
+	if a := answeredA(t, served, "mx.example.net."); a != nil {
+		t.Errorf("unpaired peer answered public name with %v", a)
+	}
+	if ns := nf.d.Status().Names; ns == nil || len(ns.Overrides) != 1 || !strings.Contains(ns.Overrides[0].Not, "no pair key") {
+		t.Errorf("names status %+v", ns)
+	}
+
+	// Held by a hint alone without a pair key: confined to juist's own traffic.
+	hf := subnetFixture(t, 1, -1, prefixList("192.168.50.0/24"), nil)
+	dev := hf.nw.devices[1]
+	base, err := endpointFor(dev, 7001)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base.Subnets, base.Epoch, base.PairStore = true, 1, 1
+	hf.learnHint(t, dev, base, func(*gossip.Endpoint) {})
+	if err := hf.d.Reconcile(); err != nil {
+		t.Fatal(err)
+	}
+	if p := hf.installed(t, 1); p.Paired || p.Access == nil || len(p.Subnets) != 0 {
+		t.Errorf("hint-only peer without pair key installed as %+v", p)
+	}
+	// Once a pair key is held, a later hint-only state keeps direct overlay
+	// traffic under that pair key while still stripping subnets until signed.
+	hf.d.endpoints.Forget(dev.record.Identity)
+	base.Seq++
+	hf.learnPaired(t, dev, base)
+	if err := hf.d.Reconcile(); err != nil {
+		t.Fatal(err)
+	}
+	hf.d.endpoints.Forget(dev.record.Identity)
+	hf.learnHint(t, dev, base, func(h *gossip.Endpoint) { h.Seq = base.Seq + 1 })
+	if err := hf.d.Reconcile(); err != nil {
+		t.Fatal(err)
+	}
+	if p := hf.installed(t, 1); !p.Paired || p.Access != nil || len(p.Subnets) != 0 {
+		t.Errorf("hint-only peer with held pair key installed as %+v", p)
 	}
 }

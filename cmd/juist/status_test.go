@@ -290,6 +290,10 @@ func TestStatusSaysWhoNeedsAnUpdate(t *testing.T) {
 			[]string{"warning: mac runs an older juist, unreachable until updated"}},
 		{func(s *ipc.Status) { s.Outdated = []string{"mac", "phone"} },
 			[]string{"warning: mac, phone run an older juist, unreachable until updated"}},
+		{func(s *ipc.Status) { s.Unpaired = []string{"nas"} },
+			[]string{"warning: no pair key with nas yet, so only juist's own traffic passes"}},
+		{func(s *ipc.Status) { s.Unpaired = []string{"nas", "phone"} },
+			[]string{"warning: no pair key with nas, phone yet, so only juist's own traffic passes"}},
 		{func(s *ipc.Status) { s.OlderBuild = []string{"mac"} },
 			[]string{"warning: mac runs an older juist and applies no changes until updated"}},
 		{func(s *ipc.Status) { s.SyncNewer = []string{"edge01"} },
@@ -299,14 +303,20 @@ func TestStatusSaysWhoNeedsAnUpdate(t *testing.T) {
 		{func(s *ipc.Status) { s.NoKey = []string{"phone"} },
 			[]string{"warning: phone fell too far behind to reach this device", "hint: it catches up"}},
 	} {
-		var out syncBuffer
+		var out, status syncBuffer
 		a := newApp(strings.NewReader(""), &out, &out)
 		a.node = &daemonNode{sock: "/nonexistent", st: &ipc.Status{InNetwork: true}}
 		s := ipc.Status{InNetwork: true, Derived: ipc.Derived{NetworkName: "home", Members: 4, Peers: 3,
-			Schema: types.CurrentSchema}, Tunnels: ipc.Tunnels{TunnelsChecked: true, TunnelsLive: 3}}
+			RelayCapable: 1, Relays: 1, Schema: types.CurrentSchema},
+			Tunnels: ipc.Tunnels{TunnelsChecked: true, TunnelsLive: 3, HomeRelay: "nas"}}
 		c.st(&s)
 		printStatusAndHealth(a, &s)
 		mustContain(t, out.String(), c.want...)
+		sa := newApp(strings.NewReader(""), &status, &status)
+		sa.node = a.node
+		sa.printStatusIn(&s, "", false)
+		sa.healthHint(&s, "", false)
+		mustContain(t, status.String(), "hint: 1 warning: juist health\n")
 		for _, n := range []string{"firewall", "quantum"} {
 			if strings.Contains(strings.ToLower(out.String()), n) {
 				t.Errorf("says %q:\n%s", n, out.String())
@@ -394,17 +404,19 @@ func TestDevicesSayHowEachWasReached(t *testing.T) {
 // nothing of the user's, and marks no other.
 func TestDevicesMarkOutdatedDevices(t *testing.T) {
 	t.Parallel()
-	self, a1, b1 := types.Identity{1}, types.Identity{2}, types.Identity{3}
+	self, a1, b1, c1 := types.Identity{1}, types.Identity{2}, types.Identity{3}, types.Identity{4}
 	devs := []ipc.Device{{Identity: self, Name: "self", V4: "10.0.0.1"}, {Identity: a1, Name: "a", V4: "10.0.0.2"},
-		{Identity: b1, Name: "b", V4: "10.0.0.3"}}
+		{Identity: b1, Name: "b", V4: "10.0.0.3"}, {Identity: c1, Name: "c", V4: "10.0.0.4"}}
 	var out syncBuffer
 	a := newApp(strings.NewReader(""), &out, &out)
 	st := &ipc.Status{InNetwork: true, Tunnels: ipc.Tunnels{ReachChecked: time.Now().Unix(), Reach: []ipc.PeerReach{
-		{Identity: a1, Live: true, Direct: true, Outdated: true}, {Identity: b1, Live: true}}}}
+		{Identity: a1, Live: true, Direct: true, Outdated: true},
+		{Identity: b1, Live: true},
+		{Identity: c1, Live: true, Direct: true, Unpaired: true}}}}
 	if err := a.printDevices(devs, self, st, false, false); err != nil {
 		t.Fatal(err)
 	}
-	mustContain(t, out.String(), "10.0.0.2  outdated", "10.0.0.3  relayed")
+	mustContain(t, out.String(), "10.0.0.2  outdated", "10.0.0.3  relayed", "10.0.0.4  no pair key")
 	if strings.Contains(out.String(), "*") {
 		t.Errorf("a device is marked:\n%s", out.String())
 	}

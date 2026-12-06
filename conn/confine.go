@@ -202,13 +202,27 @@ func (c *confiner) set(peers []Peer, self []netip.Prefix) {
 	}
 	next := maps.Clone(*c.flows.Load())
 	for a, fs := range next {
-		if _, ok := p.peers[a]; !ok {
+		acc, ok := p.peers[a]
+		if !ok {
 			fs.mu.Lock()
 			c.held.Add(-int64(len(fs.flows)))
 			fs.flows, fs.gone = nil, true
 			fs.mu.Unlock()
 			delete(next, a)
+			continue
 		}
+		if acc.Nothing {
+			continue
+		}
+		// A flow its access no longer opens ends, as one a fallback to the
+		// group key leaves.
+		fs.mu.Lock()
+		for t := range fs.flows {
+			if !passes(acc.Sends, t.Proto(), t.DstPort()) {
+				c.removeLocked(fs, t)
+			}
+		}
+		fs.mu.Unlock()
 	}
 	c.flows.Store(&next)
 }
@@ -331,6 +345,11 @@ func (c *confiner) out(p *packet.Parsed, w *tstun.Wrapper) filter.Response {
 // sends tracks what this node opens on a restricted peer, and reports
 // whether it may: a reply, or a new flow its access passes.
 func (c *confiner) sends(pol *confinePolicy, acc *Access, p *packet.Parsed) bool {
+	// A fragment after the first carries no port: it leaves, the peer
+	// dropping what has no first (docs/02-threat-model.md, weakness 12).
+	if p.IPProto == ipproto.Fragment {
+		return true
+	}
 	t := flowKey(p, true)
 	known := c.opened(t)
 	tcpFlags := p.IPProto == ipproto.TCP && p.TCPFlags&(packet.TCPSyn|packet.TCPRst|packet.TCPFin) != 0
@@ -346,8 +365,12 @@ func (c *confiner) sends(pol *confinePolicy, acc *Access, p *packet.Parsed) bool
 		}
 		c.add(t)
 		return true
-	case !known:
+	case !known && isICMP(p.IPProto):
 		return true
+	case !known:
+		// The rest of a connection the peer opened, or of one this node
+		// opened where its access still would.
+		return c.opens(pol, acc, p.IPProto, p.Src) || passes(acc.Sends, p.IPProto, p.Dst.Port())
 	}
 	c.change(t, func(fs *flowSet, f *flow) {
 		switch {
@@ -454,7 +477,10 @@ func (c *confiner) add(t flowtrack.Tuple) {
 		c.flowsMu.Unlock()
 	}
 	fs.mu.Lock()
-	if fs.gone {
+	// The policy again, under the set's lock: one set prunes with stays
+	// pruned.
+	acc, confined := c.policy.Load().peers[t.DstAddr()]
+	if fs.gone || !confined || !acc.Nothing && !passes(acc.Sends, t.Proto(), t.DstPort()) {
 		fs.mu.Unlock()
 		return
 	}

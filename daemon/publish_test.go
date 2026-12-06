@@ -45,9 +45,7 @@ func (f *reconcileFixture) learnOthers(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := f.d.Learn(e); err != nil {
-			t.Fatal(err)
-		}
+		f.learnPaired(t, dev, e)
 	}
 }
 

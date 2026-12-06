@@ -104,6 +104,56 @@ func TestACheckCallsAPeerNamingNoEpochOutdated(t *testing.T) {
 	}
 }
 
+// A live peer whose log sync succeeds yet stays on the group key past the
+// grace window is called unpaired, and no longer once a pair key is held; a
+// peer whose log sync fails is reported for the sync failure instead.
+func TestACheckCallsAPeerOnTheGroupKeyUnpaired(t *testing.T) {
+	f := newReconcileFixture(t, 3)
+	group, failing := f.nw.devices[1], f.nw.devices[2]
+	ep := f.learn(t, group, 4001)
+	f.learn(t, failing, 4002)
+	if err := f.d.Reconcile(); err != nil {
+		t.Fatal(err)
+	}
+	answers := map[netip.Addr]bool{f.installed(t, 1).Addrs[0].Addr(): true, f.installed(t, 2).Addrs[0].Addr(): true}
+	f.mgr.mu.Lock()
+	f.mgr.answers = answers
+	f.mgr.mu.Unlock()
+	f.d.gossip.Sync(t.Context(), []types.Identity{failing.record.Identity})
+
+	now := time.Now()
+	f.d.clock = func() time.Time { return now }
+	unpaired := func() []string {
+		f.d.refreshReach(t.Context())
+		st := f.d.Status()
+		var marked []string
+		for _, r := range st.Reach {
+			if r.Unpaired {
+				marked = append(marked, r.Identity.ShortString())
+			}
+		}
+		if len(marked) != len(st.Unpaired) {
+			t.Fatalf("%d marked, %d named: %v", len(marked), len(st.Unpaired), st.Unpaired)
+		}
+		return st.Unpaired
+	}
+	if got := unpaired(); len(got) != 0 {
+		t.Fatalf("unpaired at once: %v", got)
+	}
+	now = now.Add(outdatedAfter)
+	if got := unpaired(); !slices.Equal(got, []string{group.record.Name}) {
+		t.Fatalf("unpaired after %v: %v", outdatedAfter, got)
+	}
+	ep.Seq++
+	f.learnPaired(t, group, ep)
+	if err := f.d.Reconcile(); err != nil {
+		t.Fatal(err)
+	}
+	if got := unpaired(); len(got) != 0 {
+		t.Fatalf("unpaired after pairing: %v", got)
+	}
+}
+
 // A failing sync is put down to a firewall only where no connection came up
 // and a host firewall stands before the tunnel.
 func TestSyncVerdicts(t *testing.T) {

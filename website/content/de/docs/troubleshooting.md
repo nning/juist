@@ -37,7 +37,7 @@ unter FreeBSD `/var/log/juistd.juist1.log`.
 | `juist status` meldet `not running` | [unten](#not-running) |
 | ein Befehl meldet `operator only` oder braucht jedes Mal sudo | [unten](#read-only-to-manage-this-device-) |
 | ein anderes Gerät antwortet nicht auf Ping | `juist health`, dann [no answer](#no-answer-from-nas-offline-or-udp41643-blocked) oder [no tunnel traffic](#no-tunnel-traffic-from-nas) unten |
-| Ping geht, aber ssh oder ein anderer Dienst hängt | die [Zugriffsregeln]({{< relref "docs/access" >}}#warum-eine-verbindung-nicht-durchkommt) oder die Firewall des anderen Geräts |
+| Ping geht, aber ssh oder ein anderer Dienst hängt | [kein Paarschlüssel](#warning-no-pair-key-with-nas-yet-so-only-juists-own-traffic-passes) in `juist health`, die [Zugriffsregeln]({{< relref "docs/access" >}}#warum-eine-verbindung-nicht-durchkommt) oder die Firewall des anderen Geräts |
 | `nas.home.juist` wird nicht aufgelöst | [Namen]({{< relref "docs/names" >}}#fehlersuche) |
 | kein Internet, solange ein Exit-Node genutzt wird | [unten](#exit-node--vps-internet-refused-) |
 | ein neues Gerät kann nicht beitreten | [Geräte einladen]({{< relref "docs/invites" >}}#fehlersuche) |
@@ -231,6 +231,16 @@ deinem Verkehr nas, und nichts von seinem dich. Sein Tunnel trägt nur die
 es als `outdated`. Hat nas gar keinen Tunnel zu diesem Gerät, weil seine
 Version kein Gerät kennt, das nach dem Upgrade beigetreten ist, zeigt es
 `no answer`.
+
+### `warning: no pair key with nas yet, so only juist's own traffic passes`
+
+Der Tunnel zu nas steht und der Log-Abgleich erreicht es, aber die beiden
+Geräte haben ihren eigenen Paarschlüssel noch nicht fertig vereinbart. Bis
+dahin trägt der Tunnel nur die Änderungen am Netz und nichts von deinem
+Verkehr, und `juist devices` zeigt `no pair key`. Bleibt die Warnung bestehen,
+sieh im Log von juistd auf beiden Geräten nach, etwa ob Speicherplatz oder
+Dateirechte das Schreiben von `pairs.secret` verhindern oder nas noch keine
+Ankündigung dieses Geräts empfangen hat.
 
 ### `warning: nas runs an older juist and applies no changes until updated`
 

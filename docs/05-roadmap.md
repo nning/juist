@@ -1912,64 +1912,40 @@ fuzzed". Core 8 595 lines (budget raised to 8 600), audit scope 30 230.
 
 ## M35 — No user traffic on a group key
 
-Planned on 2026-12-03, next after M34 and before the audit, so that M37
-covers it. The NSA's advisory of 2026-12-01 (PP-26-4956), the joint
-statement of ONCD, NSA and CISA, and Cloudflare's CEO ("assume anything that
-uses RSA or Elliptic Curve cryptography") report classical attacks found by
-frontier models, undisclosed and "not … immediate and widespread". From now
-on juist plans as if RSA and elliptic curves were broken by whoever spends
-enough on one key, today and without a quantum computer.
-
-Under that assumption X25519 authenticates nothing, and a tunnel is exactly
-as strong as its preshared key (WireGuard's own advice, Jason A. Donenfeld
-on the WireGuard list, 2026-12-02). A pair key is held by its two members
-alone; the group key by every member of its epoch, and by a device removed
-since. So a member, or a device removed within the seeds kept, that breaks
-X25519 reads and impersonates either end of a pair still on the group key:
-until the pair's first exchange, while one of the two is behind, towards a
-device known by a hint alone, and after a fallback to the key before.
-
-- **The rule.** A tunnel carries user traffic only under a pair key both
-  ends have confirmed; on the group key it carries juist's own traffic
-  alone, as towards a peer that announces no store today. Each end enforces
-  it in both directions, so a peer on an older build gains nothing by
-  sending.
-- **Knowing the key in use.** A completed handshake does not say which
-  preshared key it used ([07-embedding-notes.md](07-embedding-notes.md),
-  "The preshared-key path"), and a session made before a key change
-  carries traffic until the next handshake. Open: whether the reset
-  `SetPeers` makes on a new key suffices to tie the session to the
-  confirmed pair key, or the filter has to learn it per peer.
-- **No downgrade back to user traffic.** The leader's fallback to the key
-  before, and "blocking handshakes never takes a pair to none", must not
-  bring user traffic back onto the group key: an attacker who blocks
-  handshakes costs the pair its user traffic, never its pair key.
-- **What it costs.** A new tunnel passes user traffic one exchange later:
-  measured from the tunnel's first handshake to the first user packet, on
-  the LAN and through a relay, before and after. A pair that stays without a
-  key past a bound is a warning in `juist health`; `juist status` counts it.
-- **Open:** whether this raises the schema; whether the pair key's model
-  (`models/`) gains the rule as a label, the exchange's states being
-  unchanged; what a device known by a hint alone may still carry.
-- **The threat model under the assumption.** Weaknesses 11, 12 and 13 in
-  [02-threat-model.md](02-threat-model.md) say what a quantum computer
-  forges or reads; they are restated for whoever breaks RSA or elliptic
-  curves. Weakness 13 then names what this milestone leaves on them, each
-  as a limit: the release's `ssh-ed25519` signature, the package
-  repositories' keys and the APK's certificate; enrollment's SPAKE2 over
-  edwards25519, which an active attacker who breaks it during an invite
-  opens; the relay's ECDSA certificate and ACME account key; hints, disco
-  and the DHT's records.
-
-- **Exit criteria:** (1) a pair on the group key passes juist's own traffic
-  and no user traffic, either way, from the first handshake, after a
-  fallback and towards a peer on the previous release, each in a test that
-  fails without the rule; (2) in `make interop`, a ping between two new
-  members starts only once their pair key is confirmed, and an epoch bump
-  still moves it without a gap; (3) the delay measured and recorded in
-  [12-validating.md](12-validating.md); (4) weaknesses 11, 12 and 13
-  restated, and the handbook's post-quantum and security pages, English and
-  German, say when a new tunnel carries traffic.
+**Done** on 2026-12-06, planned on 2026-12-03 after reports of classical
+attacks on RSA and elliptic curves (the NSA's advisory PP-26-4956, the
+joint statement of ONCD, NSA and CISA): juist now plans as if X25519
+authenticated nothing, so a tunnel is as strong as its preshared key. A
+tunnel carries user traffic only under a pair key both ends confirmed; on
+the group key, which every member of an epoch and a device removed within
+`pairkey.SeedDepth` hold, it carries juist's own traffic alone, each end
+enforcing it both ways, and routes no exit, subnet or public name. Moving
+onto or off a pair key resets the WireGuard peer, a newly paired one
+passing nothing until its group-key session is gone, and a fallback ends
+every flow its access no longer opens; moving between pair keys keeps the
+session. A pair without a key past 3 minutes is a warning in `juist
+health`, counted by `juist status`, and `no pair key` in the device views.
+The schema stays 26; the pair key's model gains no label, the replay test
+holding each side's stage to the model's generation; a device known by a
+hint alone carries user traffic only under a pair key already confirmed.
+Weaknesses 11 to 13 are restated for a classical break, 13 naming what
+stays on elliptic curves. The limits said: a new pair's tunnel may pause
+5 s, now and then half a minute, on its first pair key, both ends resetting
+at once, whose ending would need the filter to learn per peer which key a
+session uses; and the rest of a datagram above the path's MTU leaves
+towards a peer on the group key though its first fragment does not. A new
+tunnel's first ping answer came 183 to 342 ms after its first handshake
+between hosts. Implemented by another model, reviewed in 3 rounds: 1 high
+and 3 medium (flows outliving a fallback, outbound TCP and other
+protocols towards an own-only peer, access before the reset, unbounded
+lookup state), a follow-up finding later fragments dropped, and a second
+finding them dropped for group answers, which ended the rounds with the
+fragment rule reverted and its limit said; a ping loss at the first
+pair key, found while gating, is said as the pause above. Exit criteria
+(1) to (4) passed. Validated by `make ci-vm` every stage, `make
+android-smoke` and `make models ONLY='pairkey|PairKey'` at M35
+([12-validating.md](12-validating.md), "The last privileged run").
+Core 8 595 lines, audit scope 30 421.
 
 ## M36 — More than one lattice
 
@@ -2392,6 +2368,143 @@ gain the netstack exit with the code.
   throughput through it measured against the kernel path on the same host,
   recorded in [12-validating.md](12-validating.md) and said on the
   exit-nodes page.
+
+## M43 — One DNS server for every member *(post-v1)*
+
+The admins choose where every member's lookups go, such as 1.1.1.1 or a
+member running a filtering resolver, as Tailscale's global nameservers with
+"override local DNS" do. Today a device asks its own network's resolvers,
+and the exit node's (M6c) while it uses one.
+
+1. **The setting.** A quorum-signed record, a schema bump: one to three
+   servers, each an address and port or a member by its name, with a TLS
+   name where it is asked over DNS over TLS (`cloudflare-dns.com` for
+   1.1.1.1), or none to withdraw it. `juist network dns [NETWORK] SERVER...
+   [--tls NAME]` and `juist network dns [NETWORK] off`.
+2. **Every name through juistd.** A member takes every name as it does for
+   an exit node: systemd-resolved with `~.` on `juist0` (M6c), resolvconf on
+   FreeBSD and OpenBSD, the default resolver on macOS, the VPN's server on
+   Android, where M23's resolver takes them already. juistd answers the
+   network's names itself and asks the servers everything else; where none
+   answers, the lookup fails rather than going to the network beneath.
+3. **The way there.** A member is asked through the tunnel, in plain text.
+   An outside server is asked over authenticated DNS over TLS where a TLS
+   name is set, in plain text otherwise. With an exit node in use the
+   exit node asks them, so a lookup leaves where the client's traffic does.
+4. **Status and health.** `juist status` names the servers in `DNS`;
+   `juist health` warns where a device cannot take every name (no resolved,
+   Android's Private DNS naming a host, a server no one reaches) and names
+   who then answers.
+
+Constraints:
+
+- **Where lookups go is the quorum's word.** Every member's lookups, and
+  with them what each visits, go to a server the quorum picked; one that
+  lies sends members to the wrong addresses for every name not under TLS
+  or DNSSEC. A new weakness in [02-threat-model.md](02-threat-model.md),
+  beside 23, with the code: bounded by the approval saying it in those
+  words, mitigated by a quorum of 2 or more.
+- **Not a lock.** juistd follows the setting; a device's owner with root
+  still points the host elsewhere, and an app with DNS over HTTPS of its
+  own (a browser's secure DNS) passes juistd by. The handbook says both.
+- **A failing server fails lookups.** Members stay reachable by name, since
+  juistd answers those itself; everything else stops until a server
+  answers, as with a refused exit node.
+
+Open decisions:
+
+- **Opting out.** No command lets a device decline the setting, which is
+  what "every member" means; the alternative is a device-local `juist
+  network dns --decline`, said in status. The lead is none.
+- **Plain text to an outside server** over the device's own network: taken
+  with a warning at `juist network dns`, or refused without `--tls`. The
+  lead is the warning: a LAN that sees the lookups sees the connections too.
+- **DNS over HTTPS** as well as TLS. The lead is TLS alone, which the
+  forwarder speaks, unauthenticated, since M23.
+
+- **Exit criteria:** (1) in `make interop`, with the setting to a member
+  running a resolver, a Debian, a FreeBSD and an OpenBSD member and the
+  Android emulator send every lookup to it and resolve the network's names
+  themselves; (2) with an outside server and a TLS name, a lookup leaves
+  each member only as DNS over TLS to it, and a wrong certificate fails it;
+  (3) with an exit node in use, the lookup leaves at the exit node;
+  (4) withdrawn, each member's DNS is as before the setting; (5) with no
+  server reachable, a lookup fails within a second and the network's
+  names still resolve.
+
+## M44 — Blocklists on a device *(post-v1)*
+
+A device that blocks advertising, trackers and malware by name, as Blokada,
+RethinkDNS or NextDNS do, with lists that stay current on whatever network
+the device is on. On a phone M23's resolver sees every lookup already, so
+the lists apply there before a query is forwarded, to the network beneath,
+an exit node or M43's server alike.
+
+1. **Lists.** Categories a device turns on, at first "ads and trackers"
+   and "malware and phishing", each one or two well-kept public lists in a
+   format of plain domain names, where a listed name blocks the names
+   under it, and a device's own list of names never blocked. The lists are
+   fetched at run time, never shipped in the app or a package.
+2. **Updates.** juistd fetches each list over HTTPS when it is turned on
+   and then about once a day, conditionally, so an unchanged list costs a
+   round trip; through the exit node in use, else past the VPN as
+   juistd's own connections go. A list that fails to fetch or parse keeps the
+   last good copy, which survives a restart, and its age is said.
+3. **Answers.** A blocked name is answered at once, NXDOMAIN or an empty
+   address, without asking upstream. The network's own names, published
+   ones and those pointed at members, are answered before any list.
+4. **CLI and app.** `juist block` says what is on, each list's size and age
+   and how many lookups were blocked today; `juist block on|off
+   [CATEGORY]`, `juist block allow NAME` and `juist block allow --remove
+   NAME`. In the app a section in Details with the same switches, the
+   names allowed and the latest blocked names, so a broken site can be
+   let through from there.
+5. **Docs.** A page in the handbook, English and German, and a row in
+   `website/data/features.yaml`.
+
+Constraints:
+
+- **A setting of the device, not of a network.** It holds in every
+  network the device is in (M27) and is no record in any log: a list
+  chosen by a quorum for every member is M43's server's business, a
+  filtering resolver among the members.
+- **A list blocks, never redirects.** Addresses in a hosts-format list are
+  ignored, so a hostile or broken list can deny names, never send a lookup
+  elsewhere. Its parser is an outside parser with a fuzz target.
+- **Fetching the lists asks no blocked resolver.** An update resolves its
+  source as juistd's own connections do, not through the device's lists,
+  so a list cannot block its own update.
+- **Battery and memory.** A few hundred thousand names held compactly
+  (sorted and shared by suffix, not a map of strings); the core's memory on
+  the phone and `make android-idle`'s budgets are measured with the
+  largest category on and recorded in [12-validating.md](12-validating.md).
+  An update rides an awake radio, never wakes a resting phone for it.
+- **What it does not catch.** An app with DNS over HTTPS of its own, an
+  address used without a lookup, and a tracker on the same name as the
+  site itself. The handbook says so.
+
+Open decisions:
+
+- **Sources:** which lists stand behind each category, chosen for upkeep,
+  size and a license that allows fetching them at run time. Candidates:
+  HaGeZi's, OISD.
+- **Own list URLs** beside the categories. The lead is yes, in the CLI and
+  the app, held to the same parser and size bound.
+- **The answer:** NXDOMAIN, or `0.0.0.0` and `::`, which some apps give up
+  on faster. The lead is NXDOMAIN.
+- **Hosts other than phones.** The lists apply wherever juistd takes every
+  name, with an exit node or M43's server; a laptop that takes every name
+  for the lists alone asks the host's resolvers as resolved would without
+  juist's `~.`. The lead is the phone, and those hosts, first.
+
+- **Exit criteria:** (1) in the Android emulator, with a category on, a
+  listed name and one under it fail, an allowed one and the network's names
+  resolve, with and without an exit node; (2) a list served truncated, with
+  addresses or garbage keeps the last good one, and the parser has a fuzz
+  target; (3) with its source unreachable, the lists in use survive a
+  restart and their age is said; (4) the core's memory with the largest
+  category on and `make android-idle` within its budgets, recorded; (5) the
+  app is released.
 
 ## Later — Every outside parser fuzzed
 

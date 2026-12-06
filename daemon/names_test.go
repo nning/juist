@@ -17,6 +17,7 @@ import (
 
 	"github.com/nning/juist/internal/dnsfwd"
 	"github.com/nning/juist/internal/names"
+	"github.com/nning/juist/internal/pairkey"
 	"github.com/nning/juist/internal/policy"
 	"github.com/nning/juist/internal/resolved"
 	"github.com/nning/juist/internal/statedir"
@@ -351,6 +352,28 @@ func TestAStaleViewAnswersNoPublicName(t *testing.T) {
 	}
 	if why := f.d.overrideNot(held[0], until-2); why != "this device's view of the network is stale" {
 		t.Errorf("gone stale, the override is %q", why)
+	}
+}
+
+// A public name held back from a reachable device says why its tunnel
+// carries juist's own traffic alone, as exit and subnet refusals do.
+func TestAPublicNameHeldBackSaysWhy(t *testing.T) {
+	f, _, _ := namesFixture(t, true)
+	n1 := f.nw.devices[1].record.Identity
+	f.d.reachable.Store(&map[types.Identity]bool{n1: true})
+	now := time.Now().Unix()
+	_, held, until := f.d.namesZone(f.auth.State(), policy.View{}, log.Freshness{}, true, now, func(types.Identity) bool { return false })
+	for stage, want := range map[pairkey.Stage]string{
+		pairkey.StageNone:  "n1 runs an older juist, or has yet to catch up",
+		pairkey.StageGroup: "n1 has no pair key with this device yet",
+		pairkey.StagePair:  "",
+	} {
+		f.d.mu.Lock()
+		f.d.psks = map[types.Identity]pskGiven{n1: {stage: stage}}
+		f.d.mu.Unlock()
+		if why := f.d.overrideNot(held[0], until); why != want {
+			t.Errorf("at stage %v: %q, want %q", stage, why, want)
+		}
 	}
 }
 

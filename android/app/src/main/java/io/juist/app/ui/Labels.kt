@@ -77,7 +77,7 @@ fun reachColor(r: Reach): Color {
         Reach.Direct -> status.direct
         Reach.Relay -> status.relay
         Reach.Sought, Reach.Unchecked -> status.sought
-        Reach.Down, Reach.Unconnected, Reach.Outdated -> status.alarm
+        Reach.Down, Reach.Unconnected, Reach.Outdated, Reach.Unpaired -> status.alarm
         Reach.Self -> MaterialTheme.colorScheme.primary
         else -> status.absent
     }
@@ -90,6 +90,7 @@ fun reachLabel(m: Member): String = when (m.reach) {
     Reach.Direct -> stringResource(R.string.reach_direct)
     Reach.Relay -> stringResource(R.string.reach_relay)
     Reach.Outdated -> stringResource(R.string.reach_outdated)
+    Reach.Unpaired -> stringResource(R.string.reach_unpaired)
     Reach.Down -> stringResource(R.string.reach_down)
     Reach.Sought -> stringResource(R.string.reach_sought)
     Reach.Absent -> if (m.heard > 0) stringResource(R.string.reach_absent_heard, ago(m.heard)) else stringResource(R.string.reach_absent)
@@ -111,6 +112,7 @@ fun reachExplanation(m: Member): String? = when {
 private fun reachExplanationOf(r: Reach): Int? = when (r) {
     Reach.Relay -> R.string.reach_relay_about
     Reach.Outdated -> R.string.reach_outdated_about
+    Reach.Unpaired -> R.string.reach_unpaired_about
     Reach.Down -> R.string.reach_down_about
     Reach.Sought -> R.string.reach_sought_about
     Reach.Absent -> R.string.reach_absent_about
@@ -196,6 +198,7 @@ fun alarmTitle(a: Alarm): String = when (a.kind) {
     "newer" -> stringResource(R.string.alarm_newer, names(a.names))
     "outdated" -> stringResource(R.string.alarm_outdated, names(a.names))
     "older" -> stringResource(R.string.alarm_older, names(a.names))
+    "unpaired" -> stringResource(R.string.alarm_unpaired, names(a.names))
     "conflicted" -> pluralStringResource(R.plurals.alarm_conflicted, a.count, a.count)
     "noRelay" -> stringResource(R.string.alarm_no_relay)
     "freshnessEnding" -> pluralStringResource(R.plurals.alarm_freshness_ending, a.count, a.count)

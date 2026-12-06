@@ -106,9 +106,29 @@ func (m *tsManager) peerConfig(nk key.NodePublic) (wgcfg.PeerConfig, bool) {
 	if e := m.evicting.Load(); e != nil && *e == nk {
 		return wgcfg.PeerConfig{}, false
 	}
+	m.lookupMu.Lock()
 	st := m.state.Load()
 	a, ok := st.allowed[nk]
+	if ok {
+		if m.totalCalls == nil {
+			m.totalCalls = map[key.NodePublic]int{}
+		}
+		m.totalCalls[nk]++
+	}
+	m.lookupMu.Unlock()
 	return wgcfg.PeerConfig{AllowedIPs: a, PresharedKey: st.peers[nk].PSK}, ok
+}
+
+// syncPeer updates nk in the device and accounts for the lookup it makes.
+// The caller holds m.apply.
+func (m *tsManager) syncPeer(nk key.NodePublic) {
+	m.eng.SyncDevicePeer(nk)
+	m.lookupMu.Lock()
+	if m.syncCalls == nil {
+		m.syncCalls = map[key.NodePublic]int{}
+	}
+	m.syncCalls[nk]++
+	m.lookupMu.Unlock()
 }
 
 // peerByIP routes every outbound packet to a peer, so it stays lock-free:
@@ -200,7 +220,6 @@ func (m *tsManager) SetPeers(peers []Peer) error {
 	prev := m.state.Load().peers
 	resets := peerDelta(prev, next.peers)
 	fresh := newPaths(prev, next.peers)
-	m.noteKeying(prev, next.peers)
 	m.unproven.Range(func(k, _ any) bool {
 		if _, ok := next.peers[k.(key.NodePublic)]; !ok {
 			m.unproven.Delete(k)
@@ -213,26 +232,61 @@ func (m *tsManager) SetPeers(peers []Peer) error {
 		}
 	}
 
+	activeBefore := map[key.NodePublic]bool{}
+	for nk, p := range next.peers {
+		if old, ok := prev[nk]; ok && !old.Paired && p.Paired {
+			_, activeBefore[nk] = m.eng.PeerByKey(nk)
+		}
+	}
+
 	// Order matters: the snapshot is swapped in before the data plane is
 	// told to resync, so a removed peer's lookup already fails by the time
 	// wireguard-go asks. A newly confined peer is confined first, and one
-	// newly keyed passes nothing until no session without its key is left.
-	m.setPolicy(m.keptConfined(peers), m.self.Addrs)
+	// whose old lookup may still be in flight passes nothing until reset again.
+	m.lookupMu.Lock()
+	uncertain := map[key.NodePublic]bool{}
+	for nk, p := range next.peers {
+		if old, ok := prev[nk]; ok && (keyed(old, p) || !old.Paired && p.Paired) {
+			ext := m.totalCalls[nk] - m.syncCalls[nk]
+			if keyed(old, p) || m.everReset[nk] || ext > 1 || ext == 1 && !activeBefore[nk] {
+				uncertain[nk] = true
+			}
+		}
+	}
+	m.noteKeying(prev, next.peers, uncertain)
+	// One newly paired passes nothing until its group-key session is reset.
+	opened := m.keptConfined(peers)
+	held := slices.Clone(opened)
+	pairing := false
+	for i, p := range held {
+		if old, ok := prev[p.NodeKey]; ok && !old.Paired && p.Paired && !uncertain[p.NodeKey] {
+			held[i].Access, pairing = &Access{Nothing: true}, true
+		}
+	}
+	m.setPolicy(held, m.self.Addrs)
 	m.state.Store(next)
+	gone := func(nk key.NodePublic, _ int) bool { _, ok := next.peers[nk]; return !ok }
+	maps.DeleteFunc(m.totalCalls, gone)
+	maps.DeleteFunc(m.syncCalls, gone)
+	maps.DeleteFunc(m.everReset, func(nk key.NodePublic, _ bool) bool { _, ok := next.peers[nk]; return !ok })
+	m.lookupMu.Unlock()
 
-	// Session keys are discarded outright rather than left to expire, for a
-	// removed peer and for one whose disco key changed — that means it
-	// restarted, so its old sessions are dead. Both are re-created lazily.
+	if m.everReset == nil && len(resets) > 0 {
+		m.everReset = map[key.NodePublic]bool{}
+	}
 	for _, nk := range resets {
+		if _, ok := next.peers[nk]; ok {
+			m.everReset[nk] = true
+		}
 		m.evicting.Store(&nk)
 		m.eng.SyncDevicePeer(nk)
 	}
 	m.evicting.Store(nil)
-	// Every kept peer, not just changed ones: wireguard-go's lazy peer
-	// creation reads the config lookup unordered against this call, so a
-	// concurrently created peer can hold the previous snapshot's AllowedIPs.
+	if pairing {
+		m.setPolicy(opened, m.self.Addrs)
+	}
 	for nk := range next.peers {
-		m.eng.SyncDevicePeer(nk)
+		m.syncPeer(nk)
 	}
 	m.magic.SetNetworkMap(m.selfNV, nodeList)
 	// Warm regardless of the reconfig result: the next SetPeers diffs against
@@ -292,9 +346,11 @@ func (m *tsManager) SetSelf(s Self) error {
 	m.setPolicy(m.keptConfined(peers), s.Addrs)
 	if m.groups != nil {
 		// A peer's link-local may come or go: its AllowedIPs with it.
+		m.lookupMu.Lock()
 		m.state.Store(next)
+		m.lookupMu.Unlock()
 		for nk := range next.peers {
-			m.eng.SyncDevicePeer(nk)
+			m.syncPeer(nk)
 		}
 	}
 	m.magic.SetNetworkMap(m.selfNV, nodeList)

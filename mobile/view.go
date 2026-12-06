@@ -388,6 +388,8 @@ func reachOf(r ipc.PeerReach, installed, silent, checked bool) string {
 		return "unconnected"
 	case r.Live && r.Outdated:
 		return "outdated"
+	case r.Live && r.Unpaired:
+		return "unpaired"
 	case r.Live && r.Direct:
 		return "direct"
 	case r.Live:
@@ -440,6 +442,9 @@ func alarmsOf(s *ipc.Status, privateDNS string) []alarm {
 	}
 	if len(s.OlderBuild) > 0 {
 		add(alarm{Kind: "older", Severity: "warn", Names: s.OlderBuild})
+	}
+	if len(s.Unpaired) > 0 {
+		add(alarm{Kind: "unpaired", Severity: "warn", Names: s.Unpaired})
 	}
 	if s.Conflicted > 0 {
 		add(alarm{Kind: "conflicted", Severity: "warn", Count: s.Conflicted})
