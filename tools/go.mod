@@ -5,6 +5,7 @@ go 1.27.4
 // golang.org/x/tools 0.53 (golang.org/x/vuln 1.10) fails to load go1.27's
 // std: "requires go1.27 or later"; stay on 0.52 until that is fixed.
 require (
+	github.com/cloudflare/circl v1.6.5
 	github.com/rhysd/actionlint v1.7.12
 	golang.org/x/vuln v1.9.0
 	honnef.co/go/tools v0.8.2
@@ -21,6 +22,7 @@ require (
 	github.com/mattn/go-shellwords v1.0.12 // indirect
 	github.com/robfig/cron/v3 v3.0.1 // indirect
 	go.yaml.in/yaml/v4 v4.0.0-rc.3 // indirect
+	golang.org/x/crypto v0.54.0 // indirect
 	golang.org/x/exp/typeparams v0.0.0-20231108232855-2478ac86f678 // indirect
 	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect

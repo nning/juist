@@ -20,7 +20,7 @@
 | Removed admin key that was a quorum | Admin keys that reached the quorum at some record, alone at quorum 1, and were removed since; they sign on any record they were admins at | A branch standing by keys a sibling's removes loses to it; where each removes keys the other stands by, a fork alarm that only keys neither removed clear (M34). On a device that holds the removal, no membership or authority is gained unless an admin redoes a lost removal on the removed key's branch; a device behind the removal can be captured for good, and availability is not defended (residual weakness 21) |
 | Member holding an exit / route grant (M6) | Full plaintext view of everything routed through it, plus drop/redirect | Grant is a quorum-signed log record separate from membership and separately revocable; routes may never overlap this network's overlay space (another network's on the router's host: residual weakness 22); route state read only from the log, never from peer advertisements, which can only withhold a grant (an operator's consent); a subnet reaches clients without asking them, but never over what a client reaches by routes of its own inside it (which a hostile LAN can claim by numbering itself so, or by DHCP routes a client does not mark as pushed), and a grant of public space says so; once the network has an access policy (M14), only members it passes use one, enforced at the exit node or router |
 | Log-transport attacker | Controls how AUMs reach some nodes | Hash chain prevents forgery/reorder; monotonic epochs prevent rollback; where records of both branches meet, a split view raises the fork alarm if they conflict or a revocation lost, and else names the loser; which branch a device behind a removal compacts onto is the transport's to decide (residual weakness 21) |
-| Supply chain (our updates) | Compromise of release pipeline | Reproducible builds (M7; the app's APK in M38, after v1.0): a release CI built is signed once its packages equal a build of the release box's own, but CI's RPM is signed uncompared where that box has no rpmbuild, and CI's APKs always, on the provenance GitHub attests alone; CI's actions are pinned by tag, not by hash; each release's SHA256SUMS signed by a key `packaging/release-signers` names, and its APKs by the certificate `packaging/android-release.sha256` names; distro repositories (M38, after v1.0), juist's own meanwhile (residual weakness 25); update transparency (roadmap item, not v1) |
+| Supply chain (our updates) | Compromise of release pipeline | Reproducible builds (M7; the app's APK in M39, after v1.0): a release CI built is signed once its packages equal a build of the release box's own, but CI's RPM is signed uncompared where that box has no rpmbuild, and CI's APKs always, on the provenance GitHub attests alone; CI's actions are pinned by tag, not by hash; each release's SHA256SUMS signed by the keys `packaging/release-signers` and `packaging/release-slhdsa.pem` name, and its APKs by the certificate `packaging/android-release.sha256` names; distro repositories (M39, after v1.0), juist's own meanwhile (residual weakness 25); update transparency (roadmap item, not v1) |
 
 ## Out of scope / consciously accepted
 
@@ -370,11 +370,26 @@ them by number.
    curves classically, or with a quantum computer, still reaches what rests
    on them:
    - **Release, package and app signing.** A release's `SHA256SUMS` is signed
-     by `ssh-ed25519` alone until the OpenSSH that Debian stable and FreeBSD
-     install verifies ML-DSA; the apt, dnf and pkg repositories sign their
-     indexes with classical keys (weakness 25); and the Android APK is signed
-     by an RSA/ECDSA certificate (`packaging/android-release.sha256`).
-     Breaking any of those keys forges an update on that channel.
+     by `ssh-ed25519` and by SLH-DSA-SHA2-256s (`SHA256SUMS.slhdsa`), which
+     rests on SHA-2 alone; `install.sh` on a Mac and the package host's import
+     into its stable repository refuse a release whose SLH-DSA signature is
+     missing or fails, and the import one with a file `SHA256SUMS` does not
+     list. `install.sh` is a file of the release, which `SHA256SUMS` lists;
+     the import serves that one, and a release without it leaves the one
+     before. A genuine older release replayed under a newer tag is taken:
+     its packages keep their versions, which clients do not downgrade, and
+     it may bring back its older `install.sh`. What `release-ci` signs
+     uncompared, the APKs and the RPM where the release box has no
+     rpmbuild, rests on GitHub's provenance, signed with ECDSA. Not covered:
+     `https://juist.nning.io/install`, the address the handbook gives,
+     redirects to the host from a server the website builds from the public
+     repository's `main` unchecked, so that whoever controls that repository
+     sends `curl | sh` elsewhere; and the HTTPS the host serves `install.sh`
+     over, so that whoever forges a WebPKI certificate for it serves a
+     script that checks nothing; the apt, dnf and pkg repositories' index signatures
+     (weakness 25), which every Linux and FreeBSD install and update trusts; and the Android APK's RSA/ECDSA certificate
+     (`packaging/android-release.sha256`). Breaking any of those forges an
+     update on that channel.
    - **Enrollment's SPAKE2 over edwards25519.** Enrollment runs ML-KEM-768
      inside SPAKE2, so a passive recording of a join opens to nobody, and its
      four confirmation words cover every key of the new device, its ML-DSA

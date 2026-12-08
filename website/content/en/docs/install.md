@@ -42,8 +42,10 @@ fetch -o - https://juist.nning.io/install | sh
 The script adds the repository and its key to apt, dnf or pkg, installs
 juist, and on FreeBSD starts the daemon; where it is not root, it takes sudo.
 On SteamOS, it installs juist as a system extension instead
-([On the Steam Deck](#steam-deck)). To read it first, download it to `install.sh` and run `sh install.sh`. By
-hand, the steps are these:
+([On the Steam Deck](#steam-deck)). To read it first, download it to `install.sh` and run `sh install.sh`;
+each release from 0.36 on carries it too, in its signed `SHA256SUMS`
+([Verifying a download](#verifying-a-download)). By hand, the steps are
+these:
 
 {{< step on="a Debian or Ubuntu device" >}}
 Add the repository and its key, then install juist:
@@ -148,18 +150,30 @@ updates the other.
 ## Verifying a download
 
 Each release lists the SHA-256 checksums of its files in `SHA256SUMS`, signed
-with the key in [packaging/release-signers](https://github.com/nning/juist/blob/main/packaging/release-signers).
-Put that file, the download, `SHA256SUMS` and `SHA256SUMS.sig` in one
-directory and run:
+twice: `SHA256SUMS.sig` with the Ed25519 key in
+[packaging/release-signers](https://github.com/nning/juist/blob/main/packaging/release-signers),
+and `SHA256SUMS.slhdsa` with the SLH-DSA key in
+[packaging/release-slhdsa.pem](https://github.com/nning/juist/blob/main/packaging/release-slhdsa.pem),
+a hash-based signature that rests on SHA-2 alone, not on the elliptic curves
+a quantum computer would break. Put those two files, the download and the release's three
+`SHA256SUMS` files in one directory and run:
 
 ```sh
 ssh-keygen -Y verify -f release-signers -I juist -n juist-release -s SHA256SUMS.sig < SHA256SUMS
+openssl pkeyutl -verify -pubin -inkey release-slhdsa.pem -rawin -in SHA256SUMS -sigfile SHA256SUMS.slhdsa
 sha256sum --ignore-missing -c SHA256SUMS
 ```
 
 The first command prints `Good "juist-release" signature for juist with ED25519 key
-SHA256:a2nq8txrPWVfLfF4XGzyKrFo4t71aXkcDOGZNQJABLM`, the second prints `OK`
-for each file you downloaded.
+SHA256:a2nq8txrPWVfLfF4XGzyKrFo4t71aXkcDOGZNQJABLM`, the second `Signature
+Verified Successfully`, the third `OK` for each file you downloaded. The
+second needs OpenSSL 3.5 or newer. Without it, as on macOS,
+[packaging/slhdsa-verify](https://github.com/nning/juist/blob/main/packaging/slhdsa-verify)
+checks the same signature with Perl alone and prints `good SLH-DSA signature`:
+
+```sh
+perl slhdsa-verify release-slhdsa.pem SHA256SUMS.slhdsa SHA256SUMS
+```
 
 ## Building from source {#building-from-source}
 
@@ -237,8 +251,8 @@ curl -fsSL https://juist.nning.io/install | sh
 ```
 
 The script downloads `juist-macos-arm64.tar.gz` (on Intel
-`juist-macos-amd64.tar.gz`), checks it against the release's signed
-`SHA256SUMS` ([Verifying a download](#verifying-a-download)) and runs its
+`juist-macos-amd64.tar.gz`), checks it against the release's `SHA256SUMS`
+and both its signatures ([Verifying a download](#verifying-a-download)) and runs its
 `setup.sh` with sudo. That puts `juist` and `juistd` into `/Library/juist`,
 links `/usr/local/bin/juist`, makes the hidden system user `_juist`, and loads
 the LaunchDaemon `io.nning.juist.juistd`, which starts juistd now and at every

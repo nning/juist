@@ -44,7 +44,7 @@ const (
 // provision is run once on a new VM, as ci with sudo: what the stages need.
 // A change to it sets the VM up again.
 const provision = `set -e
-sudo dnf install -y -q git make tar gzip xz gcc rpm-build systemd-rpm-macros dpkg \
+sudo dnf install -y -q git make tar gzip xz gcc rpm-build systemd-rpm-macros dpkg perl-Digest-SHA jq \
 	iproute iputils iptables-nft nftables openssh-clients qemu-system-x86-core qemu-img chromium iperf3 dbus-daemon
 sudo usermod -aG kvm ci
 `

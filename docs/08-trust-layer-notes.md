@@ -390,7 +390,7 @@ so a field a schema adds to the wire goes only to a peer whose announced schema
 reads it. Every member announces the newest schema its build implements, and
 `juist devices` shows a live member announcing an older one.
 
-Open, for M38: nothing says before an upgrade which members it would strand,
+Open, for M39: nothing says before an upgrade which members it would strand,
 or stops an admin authoring one too early.
 
 ## The freeze: what the fan-out measurement decided
@@ -422,7 +422,7 @@ What each decision binds:
 - **A ciphersuite identifier: taken.** `EpochRecord.Suite` /
   `Snapshot.EpochSuite`, zero (`SuiteHybridX25519MLKEM768`) and omitted today.
   An unknown suite is rejected, since `SealedSecretSize` is per suite. It exists
-  for another hybrid (M36 plans `MLKEM1024P384`); dropping the hybrid is not
+  for another hybrid (M37 plans `MLKEM1024P384`); dropping the hybrid is not
   on the table.
 
 **The size constraint that outlives the freeze.** A records frame is bounded by

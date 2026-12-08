@@ -660,7 +660,7 @@ clear how old the evidence is.
   limit arrived, juist's names on and off. The user then sent a sound
   through Family Link that arrived through an exit node, on LTE, and
   after the screen was off a long time (by hand, 2026-11-25). Not
-  tried: Family Link's lock (M41).
+  tried: Family Link's lock (M42).
 
 - **M30 in the emulator, 2026-11-17**, the app with the resume job at
   this commit: in the AVD `juistgms` (Android 13, Google APIs) the app's
@@ -709,16 +709,25 @@ clear how old the evidence is.
   install, `steamos-update` to 20261023.100 (SteamOS 3.9.5, systemd 261)
   kept the extension merged, juistd started at boot, its node ID, network
   and addresses, the `juist` user and `juist0` in the trusted zone.
-- **`make ci-vm`, 2026-12-06, at M35** (M35's three review rounds,
-  before M35 done), one stage group at a time, homeserver having 13 GiB
-  free: `STAGES=vm,check` passed in 21m35s (`20261206-172347-M35`,
-  `make test-race` 13m32s, the privileged tests 2m39s); `STAGES=lab` in
-  42m33s (`20261206-174538-M35`, the lab's runs 35m19s, where a
-  joining member's first ping answer came 268 ms and 93 ms after its pair
-  key was confirmed, never before); `STAGES=build` in 5m11s
-  (`20261206-182830-M35`, `make cross` 2m36s). `make
-  android-check` and `make android-smoke` (the AVD `juist`) passed at
-  M35, and `make models ONLY='pairkey|PairKey'` gave every expected
+- **`make ci-vm`, 2026-12-08, at M36** (the `install.sh` round of
+  M36, before its new M36 done): every stage but the Android smoke test
+  passed in 31m56s (`20261208-031539-M36`, `make test-race`
+  18m35s, the lab's runs 29m14s, the VM's Fedora with jq for the import
+  test), `ANDROID_HOME` being unset; `make android-smoke` passed beside it
+  in 4m43s. The run before at the same commit stopped in the lab:
+  `TestLinuxAndFreeBSD/FreeBSD_serves_Linux` ran `juist exit use fb` on lx
+  before lx had heard that fb serves, a race in the test that no change
+  here touches.
+- **`make ci-vm`, 2026-12-07, at M36** (M36's three review rounds,
+  before M36 done): every stage passed, a closing run, in 40m46s
+  (`20261207-171600-M36`, `make test-race` 15m25s with the
+  SLH-DSA verifier's tests on the VM's Fedora perl, the lab's runs 32m25s,
+  `make android-smoke` 5m34s on the AVD `juist`). Not run: `macos.yml`
+  for the Darwin path of `install.sh`, which `runner-test.sh` does not
+  exercise; that path ran under `packaging`'s tests with stubbed macOS
+  tools and the real perl.
+- **M35's models, 2026-12-06, at M35:** `make
+  android-check` passed, and `make models ONLY='pairkey|PairKey'` gave every expected
   outcome: ProVerif 2.05 proved `pairkey*.pv` in 0–1 s each, TLC 1.8.0
   checked `PairKey.cfg` (249 364 distinct states, 14 s) and
   `PairKeyRestore.cfg` (3 s); the models are those of M34, so `make
@@ -1513,7 +1522,7 @@ gh run view <id> --log-failed | sed 's/.*make test-os-plumbing\t//'
   `JUIST_PUBLIC_TESTS=1 go test -run PublicDHT -v ./internal/rendezvous`.
 - **Upgrades across more than one release.** `make interop` runs the previous
   release beside this build; nothing older. The readiness check that would
-  stop an admin stranding members is M38's
+  stop an admin stranding members is M39's
   ([08-trust-layer-notes.md](08-trust-layer-notes.md)).
 - **The freshness TTL on a real clock.** The tests move a fake one. On real
   devices, stopping every admin device for longer than the TTL is what shows the

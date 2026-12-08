@@ -65,7 +65,8 @@ sysrc juistd_enable=YES && service juistd start
 ```
 
 The Android app is `juist-android-arm64.apk` there. `SHA256SUMS` is signed
-with the key in [packaging/release-signers](packaging/release-signers).
+with the keys in [packaging/release-signers](packaging/release-signers) and
+[packaging/release-slhdsa.pem](packaging/release-slhdsa.pem).
 
 Or build the package from the source and install it: `make install`, or
 `gmake install` as root on FreeBSD; on another Linux with systemd it installs

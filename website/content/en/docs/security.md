@@ -170,8 +170,12 @@ juist reads networks whose log is at schema 18 or later, where every change
 is signed this way. A network created with an older version is read no
 more: its admins create it again, and its devices join the new one.
 
-What stays classical: release signatures (`ssh-ed25519`), package repository
-keys and the Android APK's certificate; the SPAKE2 step of an invite against
+A release's `SHA256SUMS` is signed with SLH-DSA, a hash-based signature,
+beside Ed25519; the install script checks both on a Mac
+([Verifying a download]({{< relref "docs/install" >}}#verifying-a-download)).
+
+What stays classical: the HTTPS the install script comes over, package
+repository keys and the Android APK's certificate; the SPAKE2 step of an invite against
 an active attacker who breaks it while the invite runs (comparing the four
 words catches it; `juist invite --yes` does not); a relay's TLS certificate
 and ACME account keys, a relay being trusted only to pass traffic; and

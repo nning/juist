@@ -190,8 +190,12 @@ juist liest Netze, deren Log auf Schema 18 oder später steht, in denen jede
 wurde, liest es nicht mehr: Seine Admins legen es neu an, und seine Geräte
 treten dem neuen bei.
 
-Was klassisch bleibt: Release-Signaturen (`ssh-ed25519`), Schlüssel der
-Paket-Repositorys und das Zertifikat der Android-APK; der SPAKE2-Schritt einer
+Die `SHA256SUMS` eines Releases ist neben Ed25519 mit SLH-DSA signiert, einer
+hashbasierten Signatur; das Installationsskript prüft auf einem Mac beide
+([Den Download prüfen]({{< relref "docs/install" >}}#verifying-a-download)).
+
+Was klassisch bleibt: das HTTPS, über das das Installationsskript kommt,
+Schlüssel der Paket-Repositorys und das Zertifikat der Android-APK; der SPAKE2-Schritt einer
 Einladung gegen einen aktiven Angreifer, der ihn während der Einladung bricht
 (das Vergleichen der vier Wörter erkennt es, `juist invite --yes` nicht); das
 TLS-Zertifikat eines Relays und ACME-Kontoschlüssel, da einem Relay nur das

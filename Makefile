@@ -38,7 +38,7 @@ GO_PKG_DIRS = $(shell $(GO) list -f '{{.Dir}}' ./...)
 BUILDDIR ?= build
 CMDS     ?= juist juistd
 
-# Platforms v1 commits to (docs/05-roadmap.md M37). Building for each catches
+# Platforms v1 commits to (docs/05-roadmap.md M38). Building for each catches
 # build-tag rot in the embedded Tailscale stack.
 CROSS_PLATFORMS ?= linux/amd64 linux/arm64 freebsd/amd64 android/arm64
 # Platforms that build but do not ship yet: macOS, until M29, and 32-bit
@@ -649,11 +649,14 @@ stage-systemd: ## Lay out juist's files for a systemd host without apt, dnf or p
 
 # `make release` writes a release into build/release under stable names, so
 # that releases/latest/download/NAME is always the newest, with SHA256SUMS
-# signed by RELEASE_KEY as packaging/release-signers names. It builds the .debs
+# signed by RELEASE_KEY as packaging/release-signers names and by
+# RELEASE_SLHDSA_KEY as packaging/release-slhdsa.pem does. It builds the .debs
 # and FreeBSD packages itself; the RPM (make rpm on Fedora) and the APKs (make
 # android) must be built first.
 RELEASE_DIR   ?= $(BUILDDIR)/release
 RELEASE_KEY   ?= $(HOME)/.local/share/juist-signing/release-signing.key
+RELEASE_SLHDSA_KEY ?= $(HOME)/.local/share/juist-signing/release-slhdsa.key
+SLHDSA_PEM    ?= packaging/release-slhdsa.pem
 RELEASE_RPM   ?= $(wildcard $(RPMTOP)/RPMS/x86_64/juist-*.x86_64.rpm)
 RELEASE_APKS  ?= android/app/build/outputs/apk/release
 APKSIGNER     ?= $(lastword $(sort $(wildcard $(ANDROID_HOME)/build-tools/*/apksigner)))
@@ -679,7 +682,7 @@ macos: ## Build the macOS tarball for MACOS_ARCH (arm64, amd64) into build/macos
 		-C $(BUILDDIR)/macos/$(MACOS_ARCH) -cf - juist | gzip -n9 > $(BUILDDIR)/macos/juist-macos-$(MACOS_ARCH).tar.gz
 
 .PHONY: release-files
-release-files: ## Build the release's packages under stable names into build/release, unsigned: the debs, FreeBSD's, the macOS tarballs and, with RELEASE_RPM, the RPM
+release-files: ## Build the release's files under stable names into build/release, unsigned: the debs, FreeBSD's, the macOS tarballs, install.sh and, with RELEASE_RPM, the RPM
 	@test "$(RPM_RELEASE)" = 1 || { echo "release: HEAD is no release tag vX.Y.Z, or the tree has changes"; exit 1; }
 	@test -z "$(RELEASE_RPM)" || test "$(words $(RELEASE_RPM))" = 1 || { \
 		echo "release: want one RPM in $(RPMTOP)/RPMS/x86_64, found $(words $(RELEASE_RPM)); or RELEASE_RPM=FILE"; exit 1; }
@@ -698,11 +701,13 @@ release-files: ## Build the release's packages under stable names into build/rel
 		$(MAKE) --no-print-directory macos MACOS_ARCH=$$a >/dev/null; \
 		cp $(BUILDDIR)/macos/juist-macos-$$a.tar.gz $(RELEASE_DIR)/; \
 	done; \
-	[ -z "$(RELEASE_RPM)" ] || cp $(RELEASE_RPM) $(RELEASE_DIR)/juist.x86_64.rpm
+	[ -z "$(RELEASE_RPM)" ] || cp $(RELEASE_RPM) $(RELEASE_DIR)/juist.x86_64.rpm; \
+	cp packaging/install.sh $(RELEASE_DIR)/install.sh
 
 .PHONY: release
-release: ## Build a signed release into build/release: packages under stable names, SHA256SUMS and its signature
+release: ## Build a signed release into build/release: packages under stable names, SHA256SUMS and its two signatures
 	@test -f $(RELEASE_KEY) || { echo "release: no signing key at $(RELEASE_KEY)"; exit 1; }
+	@test -f $(RELEASE_SLHDSA_KEY) || { echo "release: no signing key at $(RELEASE_SLHDSA_KEY)"; exit 1; }
 	@test -n "$(RELEASE_RPM)" || { echo "release: no RPM in $(RPMTOP)/RPMS/x86_64; make rpm on Fedora, or RELEASE_RPM=FILE"; exit 1; }
 	@test -x "$(APKSIGNER)" || { echo "release: apksigner not found under ANDROID_HOME; or APKSIGNER=PATH"; exit 1; }
 	@set -e; for abi in arm64-v8a x86_64; do \
@@ -721,6 +726,7 @@ release: ## Build a signed release into build/release: packages under stable nam
 release-sign:
 	cd $(RELEASE_DIR) && sha256sum -- * > SHA256SUMS
 	ssh-keygen -Y sign -q -f $(RELEASE_KEY) -n juist-release $(RELEASE_DIR)/SHA256SUMS
+	$(GO) run -C tools ./releasesig sign $(abspath $(RELEASE_SLHDSA_KEY)) $(abspath $(RELEASE_DIR))/SHA256SUMS
 	@$(MAKE) --no-print-directory release-verify
 
 # make release-ci takes the release that .github/workflows/release.yml drafts
@@ -738,6 +744,7 @@ release-ci: ## Publish the release CI drafted for this tag: its packages checked
 	@test "$(RPM_RELEASE)" = 1 || { echo "release-ci: HEAD is no release tag vX.Y.Z, or the tree has changes"; exit 1; }
 	@test -f "$(NOTES)" || { echo "release-ci: NOTES=FILE names the release notes"; exit 1; }
 	@test -f $(RELEASE_KEY) || { echo "release-ci: no signing key at $(RELEASE_KEY)"; exit 1; }
+	@test -f $(RELEASE_SLHDSA_KEY) || { echo "release-ci: no signing key at $(RELEASE_SLHDSA_KEY)"; exit 1; }
 	@test -x "$(APKSIGNER)" -a -x "$(ZIPALIGN)" || { echo "release-ci: apksigner or zipalign not found under ANDROID_HOME"; exit 1; }
 	@test -f "$(SIGNING_STORE)" -a -n "$(SIGNING_ALIAS)" -a -f "$(SIGNING_PASS)" || { \
 		echo "release-ci: juist.signing.store, keyAlias and passwordFile in $(GRADLE_PROPS) name the release key"; exit 1; }
@@ -749,7 +756,7 @@ release-ci: ## Publish the release CI drafted for this tag: its packages checked
 	done; \
 	$(MAKE) --no-print-directory release-files RELEASE_RPM= >/dev/null; \
 	for f in juist_amd64.deb juist_arm64.deb juist-freebsd15-amd64.pkg juist-freebsd15-aarch64.pkg \
-		juist-macos-arm64.tar.gz juist-macos-amd64.tar.gz; do \
+		juist-macos-arm64.tar.gz juist-macos-amd64.tar.gz install.sh; do \
 		cmp -s $$ci/$$f $(RELEASE_DIR)/$$f || { echo "release-ci: CI's $$f differs from the one built here"; exit 1; }; \
 	done; \
 	if command -v $(RPMBUILD) >/dev/null 2>&1; then \
@@ -767,15 +774,16 @@ release-ci: ## Publish the release CI drafted for this tag: its packages checked
 	done
 	@$(MAKE) --no-print-directory release-sign
 	@set -e; tag=v$(RPM_VERSION); \
-	gh release upload $$tag -R $(RELEASE_REPO) --clobber $(RELEASE_DIR)/juist-android-*.apk $(RELEASE_DIR)/SHA256SUMS $(RELEASE_DIR)/SHA256SUMS.sig; \
+	gh release upload $$tag -R $(RELEASE_REPO) --clobber $(RELEASE_DIR)/juist-android-*.apk $(RELEASE_DIR)/SHA256SUMS $(RELEASE_DIR)/SHA256SUMS.sig $(RELEASE_DIR)/SHA256SUMS.slhdsa; \
 	for abi in arm64 x86_64; do gh release delete-asset $$tag juist-android-$$abi-unsigned.apk -R $(RELEASE_REPO) -y; done; \
 	gh release edit $$tag -R $(RELEASE_REPO) --draft=false --latest --notes-file $(NOTES); \
 	echo "release-ci: published $$tag"
 
 .PHONY: release-verify
-release-verify: ## Check build/release against SHA256SUMS and SHA256SUMS against its signature
+release-verify: ## Check build/release against SHA256SUMS and SHA256SUMS against its two signatures
 	@ssh-keygen -Y verify -f packaging/release-signers -I juist -n juist-release \
 		-s $(RELEASE_DIR)/SHA256SUMS.sig < $(RELEASE_DIR)/SHA256SUMS
+	@perl packaging/slhdsa-verify $(SLHDSA_PEM) $(RELEASE_DIR)/SHA256SUMS.slhdsa $(RELEASE_DIR)/SHA256SUMS
 	@cd $(RELEASE_DIR) && sha256sum --quiet -c SHA256SUMS
 	@ls $(RELEASE_DIR)
 
