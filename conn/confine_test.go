@@ -47,8 +47,11 @@ func ipPacket(proto ipproto.Proto, src, dst netip.Addr, payload []byte) []byte {
 	return packet.Generate(packet.IP6Header{IPProto: proto, Src: src, Dst: dst}, payload)
 }
 
+// parsed is b decoded as the wrapper decodes it: into a packet reused from
+// a TCP SYN, whose flags it keeps unless it is TCP itself.
 func parsed(b []byte) *packet.Parsed {
 	var p packet.Parsed
+	p.Decode(tcpPacket(ap("192.0.2.1:1"), ap("192.0.2.2:2"), tcpSyn))
 	p.Decode(b)
 	return &p
 }
@@ -294,6 +297,31 @@ func TestAConfinedPeerAnswersPingsAndErrors(t *testing.T) {
 	} {
 		if got := c.in(parsed(v.pkt), nil); got != v.want {
 			t.Errorf("%s: %v, want %v", v.what, got, v.want)
+		}
+	}
+}
+
+// A node that may open nothing on a peer still answers its pings and sends
+// it errors when the parsed packet reused for them last held a TCP SYN, as
+// the wrapper's pooled one does: its flags are stale for anything but TCP.
+func TestAnAnswerAfterASynLeaves(t *testing.T) {
+	c := &confiner{}
+	c.set([]Peer{{Addrs: []netip.Prefix{netip.MustParsePrefix("100.64.0.2/32")},
+		Access: &Access{Open: []Ports{{Proto: ipproto.ICMPv4}}}}},
+		[]netip.Prefix{netip.MustParsePrefix("100.64.0.1/32")})
+	self, peer := netip.MustParseAddr("100.64.0.1"), netip.MustParseAddr("100.64.0.2")
+	for _, v := range []struct {
+		what string
+		pkt  []byte
+	}{
+		{"an echo reply", icmpPacket(self, peer, 0, 0, []byte{0, 7, 0, 1})},
+		{"a port unreachable", icmpPacket(self, peer, 3, 3, append(make([]byte, 4), udpPacket(ap("100.64.0.2:40000"), ap("100.64.0.1:53"))...))},
+	} {
+		var p packet.Parsed
+		p.Decode(tcpPacket(ap("100.64.0.1:40000"), ap("100.64.0.3:41644"), tcpSyn))
+		p.Decode(v.pkt)
+		if got := c.out(&p, nil); got != filter.Accept {
+			t.Errorf("%s after a SYN: %v, want %v", v.what, got, filter.Accept)
 		}
 	}
 }

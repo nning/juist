@@ -164,7 +164,7 @@ func TestRebaseRefusesAnotherNetworksChainItsAdminsSigned(t *testing.T) {
 	shared := h.admins[0]
 	other := newHarnessWith(t, 1, 1, func(s *types.Snapshot) {
 		s.Admins = append(s.Admins, types.AdminKey{Public: shared.Public(), Votes: 1, Name: "shared",
-			Signing: new(shared.SigningKey()), Endorsement: shared.Endorsement()})
+			Signing: new(shared.SigningKey87()), Endorsement: shared.Endorsement(types.CurrentSchema)})
 		slices.SortFunc(s.Admins, func(a, b types.AdminKey) int { return a.Public.Compare(b.Public) })
 	})
 	for _, n := range []string{"x", "y", "z", "w"} {
@@ -504,7 +504,7 @@ func TestRebaseRefusesAnAnchorWithVotesTheLogDoesNotHold(t *testing.T) {
 				return types.AUM{}, err
 			}
 			return b.AddAdminKey(types.AdminKey{Public: id.Public(), Votes: 1, Name: "new",
-				Signing: new(id.SigningKey()), Endorsement: id.Endorsement()})
+				Signing: new(id.SigningKey87()), Endorsement: id.Endorsement(types.CurrentSchema)})
 		},
 	} {
 		h := newHarness(t, 2, 2)

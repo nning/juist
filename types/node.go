@@ -96,8 +96,13 @@ type NodeRecord struct {
 	// each held by no other node.
 	Published []PublishedName `cbor:"12,keyasint,omitempty"`
 
-	// Signing is the node's ML-DSA key.
+	// Signing is the node's ML-DSA key: ML-DSA-87 from [SchemaMLDSA87] on,
+	// ML-DSA-44 below.
 	Signing *SigningKey `cbor:"13,keyasint,omitempty"`
+
+	// Hybrid is the node's MLKEM1024-P384 recipient key, there from
+	// [SchemaMLDSA87] on and only there.
+	Hybrid *HybridKey `cbor:"14,keyasint,omitempty"`
 }
 
 // A RetiringV4 is an overlay IPv4 address a renumbering replaced, live until
@@ -149,22 +154,14 @@ func (n *NodeRecord) Expired(now int64) bool {
 // Clone returns a deep copy.
 func (n *NodeRecord) Clone() *NodeRecord {
 	out := *n
-	if n.V4 != nil {
-		v4 := *n.V4
-		out.V4 = &v4
-	}
-	if n.Retiring != nil {
-		r := *n.Retiring
-		out.Retiring = &r
-	}
+	out.V4 = clonePtr(n.V4)
+	out.Retiring = clonePtr(n.Retiring)
 	out.Roles = slices.Clone(n.Roles)
 	out.Routes = slices.Clone(n.Routes)
 	out.Names = slices.Clone(n.Names)
 	out.Published = slices.Clone(n.Published)
-	if n.Signing != nil {
-		k := *n.Signing
-		out.Signing = &k
-	}
+	out.Signing = clonePtr(n.Signing)
+	out.Hybrid = clonePtr(n.Hybrid)
 	return &out
 }
 
@@ -182,6 +179,11 @@ func (n *NodeRecord) StaticValidate() error {
 	}
 	if n.X25519.IsZero() || n.MLKEM.IsZero() {
 		return fmt.Errorf("node %v lacks its X25519 or its ML-KEM key", n.Identity.ShortString())
+	}
+	if n.Hybrid != nil {
+		if err := n.Hybrid.Validate(); err != nil {
+			return fmt.Errorf("node %v: %w", n.Identity.ShortString(), err)
+		}
 	}
 	if n.V4 != nil {
 		if err := ValidateV4(*n.V4, v4Choosable); err != nil {
@@ -203,16 +205,6 @@ func (n *NodeRecord) StaticValidate() error {
 	}
 	if err := validateGrant(n.Roles, n.Routes); err != nil {
 		return fmt.Errorf("node %v: %w", n.Identity.ShortString(), err)
-	}
-	if len(n.Routes) > MaxRoutesPerNode {
-		return fmt.Errorf("node %v advertises %d routes, over the %d limit",
-			n.Identity.ShortString(), len(n.Routes), MaxRoutesPerNode)
-	}
-	for i, pfx := range n.Routes {
-		if i > 0 && ComparePrefix(n.Routes[i-1], pfx) >= 0 {
-			return fmt.Errorf("node %v routes are not sorted and unique at %v",
-				n.Identity.ShortString(), pfx)
-		}
 	}
 	if err := validateNames(n.Names); err != nil {
 		return fmt.Errorf("node %v: %w", n.Identity.ShortString(), err)
@@ -281,8 +273,8 @@ func (n *NodeRecord) validateUnder(domain string) error {
 	return nil
 }
 
-// validateGrant checks roles, and that an ingress routes nothing: its peers
-// confine it by its overlay addresses alone.
+// validateGrant checks roles, that an ingress routes nothing (its peers
+// confine it by its overlay addresses alone), and routes as a set.
 func validateGrant(roles []Role, routes []netip.Prefix) error {
 	if err := validateRoles(roles); err != nil {
 		return err
@@ -292,6 +284,14 @@ func validateGrant(roles []Role, routes []netip.Prefix) error {
 	}
 	if slices.Contains(roles, RoleService) && (len(roles) > 1 || len(routes) > 0) {
 		return errors.New("a service member holds no other role and routes nothing")
+	}
+	if len(routes) > MaxRoutesPerNode {
+		return fmt.Errorf("%d routes, over the %d limit", len(routes), MaxRoutesPerNode)
+	}
+	for i, pfx := range routes {
+		if i > 0 && ComparePrefix(routes[i-1], pfx) >= 0 {
+			return fmt.Errorf("routes are not sorted and unique at %v", pfx)
+		}
 	}
 	return nil
 }
@@ -315,6 +315,21 @@ func validateRoles(roles []Role) error {
 	}
 	if slices.Contains(roles, RoleIngress) && slices.Contains(roles, RolePublish) {
 		return errors.New("an ingress publishes nothing under its own name, whose port it holds")
+	}
+	return nil
+}
+
+// ValidateKeysAt checks that n names the keys a network at schema v names a
+// member by: a signing key of its parameter set, and the MLKEM1024-P384 key
+// from [SchemaMLDSA87] on.
+func (n *NodeRecord) ValidateKeysAt(v SchemaVersion) error {
+	switch at87 := v >= SchemaMLDSA87; {
+	case n.Signing == nil:
+		return fmt.Errorf("node %v has no signing key", n.Identity.ShortString())
+	case n.Signing.Is87() != at87:
+		return fmt.Errorf("node %v's signing key is not the one %v takes", n.Identity.ShortString(), v)
+	case (n.Hybrid != nil) != at87:
+		return fmt.Errorf("node %v's encryption keys are not the ones %v takes", n.Identity.ShortString(), v)
 	}
 	return nil
 }

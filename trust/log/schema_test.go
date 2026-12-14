@@ -74,7 +74,7 @@ func TestRecordsPastAnUnreadableSchemaAreNotStored(t *testing.T) {
 	past := types.AUM{Kind: types.KindRemoveNode, Subject: &doomed.Identity}
 	prev := upgrade.Hash()
 	past.Prev = &prev
-	epoch, err := h.sealer()(3, nil)
+	epoch, err := h.sealer()(3, types.SuiteAt(h.auth.State().Schema()), nil)
 	if err != nil {
 		t.Fatalf("sealing: %v", err)
 	}
@@ -319,7 +319,7 @@ func TestOwnV4PrefixIsChecked(t *testing.T) {
 		t.Fatal(err)
 	}
 	genesisWith := func(prefix string) error {
-		g, err := Genesis("test-net", 1, []types.AdminKey{{Public: admin.Public(), Signing: new(admin.SigningKey()), Endorsement: admin.Endorsement(), Votes: 1, Name: "admin"}},
+		g, err := Genesis("test-net", 1, []types.AdminKey{{Public: admin.Public(), Signing: new(admin.SigningKey87()), Endorsement: admin.Endorsement(types.CurrentSchema), Votes: 1, Name: "admin"}},
 			[]types.Hash{{1}}, nil, newHarness(t, 1, 1).sealer())
 		if err != nil {
 			t.Fatal(err)

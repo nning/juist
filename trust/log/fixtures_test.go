@@ -24,7 +24,7 @@ func fixedIdentity(n byte) types.PrivateIdentity {
 
 func fixedNode(n byte) types.NodeRecord {
 	id := fixedIdentity(100 + n)
-	key := id.SigningKey()
+	key := id.SigningKey87()
 	rec := types.NodeRecord{Identity: id.Public(), Signing: &key}
 	wg := sha256.Sum256([]byte{'w', n})
 	copy(rec.WireGuard[:], wg[:])
@@ -37,7 +37,7 @@ func fixedNode(n byte) types.NodeRecord {
 	if err != nil {
 		panic(err)
 	}
-	rec.X25519, rec.MLKEM = xk, mk
+	rec.X25519, rec.MLKEM, rec.Hybrid = xk, mk, new(priv.Hybrid())
 	return rec
 }
 
@@ -47,7 +47,7 @@ func fixedGenesis() (types.AUM, types.PrivateIdentity, error) {
 	admin := fixedIdentity(0)
 	commit := types.DisablementCommit(fixedDisablementSecret())
 	genesis, err := Genesis("fuzz-net", 1,
-		[]types.AdminKey{{Public: admin.Public(), Signing: new(admin.SigningKey()), Endorsement: admin.Endorsement(), Votes: 1, Name: "admin", Holder: "admin"}},
+		[]types.AdminKey{{Public: admin.Public(), Signing: new(admin.SigningKey87()), Endorsement: admin.Endorsement(types.CurrentSchema), Votes: 1, Name: "admin", Holder: "admin"}},
 		[]types.Hash{commit}, nil, testSealer())
 	if err != nil {
 		return types.AUM{}, admin, err
@@ -75,11 +75,11 @@ func fixedRecipientKeys(n byte) *secrets.PrivateKeys {
 // with no members is byte-identical on every run. HPKE seals are randomized,
 // so records carrying wraps still differ; nothing here depends otherwise.
 func testSealer() Sealer {
-	return func(epoch uint64, members []types.NodeRecord) (*types.EpochRecord, error) {
+	return func(epoch uint64, suite types.EpochSuite, members []types.NodeRecord) (*types.EpochRecord, error) {
 		seed := sha256.Sum256([]byte("group secret"))
 		var secret secrets.Secret
 		copy(secret[:], seed[:])
-		return secrets.SealTo(secret, epoch, members)
+		return secrets.SealTo(secret, epoch, suite, members)
 	}
 }
 
@@ -87,10 +87,10 @@ func testSealer() Sealer {
 // the right length, which the log checks but never opens, so a record carrying
 // them hashes alike on every run — and so does every fork choice between them.
 func fixedSealer() Sealer {
-	return func(epoch uint64, members []types.NodeRecord) (*types.EpochRecord, error) {
-		rec := &types.EpochRecord{Epoch: epoch, Commit: types.EpochCommit([]byte("group secret"))}
+	return func(epoch uint64, suite types.EpochSuite, members []types.NodeRecord) (*types.EpochRecord, error) {
+		rec := &types.EpochRecord{Epoch: epoch, Commit: types.EpochCommit([]byte("group secret")), Suite: suite}
 		for _, m := range members {
-			sealed := bytes.Repeat([]byte{byte(epoch)}, types.SealedSecretSize)
+			sealed := bytes.Repeat([]byte{byte(epoch)}, suite.SealedSize())
 			copy(sealed, m.Identity[:])
 			rec.Wraps = append(rec.Wraps, types.EpochWrap{Recipient: m.Identity, Sealed: sealed})
 		}

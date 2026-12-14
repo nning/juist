@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/nning/juist/internal/statedir"
 
@@ -39,6 +40,10 @@ type node interface {
 	// orphans the stored records off it.
 	chain() ([]types.AUM, error)
 	orphans() ([]types.AUM, error)
+
+	// takenIn is when this device took a record of chain in, where it can
+	// tell.
+	takenIn(h types.Hash) (time.Time, bool)
 
 	// head is the head of the log as it is now.
 	head() (types.Hash, error)
@@ -132,6 +137,7 @@ type daemonNode struct {
 	// verified from: what is sent on is exactly what was checked.
 	auth     *log.Authority
 	verified []types.AUM
+	taken    map[types.Hash]time.Time
 }
 
 func (n *daemonNode) call(req ipc.Request) (ipc.Response, error) {
@@ -227,7 +233,22 @@ func (n *daemonNode) records() ([]types.AUM, error) {
 	if err != nil {
 		return nil, err
 	}
-	return decodeRecords(resp.Records)
+	records, err := decodeRecords(resp.Records)
+	if err != nil {
+		return nil, err
+	}
+	n.taken = map[types.Hash]time.Time{}
+	for i, at := range resp.TakenIn {
+		if i < len(records) && at > 0 {
+			n.taken[records[i].Hash()] = time.Unix(at, 0)
+		}
+	}
+	return records, nil
+}
+
+func (n *daemonNode) takenIn(h types.Hash) (time.Time, bool) {
+	at, ok := n.taken[h]
+	return at, ok
 }
 
 func decodeRecords(bodies [][]byte) ([]types.AUM, error) {
@@ -501,6 +522,9 @@ type localNode struct {
 	// lock is the home's lock, held shared for as long as this process
 	// works on the directory; see [daemon.ShareHome].
 	lock *os.File
+
+	// store is the log's store as chain last read it.
+	store *store.Dir
 }
 
 func (n *localNode) forget() {}
@@ -538,6 +562,7 @@ func (n *localNode) chain() ([]types.AUM, error) {
 	if !have {
 		return nil, n.noNetwork()
 	}
+	n.store = st
 	hashes, err := auth.Chain()
 	if err != nil {
 		return nil, err
@@ -551,6 +576,14 @@ func (n *localNode) chain() ([]types.AUM, error) {
 		out = append(out, aum)
 	}
 	return out, nil
+}
+
+func (n *localNode) takenIn(h types.Hash) (time.Time, bool) {
+	if n.store == nil {
+		return time.Time{}, false
+	}
+	at, err := n.store.Stored(h)
+	return time.Unix(at, 0), err == nil
 }
 
 func (n *localNode) orphans() ([]types.AUM, error) {
@@ -601,8 +634,8 @@ func (n *localNode) self() (*ipc.Self, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &ipc.Self{Identity: k.Identity.Public(), Keys: k.Public, Name: displayName(k),
-		Signing: new(k.Identity.SigningKey())}, nil
+	return &ipc.Self{Identity: k.Identity.Public(), Keys: k.PublicAt(types.SchemaMLDSA87), Name: displayName(k),
+		Signing: new(k.Identity.SigningKey44()), Signing87: new(k.Identity.SigningKey87())}, nil
 }
 
 func (n *localNode) create(genesis types.AUM, _ operatorChoice) error {
@@ -672,17 +705,21 @@ func (n *localNode) rotate(identity bool) (types.AUM, types.Sig, error) {
 	var staged *nodeKeys
 	var aum types.AUM
 	b := auth.Builder()
+	v := auth.State().Schema()
 	if identity {
 		if staged, err = n.h.rotatedIdentity(); err == nil {
-			aum, err = b.RotateIdentity(cur.Identity.Public(), staged.Identity.Public(), staged.Identity.SigningKey(), sealer())
+			aum, err = b.RotateIdentity(cur.Identity.Public(), staged.Identity.Public(), staged.Identity.SigningKeyAt(v), sealer())
 		}
 	} else if staged, err = n.h.rotatedKeys(); err == nil {
-		aum, err = b.RotateNodeKey(staged.Identity.Public(), staged.Public, sealer())
+		aum, err = b.RotateNodeKey(staged.Identity.Public(), staged.PublicAt(v), sealer())
 	}
 	if err != nil {
 		return types.AUM{}, types.Sig{}, err
 	}
-	if err := log.SignAsDevice(&aum, cur.Identity, staged.Identity); err != nil {
+	if v >= types.SchemaMLDSA87 {
+		aum.Written = uint64(time.Now().Unix())
+	}
+	if err := log.SignAsDevice(&aum, v, cur.Identity, staged.Identity); err != nil {
 		return types.AUM{}, types.Sig{}, err
 	}
 	proof, err := cur.Identity.Sign(ipc.RotationProof(&aum))

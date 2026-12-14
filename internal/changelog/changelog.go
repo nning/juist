@@ -43,6 +43,7 @@ var kindNames = map[types.Kind]string{
 	types.KindDisable:           "end of the network",
 	types.KindSetPolicy:         "change of the access policy",
 	types.KindSetPublicDERP:     "change of the public DERP servers",
+	types.KindCutOver:           "move to the stronger keys",
 }
 
 // An Entry is one change: what it did, who approved it, and its hash.

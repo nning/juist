@@ -30,7 +30,7 @@ func TestANameFromTheLogIsPrintedEscaped(t *testing.T) {
 		{Kind: types.KindRenameNode, Subject: &self, NodeName: new("lap\u2060top")},
 		{Kind: types.KindRenameNetwork, Network: new("ho\u00adme")},
 		{Kind: types.KindAddAdminKey, Admin: &types.AdminKey{Public: bob.Public(), Votes: 1, Name: "x\u00ady",
-			Holder: "bo\u2060b", Signing: new(bob.SigningKey()), Endorsement: bob.Endorsement()}},
+			Holder: "bo\u2060b", Signing: new(bob.SigningKey87()), Endorsement: bob.Endorsement(types.CurrentSchema)}},
 	} {
 		aum.Prev = new(auth.Head())
 		if err := aum.Sign(keys[0].priv); err != nil {

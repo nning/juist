@@ -1,6 +1,6 @@
 module juist/website
 
-go 1.27.4
+go 1.27.5
 
 tool github.com/gohugoio/hugo
 

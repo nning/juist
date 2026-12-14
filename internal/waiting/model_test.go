@@ -58,7 +58,7 @@ func TestAChangeFollowsItsModel(t *testing.T) {
 		t.Error("a change's ID is not the model's")
 	}
 
-	c, err := Seal(types.Hash{9}, aum, []types.AdminKey{aliceKey}, keysOf([]types.AdminKey{aliceKey}), alice,
+	c, err := Seal(types.Hash{9}, types.CurrentSchema, aum, []types.AdminKey{aliceKey}, keysOf([]types.AdminKey{aliceKey}), alice,
 		types.Identity{}, time.Unix(1000, 0), time.Hour)
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +91,7 @@ func TestAChangeFollowsItsModel(t *testing.T) {
 	}
 
 	unsigned := *c
-	unsigned.Sig, unsigned.PQ = types.Sig{}, nil
+	unsigned.Sig, unsigned.PQ, unsigned.PQ87 = types.Sig{}, nil, nil
 	body, err := encMode.Marshal(&unsigned)
 	if err != nil {
 		t.Fatal(err)

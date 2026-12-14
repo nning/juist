@@ -35,11 +35,6 @@ type change struct {
 	wait time.Duration
 }
 
-// needsUpgrade refuses what the network's schema predates.
-func needsUpgrade(what string) error {
-	return fmt.Errorf("the network predates %s\nhint: once every device runs this version: juist log upgrade", what)
-}
-
 // errNotSubmitted marks a failure before the change could reach any log: the
 // one case in which whatever was prepared for it can be thrown away.
 type errNotSubmitted struct{ err error }
@@ -151,6 +146,10 @@ func ownNeeded(st log.SignatureStatus, keys []types.AdminKey) string {
 		}
 		names = append(names, name)
 	}
+	slices.Sort(names)
+	if len(names) > 1 {
+		return "the keys' own signatures: " + strings.Join(names, ", ")
+	}
 	return "the key's own signature: " + strings.Join(names, ", ")
 }
 
@@ -203,7 +202,11 @@ func (a *app) signLocally(aum *types.AUM, auth *log.Authority) ([]types.Identity
 		if signedBy(auth, aum, key) || !wanted(aum, id, auth) {
 			continue
 		}
-		if aum.Sign(key) == nil {
+		var state *log.State
+		if auth != nil {
+			state = auth.State()
+		}
+		if govern.Sign(state, aum, key, a.now()) == nil {
 			added = append(added, id)
 		}
 	}
@@ -386,7 +389,7 @@ func signedBy(auth *log.Authority, aum *types.AUM, priv types.PrivateIdentity) b
 		}
 		return aum.VerifySignature(id, key)
 	case auth == nil:
-		return aum.VerifySignature(id, new(priv.SigningKey()))
+		return aum.VerifySignature(id, new(priv.SigningKey44())) || aum.VerifySignature(id, new(priv.SigningKey87()))
 	}
 	return auth.State().SignedBy(aum, id)
 }

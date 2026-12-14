@@ -98,7 +98,7 @@ const hostToGuest: bitstring [data].
 (*@ fields channel.salt: transcript *)
 (*@ fields proof: LabelEnrollProof binding *)
 (*@ fields commit: LabelWordsCommit nonce *)
-(*@ fields deviceWords: LabelDeviceWords salt nonce identity wireguard x25519 mlkem signing *)
+(*@ fields deviceWords: LabelDeviceWords salt nonce identity wireguard x25519 mlkem signing signing87 hybrid *)
 
 const modeCode: bitstring [data].
 const modeLink: bitstring [data].

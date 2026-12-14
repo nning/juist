@@ -31,8 +31,7 @@ const rolesAbout = `Roles:
            for 48 hours, devices reach only vouchers. For devices that are
            always on. Not an admin key.
 
-A phone can only be a voucher, once the network runs schema 20 or later
-and this device has heard from it.`
+A phone can only be a voucher, once this device has heard from it.`
 
 func cmdGrant(a *app, args []string) error {
 	s := spec{name: "juist grant", args: "DEVICE ROLE...", min: 2, max: -1, about: `
@@ -280,8 +279,6 @@ func (a *app) changeSubnet(state *log.State, target types.NodeRecord, subnets []
 		case old.Live(a.now().Unix()):
 			return nil, fmt.Errorf("%v overlaps the old range %v, in use until %s\nhint: to free it now: juist network renumber --finish",
 				pfx, p, deadline(old.Until))
-		case state.Schema() < types.SchemaTakeRetired:
-			return nil, fmt.Errorf("%v overlaps the old range %v\nhint: juist network renumber --finish frees it", pfx, p)
 		default:
 			a.warn("%v was the network's range; devices not yet told still send its traffic into the network", p)
 		}

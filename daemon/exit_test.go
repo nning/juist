@@ -86,7 +86,7 @@ func (f *reconcileFixture) learnNoEpoch(t *testing.T, dev *device, port uint16, 
 		t.Fatal(err)
 	}
 	e.Exit, e.Subnets, e.Epoch, e.PairStore, e.Seq = serving, serving, 0, 0, e.Seq+1
-	if err := e.SignPQ(dev.identity); err != nil {
+	if err := e.SignPQ(dev.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(e); err != nil {
@@ -389,7 +389,7 @@ func TestTheChoiceFollowsARotatedExitNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec, err := f.auth.Builder().RotateIdentity(exit.record.Identity, fresh.Public(), fresh.SigningKey(), f.nw.sealer())
+	rec, err := f.auth.Builder().RotateIdentity(exit.record.Identity, fresh.Public(), fresh.SigningKey87(), f.nw.sealer())
 	if err != nil {
 		t.Fatal(err)
 	}

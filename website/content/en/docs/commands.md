@@ -288,7 +288,7 @@ Give a device roles. Roles:
            always on. Not an admin key.
 ```
 
-A phone can only be a voucher, once the network runs schema 20 or later and this device has heard from it.
+A phone can only be a voucher, once this device has heard from it.
 
 ### `juist revoke [NETWORK] DEVICE ROLE...`
 
@@ -523,7 +523,7 @@ Record the whole current state as one change. Every device checks it against its
 
 ### `juist log upgrade [NETWORK]`
 
-Raise the network to this build's record schema once every device supports it (see juist devices). \-\-force raises it anyway; devices on older builds stop until updated. \-\-when-ready, for timers, raises it without asking once every device is ready, and does nothing before.
+Raise the network to this build's record schema once every device supports it (see juist devices). \-\-force raises it anyway; devices on older builds stop until updated. \-\-when-ready, for timers, raises it without asking once every device is ready, and does nothing before. The move to ML-DSA-87 takes two upgrades; the second needs every device's new keys and every admin key, and runs on a member that holds one of them.
 
 - `-f, --force`: raise it even if devices are not ready
 - `-w, --when-ready`: raise it without asking if every device is ready

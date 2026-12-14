@@ -57,8 +57,8 @@ old one, or let F-Droid update it
 
 Every device checks every change in the network's log, so all of them have to
 understand the format the changes are written in. That format is the
-**schema**, and it has a number, such as 20 or 21. Each release of juist
-implements one schema and reads the older ones down to 18.
+**schema**, and it has a number, such as 26 or 27. Each release of juist
+implements one schema and reads the older ones down to 25.
 
 A new release does not change the network's schema by itself. The network
 stays on its schema until an admin raises it, so a device that has not been
@@ -67,9 +67,9 @@ updated yet keeps working.
 When this device's release implements a newer schema than the network uses:
 
 - the `Schema` line of `juist status` shows the network's schema and, in
-  parentheses, this release's, as in `20 (21)`;
+  parentheses, this release's, as in `26 (28)`;
 - on a device with an admin key, once every device's juist implements it,
-  `juist health` adds `hint: every device supports schema 21: juist log upgrade`.
+  `juist health` adds `hint: every device supports schema 27: juist log upgrade`.
 
 ## Raising the schema
 
@@ -81,9 +81,9 @@ yellow where it is older than this device's:
 ```console
 $ juist devices
 NAME                  IPV4         REACHED  SCHEMA  ROLES
-laptop (this device)  198.18.36.1  -        21      -
-nas                   198.18.36.2  direct   21      voucher
-phone                 198.18.36.4  relayed  20      -
+laptop (this device)  198.18.36.1  -        28      -
+nas                   198.18.36.2  direct   28      voucher
+phone                 198.18.36.4  relayed  26      -
 ```
 
 Here the phone still needs the new app. A `-` in place of a number means
@@ -95,9 +95,9 @@ Raise the network's schema:
 
 ```console
 $ juist log upgrade
-warning: raising schema 20 to schema 21, which cannot be undone
+warning: raising schema 26 to schema 27, which cannot be undone
 continue? [y/N] y
-upgraded to schema 21
+upgraded to schema 27
 ```
 
 As long as a device's juist does not implement the new schema, or juistd has
@@ -105,7 +105,7 @@ heard nothing of it, `juist log upgrade` changes nothing and names it:
 
 ```console
 $ juist log upgrade
-juist: not every device supports schema 21: phone (20)
+juist: not every device supports schema 27: phone (26)
 hint: update them, or raise it anyway: juist log upgrade --force
 ```
 
@@ -116,6 +116,32 @@ command on a device of the network whose juistd is running.
 Like any change, it needs the quorum's votes; with a quorum above one, it
 waits for the other admins ([Several admins]({{< relref "docs/admins" >}})).
 {{< /step >}}
+
+## Schema 28: two steps
+
+A network below schema 27 reaches 28 by two runs of `juist log upgrade`.
+The first raises it to 27, after which every device announces its new
+keys. The second moves the network to them at once, and is no ordinary
+upgrade:
+
+- it waits until every device has announced its new keys, and names those
+  it waits for, as `juist health` does on a device with an admin key.
+  `--force` does not skip them: bring them online, or remove them;
+
+  ```console
+  $ juist log upgrade
+  juist: not every device has announced its new keys: phone
+  hint: bring them online, or remove them: juist remove DEVICE
+  ```
+
+- it needs every admin key's own signature, not only the quorum's votes.
+  With several admin keys it waits as `cut-over.rec` and names the keys
+  still to sign, as in `pending cut-over.rec: needs the key's own
+  signature: bob`; each of them approves it on a device in the network.
+- it runs on a member, whose juistd knows the devices' new keys, with an
+  admin key there. Where the admin keys stay on a machine that only signs
+  (`juist create --no-device`), restore one on a member for this step from
+  its [backup line]({{< relref "docs/keys" >}}#backing-up-admin-keys).
 
 ## Raising it by itself
 
@@ -144,7 +170,9 @@ FreeBSD:
 
 With a quorum above one, your vote alone does not raise the schema:
 `--when-ready` then proposes nothing and fails, and you run
-`juist log upgrade` yourself.
+`juist log upgrade` yourself. It fails the same way for the step to schema
+28 with more than one admin key, whatever the quorum:
+`juist: raising schema 27 to schema 28 needs every admin key`.
 {{< /step >}}
 
 ## A device that missed the update
@@ -168,12 +196,13 @@ until it is updated.
 
 ## Good to know
 
-- juist reads networks whose log is at schema 18 or later, where every change
-  is signed post-quantum ([Security]({{< relref "docs/security" >}}#post-quantum)).
-  A network created with an older juist cannot be read any more: its admins
-  create it again, and its devices join the new one.
-- `juist log` lists the upgrade as `schema upgrade`, with the admins who
-  approved it. It cannot be undone.
+- juist reads networks whose log starts at schema 25 or later, as juist
+  0.32 writes it; `juist log show 0` names the schema it starts at. A
+  network whose log starts below cannot be read any more: its admins create
+  it again, and its devices join the new one.
+- `juist log` lists the upgrade as `schema upgrade`, and the step to schema
+  28 as `move to the stronger keys`, each with the admins who approved it.
+  Neither can be undone.
 - An invite between two devices on releases that do not understand each other
   fails with `the inviting device runs an incompatible version of juist`.
   Update both, then invite again.

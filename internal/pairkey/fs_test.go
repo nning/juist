@@ -52,7 +52,7 @@ func TestAStolenDeviceOpensNoEarlierGeneration(t *testing.T) {
 	sl, _ := f.keys.Decapsulate(offer.CT)
 	sf, _ := l.keys.Decapsulate(answer.CT)
 	if legacyDerive(l, f, 1, 1, g, sl, offer.CT, sf, answer.CT) == first ||
-		derive(network, l.side.WG, f.side.WG, 1, 1, g, sl, offer.CT, offer.EK, sf, answer.CT) == first {
+		deriveMLKEM(network, l.side.WG, f.side.WG, 1, 1, g, sl, offer.CT, offer.EK, sf, answer.CT) == first {
 		t.Fatal("the long-term keys and the recorded messages give the generation in use")
 	}
 
@@ -226,7 +226,7 @@ func TestTwoNewerBuildsAreNotTakenToTheOlderExchange(t *testing.T) {
 	}
 	stripped := offer
 	stripped.EK = nil
-	key := l.priv.SigningKey()
+	key := l.priv.SigningKeyAt(l.schema)
 	if err := stripped.Verify(network, &key); err == nil {
 		t.Fatal("an offer stripped of its key verified")
 	}

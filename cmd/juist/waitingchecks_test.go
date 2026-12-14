@@ -39,13 +39,13 @@ func TestAWaitingChangeOpensOnlyFromAnAdminKey(t *testing.T) {
 		if err := aum.Sign(signer); err != nil {
 			t.Fatal(err)
 		}
-		w, err := waiting.Seal(network, &aum, state.Admins(), state.SigningKey, signer, types.Identity{},
+		w, err := waiting.Seal(network, types.CurrentSchema, &aum, state.Admins(), state.SigningKey, signer, types.Identity{},
 			a.now(), time.Hour)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if unsigned {
-			w.PQ = nil
+			w.PQ, w.PQ87 = nil, nil
 		}
 		b, err := w.Encode()
 		if err != nil {

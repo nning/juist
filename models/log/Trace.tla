@@ -10,7 +10,8 @@ TraceInit ==
   /\ Init
   /\ setup = [keys |-> Keys, nodes |-> Nodes, validators |-> Validators,
               admins |-> GenesisAdmins, quorum |-> GenesisQuorum, members |-> GenesisNodes,
-              paired |-> PairedKeys, pairNeeded |-> PairNeeded]
+              paired |-> PairedKeys, pairNeeded |-> PairNeeded,
+              cutOver |-> "CutOver" \in Kinds, newBuild |-> NewBuild]
 
 TraceSpec == TraceInit /\ [][Next /\ UNCHANGED setup]_<<vars, setup>>
 

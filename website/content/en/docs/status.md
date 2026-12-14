@@ -107,7 +107,7 @@ The state on the first line is one of these:
 - `Ports`: the ports juistd listens on. `udp/41643` is the one for the tunnels.
 - `Schema`: the version of the record format the network's log is at. Where
   this version of juist implements a newer one, it follows in yellow, as in
-  `19 (20)`; on a device with an admin key, `juist health` then says how to
+  `27 (28)`; on a device with an admin key, `juist health` then says how to
   upgrade (see [Updating juist]({{< relref "docs/updating" >}})).
 - `Updated`: when juistd last applied the network's state.
 
@@ -207,13 +207,13 @@ carries the traffic to it:
 ```console
 $ juist log
    0  network creation                             K2JS2DNGYZWZ
-      approved by alice
+      approved by alice, written 2026-12-01 09:12, taken in 09:12
    1  device admission: nas                        EU7V5XCUUOSO
-      approved by alice
+      approved by alice, written 2026-12-01 09:20, taken in 09:20
    2  device admission: vps                        QH4T7MWD2LXA
-      approved by alice
+      approved by alice, written 2026-12-01 09:31, taken in 09:31
    3  change of a device's roles or subnets: vps   MMOPGHJRKJ7D
-      approved by alice
+      approved by alice, written 2026-12-02 18:05, taken in 18:06
 4 changes
 ```
 
@@ -229,13 +229,20 @@ $ juist log show 3
    3  change of a device's roles or subnets: vps
       gives vps (nid:QH4T7MWD…) the role relay
       approved by alice, with nid:Kc3vR8dE…
+      written 2026-12-02 18:05:41 by the author's clock
+      taken in 2026-12-02 18:06:03
       hash MMOPGHJRKJ7DTZ2QWLQ6N5LXGZ4VQ3RJ4M2B7ZPXS2YQFG6C5WDA
 ```
 
 Each change is described against the network as it was just before, so a
-change to the access policy shows up as a diff. The log contains no times,
-because no change carries a signed date. `juist log verify` checks the whole
-log again.
+change to the access policy shows up as a diff. A checkpoint, and the change
+that created the network, also name the network's schema.
+
+Two times stand beside each change. *Written* is when its author's juist
+signed it, by the author's clock, from schema 28 on; *taken in* is when this
+device stored it, by its own clock. Both are for reading only: no time decides what the log says, so a wrong clock or
+a wrong date changes nothing in the network. `juist log verify` checks the
+whole log again.
 
 ## The daemon's log
 

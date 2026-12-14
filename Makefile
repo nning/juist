@@ -15,7 +15,7 @@ MAKE_DRY     = $(strip $(foreach f,n t q,$(findstring $(f),$(MAKE_LETTERS))))
 
 # One toolchain for every target, so a commit builds to the same bytes anywhere
 # and local runs match CI's GO_VERSION.
-export GOTOOLCHAIN ?= go1.27.4
+export GOTOOLCHAIN ?= go1.27.5
 
 # Static binaries that need no C toolchain; only the race detector wants cgo.
 export CGO_ENABLED ?= 0
@@ -72,7 +72,7 @@ FUZZLONGWORKERS ?= 4
 
 # The trusted computing base's core is held to a budget; audit-scope places
 # every package in or out of the audit (docs/06-verification.md §5, §6).
-TCB_BUDGET ?= 8600
+TCB_BUDGET ?= 8867
 
 .DEFAULT_GOAL := help
 

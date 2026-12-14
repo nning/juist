@@ -94,7 +94,7 @@ func newFreshFixtureWith(t *testing.T, leasePath string, mutate func(*network)) 
 func (f *freshFixture) leaseFrom(t *testing.T, i int, head types.Hash, at time.Time) []byte {
 	t.Helper()
 	l := types.Lease{Network: f.auth.State().GenesisHash(), Head: head, Issued: uint64(at.Unix())}
-	if err := l.Sign(f.nw.devices[i].identity); err != nil {
+	if err := l.Sign(f.nw.devices[i].identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	b, err := l.Encode()
@@ -416,13 +416,19 @@ func TestANewHeadInTheSameSecondIsVouchedFor(t *testing.T) {
 // A lease decoded again is the one held, though its ML-DSA signature sits
 // elsewhere in memory: it is not checked again on every frame.
 func TestALeaseDecodedAgainIsTheOneHeld(t *testing.T) {
-	a := types.Lease{Issued: 7, Sig: types.Sig{1}, MLDSA: &types.PQSig{2}}
+	pq := func(first byte) *types.PQSig {
+		raw := make([]byte, types.PQSigSize44)
+		raw[0] = first
+		s, _ := types.NewPQSig(raw)
+		return &s
+	}
+	a := types.Lease{Issued: 7, Sig: types.Sig{1}, MLDSA: pq(2)}
 	b := a
-	b.MLDSA = &types.PQSig{2}
+	b.MLDSA = pq(2)
 	if !sameLease(&a, &b) {
 		t.Fatal("one lease, decoded twice, reads as two")
 	}
-	b.MLDSA[0] = 3
+	b.MLDSA = pq(3)
 	if sameLease(&a, &b) {
 		t.Fatal("leases with different ML-DSA signatures read as one")
 	}

@@ -197,19 +197,24 @@ func TestTheModelNamesTheCodesFields(t *testing.T) {
 		var req JoinRequest
 		var salt Salt
 		var nonce Nonce
+		var hybrid types.HybridKey
+		signing, signing87 := make([]byte, types.SigningKeySize44), make([]byte, types.SigningKeySize87)
 		for _, f := range []struct {
 			dst  []byte
 			name string
 		}{
 			{salt[:], "salt"}, {nonce[:], "nonce"}, {req.Identity[:], "identity"},
 			{req.Keys.WireGuard[:], "wireguard"}, {req.Keys.X25519[:], "x25519"},
-			{req.Keys.MLKEM[:], "mlkem"}, {req.Signing[:], "signing"},
+			{req.Keys.MLKEM[:], "mlkem"}, {signing, "signing"}, {signing87, "signing87"}, {hybrid[:], "hybrid"},
 		} {
 			for i := range f.dst {
 				f.dst[i] = byte(len(f.name) + i)
 			}
 			v[f.name] = f.dst
 		}
+		req.Signing, _ = types.NewSigningKey(signing)
+		req.Signing87, _ = types.NewSigningKey(signing87)
+		req.Keys.Hybrid = &hybrid
 		sum := sha256.Sum256(joined(t, labels, field(t, fields, "deviceWords"), v))
 		want := make([]string, 4)
 		for i := range want {
@@ -273,9 +278,11 @@ func TestTheRelayAndRebaseModelsNameTheCodes(t *testing.T) {
 	for i := range a.Admin {
 		a.Admin[i], a.Network[i], a.Head[i], a.Guest[i] = byte(i), byte(40+i), byte(80+i), byte(120+i)
 	}
-	a.Signing[0] = 9
+	raw := make([]byte, types.SigningKeySize44)
+	raw[0] = 9
+	a.Signing, _ = types.NewSigningKey(raw)
 	want, err := rebase.Join("admission", map[string][]byte{"admin": a.Admin[:], "network": a.Network[:],
-		"head": a.Head[:], "guest": a.Guest[:], "signing": a.Signing[:]})
+		"head": a.Head[:], "guest": a.Guest[:], "signing": a.Signing.Bytes()})
 	if err != nil {
 		t.Fatal(err)
 	}

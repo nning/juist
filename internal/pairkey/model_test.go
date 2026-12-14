@@ -28,13 +28,14 @@ func readModel(t *testing.T) (labels map[string]string, fields map[string][]stri
 // The labels the model names are the code's, byte for byte.
 func TestTheModelNamesTheCodesLabels(t *testing.T) {
 	code := map[string]string{
-		"LabelPSKGroup":  types.LabelPSKGroup,
-		"LabelPSKPair":   types.LabelPSKPair,
-		"LabelPSKPairFS": types.LabelPSKPairFS,
-		"LabelPSKCheck":  types.LabelPSKCheck,
-		"LabelPairMsg":   types.LabelPairMsg,
-		"roleLeader":     roleLeader,
-		"roleFollower":   roleFollower,
+		"LabelPSKGroup":    types.LabelPSKGroup,
+		"LabelPSKPair":     types.LabelPSKPair,
+		"LabelPSKPairFS":   types.LabelPSKPairFS,
+		"LabelPSKPairKEMs": types.LabelPSKPairKEMs,
+		"LabelPSKCheck":    types.LabelPSKCheck,
+		"LabelPairMsg":     types.LabelPairMsg,
+		"roleLeader":       roleLeader,
+		"roleFollower":     roleFollower,
 	}
 	labels, _ := readModel(t)
 	if len(labels) == 0 {
@@ -99,6 +100,8 @@ func TestTheModelNamesTheCodesFields(t *testing.T) {
 		"epoch":   binary.BigEndian.AppendUint64(nil, epoch),
 		"sharedL": bytes.Repeat([]byte{3}, 32), "sharedF": bytes.Repeat([]byte{4}, 32),
 		"ctL": bytes.Repeat([]byte{5}, 40), "ctF": bytes.Repeat([]byte{6}, 40), "ekE": bytes.Repeat([]byte{8}, 50),
+		"sealed": bytes.Repeat([]byte{10}, 32), "frodoF": bytes.Repeat([]byte{11}, 24),
+		"frodoE": bytes.Repeat([]byte{12}, 60), "frodoCTF": bytes.Repeat([]byte{13}, 70),
 	}
 
 	group := Group(seed, epoch, higher, lower)
@@ -108,15 +111,22 @@ func TestTheModelNamesTheCodesFields(t *testing.T) {
 	v["groupKey"] = group[:]
 	tr := sha256.Sum256(joined("transcript", v))
 	v["transcript"] = tr[:]
-	k := derive(network, lower, higher, gen, epoch, group, v["sharedL"], v["ctL"], v["ekE"], v["sharedF"], v["ctF"])
+	k := deriveMLKEM(network, lower, higher, gen, epoch, group, v["sharedL"], v["ctL"], v["ekE"], v["sharedF"], v["ctF"])
 	if k != expand("pairKey", v) {
 		t.Error("the pair key is not derived from the model's fields")
 	}
 	older := sha256.Sum256(joined("olderTranscript", v))
 	v["olderTranscript"] = older[:]
-	if derive(network, lower, higher, gen, epoch, group, v["sharedL"], v["ctL"], nil, v["sharedF"], v["ctF"]) !=
+	if deriveMLKEM(network, lower, higher, gen, epoch, group, v["sharedL"], v["ctL"], nil, v["sharedF"], v["ctF"]) !=
 		expand("olderPairKey", v) {
 		t.Error("the older exchange's pair key is not derived from the model's fields")
+	}
+
+	kems := sha256.Sum256(joined("kemsTranscript", v))
+	v["kemsTranscript"] = kems[:]
+	if deriveKEMs(network, lower, higher, gen, epoch, group, v["sealed"], v["sharedF"], v["frodoF"],
+		v["ctL"], v["ekE"], v["frodoE"], v["ctF"], v["frodoCTF"]) != expand("kemsPairKey", v) {
+		t.Error("the pair key past the cut-over is not derived from the model's fields")
 	}
 
 	for _, role := range []string{roleLeader, roleFollower} {

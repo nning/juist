@@ -8,8 +8,7 @@
 // A disable record ends the network wherever it hangs.
 //
 // Copies of one record (siblings with one [types.AUM.SigHash]) are that
-// record: the lowest hash stands for them. From
-// [types.SchemaContentForkChoice] on, fork choice never depends on which
+// record: the lowest hash stands for them. Fork choice never depends on which
 // copies a node holds.
 package log
 
@@ -73,13 +72,7 @@ func Create(st Storage, genesis types.AUM) (*Authority, error) {
 	if _, err := applyGenesis(&genesis, genesis.Hash()); err != nil {
 		return nil, err
 	}
-	if err := st.Add(genesis); err != nil {
-		return nil, err
-	}
-	if err := st.SetAnchor(genesis.Hash()); err != nil {
-		return nil, err
-	}
-	return Open(st)
+	return plant(st, genesis)
 }
 
 // Bootstrap initializes a node from a quorum-signed checkpoint, checked
@@ -106,10 +99,15 @@ func Bootstrap(st Storage, checkpoint types.AUM) (*Authority, error) {
 		return nil, &RollbackError{Floor: floor, Offered: checkpoint.State.Epoch,
 			Records: []types.AUM{checkpoint}}
 	}
-	if err := st.Add(checkpoint); err != nil {
+	return plant(st, checkpoint)
+}
+
+// plant stores anchor and opens the log from it.
+func plant(st Storage, anchor types.AUM) (*Authority, error) {
+	if err := st.Add(anchor); err != nil {
 		return nil, err
 	}
-	if err := st.SetAnchor(hash); err != nil {
+	if err := st.SetAnchor(anchor.Hash()); err != nil {
 		return nil, err
 	}
 	return Open(st)
@@ -304,10 +302,7 @@ func (a *Authority) adopt(res *resolution) {
 	a.reachable = res.reachable
 	a.listed = res.listed
 	a.onChain = make(map[types.Hash]bool, len(res.chain)+len(res.copies))
-	for _, h := range res.chain {
-		a.onChain[h] = true
-	}
-	for _, h := range res.copies {
+	for _, h := range slices.Concat(res.chain, res.copies) {
 		a.onChain[h] = true
 	}
 	a.tooNew = res.tooNew
@@ -318,10 +313,9 @@ func (a *Authority) adopt(res *resolution) {
 			conflicts = append(conflicts, o)
 		}
 	}
+	a.alarm = nil
 	if len(conflicts) > 0 {
 		a.alarm = &Alarm{Forks: conflicts}
-	} else {
-		a.alarm = nil
 	}
 }
 
@@ -339,16 +333,24 @@ func (a *Authority) State() *State { return a.state }
 // disabled or while a fork or rollback alarm is raised. Anything that grants
 // access must use it.
 func (a *Authority) TrustedState() (*State, error) {
-	if a.disabled != nil {
-		return nil, a.disabled
-	}
-	if a.alarm != nil {
-		return nil, a.alarm
-	}
-	if a.rollback != nil {
-		return nil, a.rollback
+	if err := a.untrusted(); err != nil {
+		return nil, err
 	}
 	return a.state, nil
+}
+
+// untrusted returns why the state is not to be trusted: the network
+// disabled, a fork alarm or a rollback alarm; or nil.
+func (a *Authority) untrusted() error {
+	switch {
+	case a.disabled != nil:
+		return a.disabled
+	case a.alarm != nil:
+		return a.alarm
+	case a.rollback != nil:
+		return a.rollback
+	}
+	return nil
 }
 
 // ListedSigningKey returns the signing key the active chain last named for
@@ -450,15 +452,9 @@ func (a *Authority) Chain() ([]types.Hash, error) {
 // It returns how many records were removed. The anchor is a ratchet. Refused
 // under any alarm, a schema stop, or once disabled.
 func (a *Authority) Compact() (int, error) {
-	if a.disabled != nil {
-		return 0, a.disabled
-	}
-	if a.alarm != nil {
-		return 0, a.alarm
-	}
-	// It would delete the branch the floor came from.
-	if a.rollback != nil {
-		return 0, a.rollback
+	// Under a rollback alarm it would delete the branch the floor came from.
+	if err := a.untrusted(); err != nil {
+		return 0, err
 	}
 	if a.tooNew != nil {
 		return 0, a.tooNew
@@ -551,15 +547,9 @@ func FromRecords(st Storage, records []types.AUM) (*Authority, error) {
 // cannot tell a key added since from one it removed. The caller must hold
 // something that vouches for the chain, as an admission does.
 func (a *Authority) Rebase(records []types.AUM) error {
-	if a.disabled != nil {
-		return a.disabled
-	}
 	// Under an alarm a.state may be a removed key's branch.
-	if a.alarm != nil {
-		return a.alarm
-	}
-	if a.rollback != nil {
-		return a.rollback
+	if err := a.untrusted(); err != nil {
+		return err
 	}
 	fresh, err := FromRecords(NewMemStorage(), records)
 	if err != nil {

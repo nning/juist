@@ -31,7 +31,7 @@ func resealedTo(t *testing.T, c *Change, plaintext []byte, signer types.PrivateI
 		}
 		forged.Readers = append(forged.Readers, Reader{Admin: k.Public, Key: wrap})
 	}
-	if forged.Sig, forged.PQ, err = signer.SignBoth(forged.signed()); err != nil {
+	if forged.Sig, forged.PQ, forged.PQ87, err = signer.SignMsg(types.CurrentSchema, forged.signed()); err != nil {
 		t.Fatal(err)
 	}
 	return &forged
@@ -67,11 +67,11 @@ func TestACopySealingAnotherRecordThanItNamesDoesNotOpen(t *testing.T) {
 	if err := other.Sign(alice); err != nil {
 		t.Fatal(err)
 	}
-	c, err := Seal(types.Hash{9}, named, admins, keys, alice, types.Identity{}, time.Unix(1000, 0), time.Hour)
+	c, err := Seal(types.Hash{9}, types.CurrentSchema, named, admins, keys, alice, types.Identity{}, time.Unix(1000, 0), time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	o, err := Seal(types.Hash{9}, other, admins, keys, alice, types.Identity{}, time.Unix(1000, 0), time.Hour)
+	o, err := Seal(types.Hash{9}, types.CurrentSchema, other, admins, keys, alice, types.Identity{}, time.Unix(1000, 0), time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,13 +87,13 @@ func TestACopySealingAnotherRecordThanItNamesDoesNotOpen(t *testing.T) {
 func TestACopyNamingAnotherParentDoesNotOpen(t *testing.T) {
 	alice, aliceKey := adminKey(t)
 	admins := []types.AdminKey{aliceKey}
-	c, err := Seal(types.Hash{9}, removal(t, alice), admins, keysOf(admins), alice, types.Identity{},
+	c, err := Seal(types.Hash{9}, types.CurrentSchema, removal(t, alice), admins, keysOf(admins), alice, types.Identity{},
 		time.Unix(1000, 0), time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
 	c.Prev = types.Hash{4}
-	if c.Sig, c.PQ, err = alice.SignBoth(c.signed()); err != nil {
+	if c.Sig, c.PQ, c.PQ87, err = alice.SignMsg(types.CurrentSchema, c.signed()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.Open(alice, keysOf(admins)); err == nil {
@@ -108,7 +108,7 @@ func TestACopyWhoseSignerDidNotSignTheRecordDoesNotOpen(t *testing.T) {
 	alice, aliceKey := adminKey(t)
 	bob, bobKey := adminKey(t)
 	admins := []types.AdminKey{aliceKey, bobKey}
-	c, err := Seal(types.Hash{9}, removal(t, alice), admins, keysOf(admins), bob, alice.Public(),
+	c, err := Seal(types.Hash{9}, types.CurrentSchema, removal(t, alice), admins, keysOf(admins), bob, alice.Public(),
 		time.Unix(1000, 0), time.Hour)
 	if err != nil {
 		t.Fatal(err)

@@ -3,9 +3,12 @@
 package interop
 
 import (
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -17,7 +20,8 @@ import (
 // previous release lx creates a network, fb joins, and the two reach each
 // other. fb, made an admin and upgraded while lx is stopped, and lx, back on
 // the previous release, reach each other; upgraded, lx reaches fb on a pair
-// key, and an epoch bump leaves no gap in a ping. The network then goes,
+// key, and an epoch bump leaves no gap in a ping; past the cut-over, which
+// both admin keys sign, they still do. The network then goes,
 // failed or not, so the lab's own starts from nothing; a keystore of its own
 // keeps its admin keys out of the lab's.
 func previousRelease(t *testing.T, fb, lx *vm) {
@@ -111,10 +115,25 @@ func previousRelease(t *testing.T, fb, lx *vm) {
 	} else if len(lost) > 0 {
 		t.Logf("lost alone across the bump at %s, as the lab's network does: %s", bump, strings.Join(lost, ", "))
 	}
-	// Raised to this build's schema, past which the previous release stops.
+	// Raised to this build's schema, past which the previous release stops:
+	// first to the new keys' schema, then the cut-over, which fb's admin key
+	// signs too.
 	lx.eventually(t, "raising the schema once fb's juistd says it implements it", 2*time.Minute,
 		env+"juist log upgrade --yes", ok)
-	fb.eventually(t, "holding the upgrade", 2*time.Minute, env+"juist log upgrade --yes", has("unchanged"))
+	lx.eventually(t, "proposing the cut-over once fb has announced its new keys", 2*time.Minute,
+		"cd /tmp && "+env+"juist log upgrade --yes", has("pending"))
+	rec, err := base64.StdEncoding.DecodeString(strings.TrimSpace(lx.run(t, "base64 -w0 /tmp/cut-over.rec")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := filepath.Join(t.TempDir(), "cut-over.rec")
+	if err := os.WriteFile(local, rec, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fb.put(t, local, "/tmp/cut-over.rec", 0o600)
+	fb.eventually(t, "approving the cut-over", 2*time.Minute,
+		env+"juist approve --yes /tmp/cut-over.rec >/dev/null 2>&1; "+env+"juist log upgrade --yes", has("unchanged"))
+	lx.eventually(t, "holding the cut-over", 2*time.Minute, env+"juist log upgrade --yes", has("unchanged"))
 	lx.eventually(t, "reaching fb past the upgrade", time.Minute, "ping -c1 -W2 "+fb4, ok)
 	fb.eventually(t, "reaching lx past the upgrade", time.Minute, "ping -c1 -t2 "+lx4, ok)
 	if out := fb.run(t, "juist health"); strings.Contains(out, "schema") {

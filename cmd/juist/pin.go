@@ -282,7 +282,7 @@ func pqBytes(s *types.PQSig) []byte {
 	if s == nil {
 		return nil
 	}
-	return s[:]
+	return s.Bytes()
 }
 
 // pinsReady creates the pins directory, and refuses one others could write

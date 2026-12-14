@@ -6,16 +6,15 @@ import (
 )
 
 // A state names its public DERP servers one way: a setting naming none is
-// absent, and one below schema 24 is refused.
+// absent.
 func TestASnapshotNamesItsPublicDERPOneWay(t *testing.T) {
 	for _, c := range []struct {
 		schema SchemaVersion
 		derp   *PublicDERP
 		ok     bool
 	}{
-		{SchemaPublicDERP, &PublicDERP{Tailscale: true}, true},
-		{SchemaPublicDERP, &PublicDERP{}, false},
-		{SchemaPublicDERP - 1, &PublicDERP{Tailscale: true}, false},
+		{MinSchema, &PublicDERP{Tailscale: true}, true},
+		{MinSchema, &PublicDERP{}, false},
 	} {
 		s := Snapshot{Schema: c.schema, PublicDERP: c.derp}
 		err := s.StaticValidate(true)

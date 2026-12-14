@@ -133,15 +133,11 @@ func TestDenselyNestedTablesValidateQuickly(t *testing.T) {
 	}
 }
 
-// A policy naming a published name needs the schema that has them, and the
-// domain itself is the empty label.
-func TestAPolicyNamingNamesNeedsItsSchema(t *testing.T) {
+// A policy may name published names, the domain itself as the empty label.
+func TestAPolicyMayNameNames(t *testing.T) {
 	p := &Policy{Rules: []PolicyRule{{From: PolicyRefs{Any: true}, To: PolicyRefs{Names: []string{"", "photos"}}}},
 		Tests: []PolicyTest{{From: Identity{1}, To: PolicyRefs{Names: []string{"photos"}}}}}
 	if err := p.Validate(); err != nil {
 		t.Fatal(err)
-	}
-	if !p.NamesNames() || (&Policy{}).NamesNames() {
-		t.Error("NamesNames says otherwise")
 	}
 }

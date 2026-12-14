@@ -94,3 +94,24 @@ func TestInterfacesAreNetmonsAndFiltered(t *testing.T) {
 		t.Errorf("Scan's internal = %v, want %v", internal, w)
 	}
 }
+
+// An address of length 0, as a modem may carry, is the address alone, not a
+// network holding every other.
+func TestAZeroLengthAddressNamesNoNetwork(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"10.221.130.180/0", "10.221.130.180/32"},
+		{"2001:db8::7/0", "2001:db8::7/128"},
+		{"192.168.1.20/24", "192.168.1.20/24"},
+		{"203.0.113.9/32", "203.0.113.9/32"},
+	} {
+		ip, ipn, err := net.ParseCIDR(c.in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ipn.IP = ip
+		got, ok := Prefix(ipn)
+		if !ok || got.String() != c.want {
+			t.Errorf("Prefix(%s) = %v, %v, want %s", c.in, got, ok, c.want)
+		}
+	}
+}

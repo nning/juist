@@ -98,10 +98,10 @@ func aRecord(t *testing.T, member types.NodeRecord) types.AUM {
 	if _, err := rand.Read(member.WireGuard[:]); err != nil {
 		t.Fatal(err)
 	}
-	g, err := log.Genesis("catch-up", 1, []types.AdminKey{{Public: admin.Public(), Signing: new(admin.SigningKey()), Endorsement: admin.Endorsement(), Votes: 1, Name: "admin"}},
+	g, err := log.Genesis("catch-up", 1, []types.AdminKey{{Public: admin.Public(), Signing: new(admin.SigningKey87()), Endorsement: admin.Endorsement(types.CurrentSchema), Votes: 1, Name: "admin"}},
 		[]types.Hash{types.DisablementCommit(disablement)}, []types.NodeRecord{member},
-		func(epoch uint64, nodes []types.NodeRecord) (*types.EpochRecord, error) {
-			_, rec, err := secrets.NewEpoch(epoch, nodes)
+		func(epoch uint64, suite types.EpochSuite, nodes []types.NodeRecord) (*types.EpochRecord, error) {
+			_, rec, err := secrets.NewEpoch(epoch, suite, nodes)
 			return rec, err
 		})
 	if err != nil {
@@ -388,11 +388,11 @@ func TestOnlyADeviceOnceListedIsToldItWasRefused(t *testing.T) {
 		t.Error("a device the log never listed was told who refused it")
 	}
 	c, nonce := rawAsk(t, p.peer)
-	sig, pq, err := p.sleeper.priv.SignBoth(catchUpProofBytes(p.peer.log.network, nonce, p.sleeper.id))
+	sig, pq, pq87, err := p.sleeper.priv.SignMsg(types.CurrentSchema, catchUpProofBytes(p.peer.log.network, nonce, p.sleeper.id))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := writeCatchUp(c, &catchUpMsg{Step: stepProof, Identity: &p.sleeper.id, Sig: &sig, MLDSA: pq}); err != nil {
+	if err := writeCatchUp(c, &catchUpMsg{Step: stepProof, Identity: &p.sleeper.id, Sig: &sig, MLDSA: pq, MLDSA87: pq87}); err != nil {
 		t.Fatal(err)
 	}
 	hangsUp(t, c, "a proof by a device the log never listed")
@@ -404,7 +404,7 @@ func TestOnlyADeviceOnceListedIsToldItWasRefused(t *testing.T) {
 	keyOf := func(priv types.PrivateIdentity) func(types.Identity) *types.SigningKey {
 		return func(id types.Identity) *types.SigningKey {
 			if id == p.sleeper.id {
-				return new(priv.SigningKey())
+				return new(priv.SigningKey87())
 			}
 			return nil
 		}
@@ -538,11 +538,11 @@ func TestACatchUpProofMustBeFreshAndOwn(t *testing.T) {
 	network := p.peer.log.network
 	id := p.sleeper.id
 	sign := func(priv types.PrivateIdentity, net types.Hash, nonce []byte) *catchUpMsg {
-		sig, pq, err := priv.SignBoth(catchUpProofBytes(net, nonce, id))
+		sig, pq, pq87, err := priv.SignMsg(types.CurrentSchema, catchUpProofBytes(net, nonce, id))
 		if err != nil {
 			t.Fatal(err)
 		}
-		return &catchUpMsg{Step: stepProof, Identity: &id, Sig: &sig, MLDSA: pq}
+		return &catchUpMsg{Step: stepProof, Identity: &id, Sig: &sig, MLDSA: pq, MLDSA87: pq87}
 	}
 	stranger, err := types.GenerateIdentity()
 	if err != nil {
@@ -592,11 +592,11 @@ func TestAProofInTheRespondersOwnNameGetsNothing(t *testing.T) {
 	p.setPeerMember(lists(p.sleeper, p.peer))
 	c, nonce := rawAsk(t, p.peer)
 	id := p.peer.id
-	sig, pq, err := p.peer.priv.SignBoth(catchUpProofBytes(p.peer.log.network, nonce, id))
+	sig, pq, pq87, err := p.peer.priv.SignMsg(types.CurrentSchema, catchUpProofBytes(p.peer.log.network, nonce, id))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := writeCatchUp(c, &catchUpMsg{Step: stepProof, Identity: &id, Sig: &sig, MLDSA: pq}); err != nil {
+	if err := writeCatchUp(c, &catchUpMsg{Step: stepProof, Identity: &id, Sig: &sig, MLDSA: pq, MLDSA87: pq87}); err != nil {
 		t.Fatal(err)
 	}
 	hangsUp(t, c, "the responder's own proof")
@@ -631,11 +631,11 @@ func TestACatchUpSessionCannotMoveToAnEpoch(t *testing.T) {
 	p := newCatchUpPair(t)
 	c, nonce := rawAsk(t, p.peer)
 	id := p.sleeper.id
-	sig, pq, err := p.sleeper.priv.SignBoth(catchUpProofBytes(p.peer.log.network, nonce, id))
+	sig, pq, pq87, err := p.sleeper.priv.SignMsg(types.CurrentSchema, catchUpProofBytes(p.peer.log.network, nonce, id))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := writeCatchUp(c, &catchUpMsg{Step: stepProof, Identity: &id, Sig: &sig, MLDSA: pq}); err != nil {
+	if err := writeCatchUp(c, &catchUpMsg{Step: stepProof, Identity: &id, Sig: &sig, MLDSA: pq, MLDSA87: pq87}); err != nil {
 		t.Fatal(err)
 	}
 	if m, err := readCatchUp(c); err != nil || m.Step != stepGrant {

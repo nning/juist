@@ -219,7 +219,7 @@ func TestTheRendezvousAnswersForMembersAlone(t *testing.T) {
 		}
 		e := gossip.Endpoint{Identity: dev.record.Identity, Disco: gossip.DiscoKey(disco), GossipPort: 41644, Seq: seq,
 			HomeRelay: 7, Schema: types.CurrentSchema}
-		if err := e.SignPQ(dev.identity); err != nil {
+		if err := e.SignPQ(dev.identity, types.CurrentSchema); err != nil {
 			t.Fatal(err)
 		}
 		return e

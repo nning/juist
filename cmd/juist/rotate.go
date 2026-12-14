@@ -94,9 +94,6 @@ func rotateKeys(a *app, identity bool) error {
 	if !ok {
 		return errors.New("this device is not a member")
 	}
-	if identity && auth.State().Schema() < types.SchemaSignedRotation {
-		return needsUpgrade("rotating an identity key")
-	}
 	aum, proof, err := n.rotate(identity)
 	if err != nil {
 		return err
@@ -140,7 +137,7 @@ func checkRotation(auth *log.Authority, self types.Identity, identity bool, aum 
 		len(st.Untrusted) > 0 {
 		return refuse
 	}
-	epoch := func(uint64, []types.NodeRecord) (*types.EpochRecord, error) { return aum.Epoch, nil }
+	epoch := func(uint64, types.EpochSuite, []types.NodeRecord) (*types.EpochRecord, error) { return aum.Epoch, nil }
 	var want types.AUM
 	var err error
 	switch {
@@ -151,7 +148,11 @@ func checkRotation(auth *log.Authority, self types.Identity, identity bool, aum 
 	default:
 		return refuse
 	}
-	if err != nil || want.SigHash() != aum.SigHash() {
+	if err != nil {
+		return refuse
+	}
+	want.Written = aum.Written
+	if want.SigHash() != aum.SigHash() {
 		return refuse
 	}
 	return nil

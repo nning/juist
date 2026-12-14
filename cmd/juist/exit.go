@@ -351,6 +351,8 @@ func dnsHint(why string) string {
 			" hand it to juistd, without the tailnet's names"
 	case strings.Contains(why, "is no longer juistd's"):
 		return "another program wrote it; " + asRoot("systemctl restart juistd") + " hands it back"
+	case strings.Contains(why, "local_unbound refuses names without DNSSEC"):
+		return `"server:" and "domain-insecure: juist" in /var/unbound/conf.d/juist.conf let them through`
 	case strings.Contains(why, "systemd-resolved does not run"):
 		return "the package's juistd.service hands juistd /etc/resolv.conf, to answer this host's DNS itself"
 	}

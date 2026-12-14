@@ -177,7 +177,7 @@ perl slhdsa-verify release-slhdsa.pem SHA256SUMS.slhdsa SHA256SUMS
 
 ## Building from source {#building-from-source}
 
-Building needs Go 1.21 or newer and `make`. `make` has Go download go1.27.4
+Building needs Go 1.21 or newer and `make`. `make` has Go download go1.27.5
 and builds with it, so that a given commit produces the same bytes on any
 machine.
 

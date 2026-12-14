@@ -1426,9 +1426,11 @@ func (s *Service) orphans(chain [][]byte, limit int) ([][]byte, error) {
 	return out, nil
 }
 
-func (s *Service) chain() ([][]byte, error) {
+// chain returns the active chain's records, encoded, and when this device took
+// each in, in Unix seconds, 0 where it cannot tell.
+func (s *Service) chain() ([][]byte, []int64, error) {
 	s.mu.Lock()
-	mesh, auth := s.mesh, s.auth
+	mesh, auth, st := s.mesh, s.auth, s.store
 	var records []types.AUM
 	var err error
 	switch {
@@ -1443,17 +1445,21 @@ func (s *Service) chain() ([][]byte, error) {
 		records, err = mesh.Chain()
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out := make([][]byte, 0, len(records))
+	takenIn := make([]int64, len(records))
 	for i := range records {
 		b, err := records[i].Encode()
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		out = append(out, b)
+		if at, err := st.Stored(records[i].Hash()); err == nil {
+			takenIn[i] = at
+		}
 	}
-	return out, nil
+	return out, takenIn, nil
 }
 
 func chainOf(auth *log.Authority, st log.Storage) ([]types.AUM, error) {
@@ -1739,21 +1745,25 @@ func (s *Service) rotate(identity bool) ([]byte, *types.Sig, error) {
 		}
 	}
 	staged.Name = cur.Name
-	seal := func(epoch uint64, members []types.NodeRecord) (*types.EpochRecord, error) {
-		_, rec, err := secrets.NewEpoch(epoch, members)
+	seal := func(epoch uint64, suite types.EpochSuite, members []types.NodeRecord) (*types.EpochRecord, error) {
+		_, rec, err := secrets.NewEpoch(epoch, suite, members)
 		return rec, err
 	}
 	b := log.NewBuilder(state)
+	v := state.Schema()
 	var aum types.AUM
 	if identity {
-		aum, err = b.RotateIdentity(cur.Identity.Public(), staged.Identity.Public(), staged.Identity.SigningKey(), seal)
+		aum, err = b.RotateIdentity(cur.Identity.Public(), staged.Identity.Public(), staged.Identity.SigningKeyAt(v), seal)
 	} else {
-		aum, err = b.RotateNodeKey(cur.Identity.Public(), staged.Public, seal)
+		aum, err = b.RotateNodeKey(cur.Identity.Public(), staged.PublicAt(v), seal)
 	}
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := log.SignAsDevice(&aum, cur.Identity, staged.Identity); err != nil {
+	if v >= types.SchemaMLDSA87 {
+		aum.Written = uint64(s.now().Unix())
+	}
+	if err := log.SignAsDevice(&aum, v, cur.Identity, staged.Identity); err != nil {
 		return nil, nil, err
 	}
 	proof, err := cur.Identity.Sign(ipc.RotationProof(&aum))

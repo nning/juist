@@ -83,35 +83,10 @@ func (a *app) showNetwork() error {
 	if state.PublicDERP().Tailscale {
 		a.field("Public DERP", "Tailscale")
 	}
-	// From schema 25 what is retired is free; before, it is held.
-	free := state.Schema() >= types.SchemaTakeRetired
-	var moving, heldNodes []types.NodeRecord
+	var moving []types.NodeRecord
 	for _, n := range state.Nodes() {
-		switch {
-		case n.Retiring.Live(now):
+		if n.Retiring.Live(now) {
 			moving = append(moving, n)
-		case n.Retiring != nil && !free:
-			heldNodes = append(heldNodes, n)
-		}
-	}
-	slices.SortFunc(heldNodes, func(x, y types.NodeRecord) int { return x.Retiring.Addr.Compare(y.Retiring.Addr) })
-	var held []string
-	r, retiring := state.V4Retiring()
-	if retiring && !r.Live(now) && !free {
-		held = append(held, joinPrefixes(r.Prefixes)+" (the old range)")
-	}
-	for _, n := range heldNodes {
-		// What the old range holds needs no line of its own.
-		if !retiring || r.Live(now) || !slices.ContainsFunc(r.Prefixes, func(p netip.Prefix) bool { return p.Contains(n.Retiring.Addr) }) {
-			held = append(held, fmt.Sprintf("%v (old address of %s)", n.Retiring.Addr, displayMember(n)))
-		}
-	}
-	if len(held) > 0 {
-		a.field("Held", "%s", strings.Join(held, ", "))
-		if len(moving) > 0 {
-			a.hint("to free them and end the moves below: juist network renumber --finish")
-		} else {
-			a.hint("to free them: juist network renumber --finish")
 		}
 	}
 	if len(moving) == 0 {
@@ -228,9 +203,6 @@ who talks to whom, when and how much. Member relays come first.`}
 	if state.PublicDERP() == want {
 		a.ok("unchanged: public DERP %s", pos[0])
 		return nil
-	}
-	if state.Schema() < types.SchemaPublicDERP {
-		return needsUpgrade("public DERP servers")
 	}
 	aum, err := auth.Builder().SetPublicDERP(want)
 	if err != nil {
@@ -403,10 +375,7 @@ func (a *app) renumberDevice(auth *log.Authority, dev, arg string, until uint64,
 		case n.Retiring != nil && n.Retiring.Addr == addr && n.Retiring.Live(a.now().Unix()):
 			return fmt.Errorf("%v is the old address of %s until %s\nhint: to free it now: juist network renumber --finish",
 				addr, displayMember(n), deadline(n.Retiring.Until))
-		case n.Retiring != nil && n.Retiring.Addr == addr && state.Schema() >= types.SchemaTakeRetired:
 		case n.Retiring != nil && n.Retiring.Addr == addr:
-			return fmt.Errorf("%v is held as the old address of %s\nhint: to free it: juist network renumber --finish",
-				addr, displayMember(n))
 		default:
 			return fmt.Errorf("%v is taken by %s", addr, displayMember(n))
 		}
@@ -454,49 +423,25 @@ func (a *app) renumberDevice(auth *log.Authority, dev, arg string, until uint64,
 func (a *app) retireAddresses(auth *log.Authority, yes bool) error {
 	state := auth.State()
 	now := a.now().Unix()
-	free := state.Schema() >= types.SchemaTakeRetired
 	nodes := slices.DeleteFunc(state.Nodes(), func(n types.NodeRecord) bool { return n.Retiring == nil })
 	slices.SortFunc(nodes, func(x, y types.NodeRecord) int { return x.Retiring.Addr.Compare(y.Retiring.Addr) })
-	// What still works is retired; what works no more, but is held, is freed.
-	var live, held []string
-	if r, ok := state.V4Retiring(); ok {
-		item := "the old range " + joinPrefixes(r.Prefixes)
-		if r.Live(now) {
-			live = append(live, item)
-		} else if !free {
-			held = append(held, item)
-		}
+	var live []string
+	if r, ok := state.V4Retiring(); ok && r.Live(now) {
+		live = append(live, "the old range "+joinPrefixes(r.Prefixes))
 	}
 	for _, n := range nodes {
-		item := fmt.Sprintf("%v (%s)", n.Retiring.Addr, displayMember(n))
 		if n.Retiring.Live(now) {
-			live = append(live, item)
-		} else if !free {
-			held = append(held, item)
+			live = append(live, fmt.Sprintf("%v (%s)", n.Retiring.Addr, displayMember(n)))
 		}
 	}
-	if len(live)+len(held) == 0 {
+	if len(live) == 0 {
 		a.ok("no old addresses to retire")
 		return nil
 	}
-	if len(live) > 0 {
-		a.warn("devices not told yet lose %s", strings.Join(live, ", "))
-	}
-	list := func(items []string, what string) string {
-		if len(items) > 3 {
-			return count(len(items), what)
-		}
-		return strings.Join(items, ", ")
-	}
-	var question, done string
-	switch {
-	case len(held) == 0:
-		question, done = "retire "+list(live, "old address"), "old addresses retired"
-	case len(live) == 0:
-		question, done = "free "+list(held, "held address"), "held addresses freed"
-	default:
-		question = "retire " + list(live, "old address") + " and free " + list(held, "held address")
-		done = "old addresses retired; held ones freed"
+	a.warn("devices not told yet lose %s", strings.Join(live, ", "))
+	question := "retire " + strings.Join(live, ", ")
+	if len(live) > 3 {
+		question = "retire " + count(len(live), "old address")
 	}
 	if err := a.proceed(yes, question+" now?"); err != nil {
 		return err
@@ -505,7 +450,7 @@ func (a *app) retireAddresses(auth *log.Authority, yes bool) error {
 	if err != nil {
 		return err
 	}
-	_, err = a.submit(auth, &change{aum: aum, file: "retire.rec", done: done})
+	_, err = a.submit(auth, &change{aum: aum, file: "retire.rec", done: "old addresses retired"})
 	return err
 }
 

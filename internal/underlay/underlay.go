@@ -42,6 +42,24 @@ type Interface struct {
 	Prefixes []netip.Prefix
 }
 
+// Prefix is an interface address with its network's length. A length of 0
+// names no network, as a modem's address may carry, so it is the address
+// alone.
+func Prefix(a net.Addr) (netip.Prefix, bool) {
+	ipn, ok := a.(*net.IPNet)
+	if !ok {
+		return netip.Prefix{}, false
+	}
+	p, ok := netipx.FromStdIPNet(ipn)
+	if !ok || !p.IsValid() {
+		return netip.Prefix{}, false
+	}
+	if p.Bits() == 0 {
+		p = netip.PrefixFrom(p.Addr(), p.Addr().BitLen())
+	}
+	return p, true
+}
+
 // Interfaces lists the host's interfaces f lets through, or none where they
 // cannot be read. They are netmon's: net.Interfaces is denied to an Android
 // app, which registers its own lister there.
@@ -62,11 +80,7 @@ func Interfaces(f Filter) []Interface {
 		}
 		ifc := Interface{Name: ifi.Name}
 		for _, a := range addrs {
-			ipn, ok := a.(*net.IPNet)
-			if !ok {
-				continue
-			}
-			if p, ok := netipx.FromStdIPNet(ipn); ok && p.IsValid() {
+			if p, ok := Prefix(a); ok {
 				ifc.Prefixes = append(ifc.Prefixes, p)
 			}
 		}

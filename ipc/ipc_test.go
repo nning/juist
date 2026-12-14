@@ -114,11 +114,26 @@ func poison(v reflect.Value) {
 	case reflect.String:
 		v.SetString(poisoned)
 	case reflect.Pointer:
+		if t := v.Type().Elem(); t.Kind() == reflect.Struct && !slices.ContainsFunc(slices.Collect(t.Fields()),
+			func(f reflect.StructField) bool { return f.IsExported() }) {
+			return // a key held as bytes, which has no zero encoding
+		}
 		v.Set(reflect.New(v.Type().Elem()))
 		poison(v.Elem())
 	case reflect.Struct:
 		if v.Type() == addrType {
 			v.Set(reflect.ValueOf(netip.MustParseAddr("fe80::1").WithZone(poisoned)))
+			return
+		}
+		// Keys and signatures held as bytes, which have no zero encoding.
+		switch v.Type() {
+		case reflect.TypeFor[types.PQSig]():
+			sig, _ := types.NewPQSig(make([]byte, types.PQSigSize44))
+			v.Set(reflect.ValueOf(sig))
+			return
+		case reflect.TypeFor[types.SigningKey]():
+			key, _ := types.NewSigningKey(make([]byte, types.SigningKeySize44))
+			v.Set(reflect.ValueOf(key))
 			return
 		}
 		for i := range v.NumField() {

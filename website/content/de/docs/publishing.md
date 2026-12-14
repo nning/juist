@@ -234,8 +234,7 @@ Gib den Namen jedes Geräts deshalb einen eigenen Eintrag.
   `juist publish photos.example.net 2342`. Seine A- und AAAA-Einträge
   zeigen beim DNS-Anbieter seiner Domain auf den Ingress. Mitglieder lösen
   ihn wie einen Namen unter der Domain über juistd auf. Er kann nicht nur
-  für Mitglieder sein, und das Netz braucht dafür Schema 23
-  (`juist log upgrade`).
+  für Mitglieder sein.
 - Ein Name mit einem eigenen Eintrag, etwa dem CAA- oder HTTPS-Eintrag, den
   juist ausgibt, bekommt keine Adresse mehr von `*.example.org`. Gib ihm auch
   eigene A- und AAAA-Einträge.

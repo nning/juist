@@ -22,12 +22,12 @@ func adminKey(t testing.TB) (types.PrivateIdentity, types.AdminKey) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := keys.Recipient()
+	r, err := keys.Recipient(types.CurrentSchema)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return priv, types.AdminKey{Public: priv.Public(), Votes: 1, Recipient: &r, Signing: new(priv.SigningKey()),
-		Endorsement: priv.Endorsement()}
+	return priv, types.AdminKey{Public: priv.Public(), Votes: 1, Recipient: &r, Signing: new(priv.SigningKey87()),
+		Endorsement: priv.Endorsement(types.CurrentSchema)}
 }
 
 // subject is the device the removals here are about.
@@ -58,7 +58,7 @@ func TestAChangeOpensForItsAdminsAlone(t *testing.T) {
 	network := types.Hash{9}
 	aum := removal(t, alice)
 	keys := keysOf([]types.AdminKey{aliceKey, bobKey})
-	c, err := Seal(network, aum, []types.AdminKey{aliceKey, bobKey, {Public: carol.Public(), Votes: 1}}, keys, alice, types.Identity{},
+	c, err := Seal(network, types.CurrentSchema, aum, []types.AdminKey{aliceKey, bobKey, {Public: carol.Public(), Votes: 1}}, keys, alice, types.Identity{},
 		time.Unix(1000, 0), time.Hour)
 	if err != nil {
 		t.Fatal(err)
@@ -100,7 +100,7 @@ func TestAChangeOpensForItsAdminsAlone(t *testing.T) {
 // one its signer signed but that breaks the bounds on a copy.
 func TestAChangedCopyIsRefused(t *testing.T) {
 	alice, aliceKey := adminKey(t)
-	c, err := Seal(types.Hash{9}, removal(t, alice), []types.AdminKey{aliceKey}, keysOf([]types.AdminKey{aliceKey}), alice, types.Identity{}, time.Unix(1000, 0), time.Hour)
+	c, err := Seal(types.Hash{9}, types.CurrentSchema, removal(t, alice), []types.AdminKey{aliceKey}, keysOf([]types.AdminKey{aliceKey}), alice, types.Identity{}, time.Unix(1000, 0), time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestAnUnusableReaderIsLeftOut(t *testing.T) {
 	for i := range bad.MLKEM {
 		bad.MLKEM[i] = 0xff
 	}
-	c, err := Seal(types.Hash{9}, removal(t, alice), []types.AdminKey{aliceKey,
+	c, err := Seal(types.Hash{9}, types.CurrentSchema, removal(t, alice), []types.AdminKey{aliceKey,
 		{Public: subject, Votes: 1, Recipient: &bad}}, keysOf([]types.AdminKey{aliceKey,
 		{Public: subject, Votes: 1, Recipient: &bad}}), alice, types.Identity{}, time.Unix(1000, 0), time.Hour)
 	if err != nil {
@@ -183,7 +183,7 @@ func TestAnUnusableReaderIsLeftOut(t *testing.T) {
 func TestASignerLyingAboutItsChangeIsFoundOut(t *testing.T) {
 	alice, aliceKey := adminKey(t)
 	aum := removal(t, alice)
-	c, err := Seal(types.Hash{9}, aum, []types.AdminKey{aliceKey}, keysOf([]types.AdminKey{aliceKey}), alice, types.Identity{}, time.Unix(1000, 0), time.Hour)
+	c, err := Seal(types.Hash{9}, types.CurrentSchema, aum, []types.AdminKey{aliceKey}, keysOf([]types.AdminKey{aliceKey}), alice, types.Identity{}, time.Unix(1000, 0), time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,14 +196,14 @@ func TestASignerLyingAboutItsChangeIsFoundOut(t *testing.T) {
 	}
 	unsigned := *aum
 	unsigned.Signatures = nil
-	c, err = Seal(types.Hash{9}, &unsigned, []types.AdminKey{aliceKey}, keysOf([]types.AdminKey{aliceKey}), alice, types.Identity{}, time.Unix(1000, 0), time.Hour)
+	c, err = Seal(types.Hash{9}, types.CurrentSchema, &unsigned, []types.AdminKey{aliceKey}, keysOf([]types.AdminKey{aliceKey}), alice, types.Identity{}, time.Unix(1000, 0), time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.Open(alice, keysOf([]types.AdminKey{aliceKey})); err == nil {
 		t.Fatal("a copy of a record its signer did not sign opened")
 	}
-	if _, err := Seal(types.Hash{9}, aum, []types.AdminKey{{Public: alice.Public(), Votes: 1}}, keysOf([]types.AdminKey{{Public: alice.Public(), Votes: 1}}), alice, types.Identity{},
+	if _, err := Seal(types.Hash{9}, types.CurrentSchema, aum, []types.AdminKey{{Public: alice.Public(), Votes: 1}}, keysOf([]types.AdminKey{{Public: alice.Public(), Votes: 1}}), alice, types.Identity{},
 		time.Unix(1000, 0), time.Hour); err != ErrNoReaders {
 		t.Fatalf("sealed to admins without encryption keys: %v", err)
 	}
@@ -214,11 +214,11 @@ func TestASignerLyingAboutItsChangeIsFoundOut(t *testing.T) {
 func TestAProposerWhoDidNotSignIsFoundOut(t *testing.T) {
 	alice, aliceKey := adminKey(t)
 	bob, bobKey := adminKey(t)
-	if _, err := Seal(types.Hash{9}, removal(t, alice), []types.AdminKey{aliceKey}, keysOf([]types.AdminKey{aliceKey, bobKey}), alice, bob.Public(),
+	if _, err := Seal(types.Hash{9}, types.CurrentSchema, removal(t, alice), []types.AdminKey{aliceKey}, keysOf([]types.AdminKey{aliceKey, bobKey}), alice, bob.Public(),
 		time.Unix(1000, 0), time.Hour); err == nil {
 		t.Fatal("sealed a copy naming a proposer who did not sign the record")
 	}
-	c, err := Seal(types.Hash{9}, removal(t, alice), []types.AdminKey{aliceKey}, keysOf([]types.AdminKey{aliceKey}), alice, types.Identity{},
+	c, err := Seal(types.Hash{9}, types.CurrentSchema, removal(t, alice), []types.AdminKey{aliceKey}, keysOf([]types.AdminKey{aliceKey}), alice, types.Identity{},
 		time.Unix(1000, 0), time.Hour)
 	if err != nil {
 		t.Fatal(err)
@@ -264,8 +264,8 @@ func keysOf(admins []types.AdminKey) func(types.Identity) *types.SigningKey {
 // alone, which a quantum computer forges, is refused.
 func TestACopySignedByEd25519AloneIsRefused(t *testing.T) {
 	alice, aliceKey := adminKey(t)
-	key := alice.SigningKey()
-	c, err := Seal(types.Hash{9}, removal(t, alice), []types.AdminKey{aliceKey}, keysOf([]types.AdminKey{aliceKey}), alice,
+	key := alice.SigningKey87()
+	c, err := Seal(types.Hash{9}, types.CurrentSchema, removal(t, alice), []types.AdminKey{aliceKey}, keysOf([]types.AdminKey{aliceKey}), alice,
 		types.Identity{}, time.Unix(1000, 0), time.Hour)
 	if err != nil {
 		t.Fatal(err)
@@ -274,7 +274,7 @@ func TestACopySignedByEd25519AloneIsRefused(t *testing.T) {
 		t.Fatalf("a copy signed by both keys: %v", err)
 	}
 	edOnly := *c
-	edOnly.PQ = nil
+	edOnly.PQ, edOnly.PQ87 = nil, nil
 	if err := edOnly.VerifyPQ(&key); err == nil {
 		t.Fatal("a copy signed by Ed25519 alone verified")
 	}
@@ -302,7 +302,7 @@ func TestAChangesIDDoesNotNameItsRecord(t *testing.T) {
 	admins := []types.AdminKey{aliceKey, bobKey}
 	aum := adminRemoval(t, alice, bob)
 	seal := func(signer types.PrivateIdentity, at int64) *Change {
-		c, err := Seal(types.Hash{9}, aum, admins, keysOf(admins), signer, alice.Public(), time.Unix(at, 0), time.Hour)
+		c, err := Seal(types.Hash{9}, types.CurrentSchema, aum, admins, keysOf(admins), signer, alice.Public(), time.Unix(at, 0), time.Hour)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -345,7 +345,7 @@ func resealed(t *testing.T, c *Change, id types.Hash, salted bool, body []byte, 
 	if out.Body, err = sealBody(key, context, body); err != nil {
 		t.Fatal(err)
 	}
-	if out.Sig, out.PQ, err = signer.SignBoth(out.signed()); err != nil {
+	if out.Sig, out.PQ, out.PQ87, err = signer.SignMsg(types.CurrentSchema, out.signed()); err != nil {
 		t.Fatal(err)
 	}
 	return &out
@@ -357,7 +357,7 @@ func TestAReaderRefusesARecordItsIDDoesNotName(t *testing.T) {
 	alice, aliceKey := adminKey(t)
 	keys := keysOf([]types.AdminKey{aliceKey})
 	aum := adminRemoval(t, alice)
-	c, err := Seal(types.Hash{9}, aum, []types.AdminKey{aliceKey}, keys, alice, types.Identity{}, time.Unix(1000, 0),
+	c, err := Seal(types.Hash{9}, types.CurrentSchema, aum, []types.AdminKey{aliceKey}, keys, alice, types.Identity{}, time.Unix(1000, 0),
 		time.Hour)
 	if err != nil {
 		t.Fatal(err)
@@ -403,7 +403,7 @@ func TestACopySealedBeforeSaltsOpens(t *testing.T) {
 	alice, aliceKey := adminKey(t)
 	keys := keysOf([]types.AdminKey{aliceKey})
 	aum := adminRemoval(t, alice)
-	c, err := Seal(types.Hash{9}, aum, []types.AdminKey{aliceKey}, keys, alice, types.Identity{}, time.Unix(1000, 0),
+	c, err := Seal(types.Hash{9}, types.CurrentSchema, aum, []types.AdminKey{aliceKey}, keys, alice, types.Identity{}, time.Unix(1000, 0),
 		time.Hour)
 	if err != nil {
 		t.Fatal(err)

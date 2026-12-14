@@ -88,7 +88,7 @@ memory-hard function: `w` is never stored, and without the transcript's `K`
 there is nothing to test a password against offline.
 
 **The combiner**, argued from the literature for the audit to judge. Inside
-the channel SPAKE2's `Ke` keys, the guest sends a fresh ML-KEM-768 key and the
+the channel SPAKE2's `Ke` keys, the guest sends a fresh ML-KEM-1024 key and the
 host its ciphertext (`Channel.agreed`); the channel's keys are then HKDF over
 `Ke ‖ ss`, salted by SHA-256 over the length-prefixed SPAKE2 transcript,
 encapsulation key and ciphertext. This is the concatenation combiner of the

@@ -102,8 +102,12 @@ func field(v tlaValue, name string) tlaValue { return v.(map[string]tlaValue)[na
 
 // replayKeys are a trace's admin keys and members, by the model's names.
 type replayKeys struct {
-	h         *harness
-	setup     tlaValue
+	h     *harness
+	setup tlaValue
+	// genesis0 is the schema the model's schema 0 stands for: the one before
+	// the cut-over where the trace has cut-overs, the current one else.
+	genesis0  types.SchemaVersion
+	cutOver   bool
 	admins    map[string]types.PrivateIdentity
 	members   map[string]types.NodeRecord
 	adminKeys []types.AdminKey
@@ -116,6 +120,14 @@ func newReplayKeys(t *testing.T, setup tlaValue) *replayKeys {
 		h: &harness{t: t, quorum: uint32(field(setup, "quorum").(int64)), secrets: map[uint64]secrets.Secret{},
 			nodeKeys: map[types.Identity]*secrets.PrivateKeys{}, nodeIDs: map[types.Identity]types.PrivateIdentity{}},
 		setup: setup, admins: map[string]types.PrivateIdentity{}, members: map[string]types.NodeRecord{},
+		genesis0: types.CurrentSchema,
+	}
+	// The code is one build, which reads the cut-over.
+	if k.cutOver, _ = field(setup, "cutOver").(bool); k.cutOver {
+		if !slices.Equal(names(field(setup, "newBuild")), names(field(setup, "validators"))) {
+			t.Fatal("a trace with cut-overs has validators that do not read them")
+		}
+		k.genesis0 = types.SchemaNewKeys
 	}
 	for i, name := range names(field(setup, "keys")) {
 		priv, err := types.GenerateIdentity()
@@ -125,7 +137,7 @@ func newReplayKeys(t *testing.T, setup tlaValue) *replayKeys {
 		k.admins[name] = priv
 		if slices.Contains(names(field(setup, "admins")), name) {
 			key := types.AdminKey{Public: priv.Public(), Votes: 1,
-				Name: fmt.Sprintf("admin%d", i), Signing: new(priv.SigningKey()), Endorsement: priv.Endorsement()}
+				Name: fmt.Sprintf("admin%d", i), Signing: new(priv.SigningKeyAt(k.genesis0)), Endorsement: priv.Endorsement(k.genesis0)}
 			if slices.Contains(names(field(setup, "paired")), name) {
 				key.Holder = "pair"
 				if n := uint32(field(setup, "pairNeeded").(int64)); n > 1 {
@@ -141,10 +153,21 @@ func newReplayKeys(t *testing.T, setup tlaValue) *replayKeys {
 		n.Roles = []types.Role{types.RoleAdmin}
 		k.members[name] = n
 		if slices.Contains(names(field(setup, "members")), name) {
-			k.genesis = append(k.genesis, k.members[name])
+			k.genesis = append(k.genesis, k.memberAt(name, k.genesis0))
 		}
 	}
 	return k
+}
+
+// memberAt is the member's record as a network at schema v admits it.
+func (k *replayKeys) memberAt(name string, v types.SchemaVersion) types.NodeRecord {
+	m := k.members[name]
+	n := m.Clone()
+	n.Signing, n.Hybrid = new(k.h.nodeIDs[n.Identity].SigningKeyAt(v)), nil
+	if v >= types.SchemaMLDSA87 {
+		n.Hybrid = new(k.h.nodeKeys[n.Identity].Hybrid())
+	}
+	return *n
 }
 
 // replay is a trace's network and validators, and the records written so
@@ -162,7 +185,7 @@ func replayTrace(t *testing.T, keys *replayKeys, network string, states []map[st
 	r := &replay{replayKeys: keys, auths: map[string]*Authority{}, stores: map[string]*MemStorage{}}
 	commit := types.DisablementCommit(replaySecret[:])
 	quorum := r.h.quorum
-	genesis, err := Genesis(network, quorum, r.adminKeys, []types.Hash{commit}, r.genesis, r.h.sealer())
+	genesis, err := GenesisAt(r.genesis0, network, quorum, r.adminKeys, []types.Hash{commit}, r.genesis, r.h.sealer())
 	if err != nil {
 		return err
 	}
@@ -236,7 +259,7 @@ func (r *replay) step(prev, st map[string]tlaValue) error {
 // record: one content, which an epoch record's fresh secret never shares.
 func sameContent(a, b tlaValue) bool {
 	kind := field(a, "kind").(string)
-	return kind != "AddNode" && kind != "RemoveNode" && kind != "EpochBump" && kind != "RotateIdentity" &&
+	return kind != "AddNode" && kind != "RemoveNode" && kind != "EpochBump" && kind != "RotateIdentity" && kind != "CutOver" &&
 		kind == field(b, "kind") && field(a, "parent") == field(b, "parent") && field(a, "subj") == field(b, "subj") &&
 		field(a, "q") == field(b, "q") && field(a, "to") == field(b, "to")
 }
@@ -260,7 +283,7 @@ func (r *replay) write(id int) error {
 		if original != 0 {
 			aum = r.recs[original]
 			aum.Signatures = nil
-			err = r.sign(&aum, m)
+			err = r.sign(&aum, m, st.Schema())
 		} else {
 			aum, err = r.build(NewBuilder(st), m)
 		}
@@ -303,15 +326,16 @@ func (r *replay) build(b *Builder, m tlaValue) (types.AUM, error) {
 	var aum types.AUM
 	var err error
 	subj := field(m, "subj")
+	v := b.State().Schema()
 	switch kind := field(m, "kind").(string); kind {
 	case "AddNode":
-		aum, err = b.AddNode(r.members[string(subj.(modelValue))], r.h.sealer())
+		aum, err = b.AddNode(r.memberAt(string(subj.(modelValue)), v), r.h.sealer())
 	case "RemoveNode":
 		aum, err = b.RemoveNode(r.members[string(subj.(modelValue))].Identity, r.h.sealer())
 	case "AddAdmin":
 		priv := r.admins[string(subj.(modelValue))]
 		aum, err = b.AddAdminKey(types.AdminKey{Public: priv.Public(), Votes: 1,
-			Name: "added-" + string(subj.(modelValue)), Signing: new(priv.SigningKey()), Endorsement: priv.Endorsement()})
+			Name: "added-" + string(subj.(modelValue)), Signing: new(priv.SigningKeyAt(v)), Endorsement: priv.Endorsement(v)})
 	case "RemoveAdmin":
 		aum, err = b.RemoveAdminKey(r.admins[string(subj.(modelValue))].Public())
 	case "SetQuorum":
@@ -327,12 +351,26 @@ func (r *replay) build(b *Builder, m tlaValue) (types.AUM, error) {
 	case "RotateIdentity":
 		old, to := r.members[string(subj.(modelValue))], r.members[string(field(m, "to").(modelValue))]
 		if aum, err = b.RotateIdentity(old.Identity, to.Identity, *to.Signing, r.h.sealer()); err == nil {
-			err = SignAsDevice(&aum, r.h.nodeIDs[old.Identity], r.h.nodeIDs[to.Identity])
+			err = SignAsDevice(&aum, types.CurrentSchema, r.h.nodeIDs[old.Identity], r.h.nodeIDs[to.Identity])
 		}
 	case "SchemaUpgrade":
 		// A schema past this build's, as a newer build writes it.
 		head, v := b.State().Head(), types.CurrentSchema+1
 		aum = types.AUM{Kind: types.KindSchemaUpgrade, Prev: &head, Schema: &v}
+	case "CutOver":
+		if aum, err = b.CutOver(r.h.newKeys(b.State().Nodes()), r.h.sealer()); err != nil {
+			return aum, err
+		}
+		for _, k := range names(field(m, "signers")) {
+			keys, err := secrets.GenerateKeys()
+			if err != nil {
+				return aum, err
+			}
+			if err := SignCutOver(&aum, r.admins[k], keys.Hybrid()); err != nil {
+				return aum, err
+			}
+		}
+		return aum, nil
 	case "Disable":
 		return b.Disable(replaySecret)
 	default:
@@ -341,12 +379,13 @@ func (r *replay) build(b *Builder, m tlaValue) (types.AUM, error) {
 	if err != nil {
 		return aum, err
 	}
-	return aum, r.sign(&aum, m)
+	return aum, r.sign(&aum, m, v)
 }
 
-func (r *replay) sign(aum *types.AUM, m tlaValue) error {
+// sign signs aum as the model's record m's signers do at schema v.
+func (r *replay) sign(aum *types.AUM, m tlaValue, v types.SchemaVersion) error {
 	for _, k := range names(field(m, "signers")) {
-		if err := aum.Sign(r.admins[k]); err != nil {
+		if err := aum.SignAt(r.admins[k], v); err != nil {
 			return err
 		}
 	}
@@ -365,7 +404,11 @@ func (r *replay) refuse(id int) error {
 	}
 	// A disable record needs no signature; what hangs past a schema stop is
 	// dropped unread.
-	if field(m, "kind") == "Disable" || field(at, "schema").(int64) > 0 {
+	build := int64(0)
+	if r.cutOver {
+		build = 1
+	}
+	if field(m, "kind") == "Disable" || field(at, "schema").(int64) > build {
 		return nil
 	}
 	signers, admins := names(field(m, "signers")), names(field(at, "admins"))
@@ -389,6 +432,11 @@ func (r *replay) refuse(id int) error {
 	authorized := votes >= int(field(at, "quorum").(int64))
 	for _, k := range signers {
 		authorized = authorized && slices.Contains(admins, k)
+	}
+	if field(m, "kind") == "CutOver" {
+		for _, k := range admins {
+			authorized = authorized && slices.Contains(signers, k)
+		}
 	}
 	if authorized {
 		return nil

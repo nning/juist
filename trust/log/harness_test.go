@@ -58,7 +58,7 @@ func newHarnessWith(t *testing.T, numAdmins int, quorum uint32, mutate func(*typ
 		}
 		h.admins = append(h.admins, priv)
 		adminKeys = append(adminKeys, types.AdminKey{
-			Public: priv.Public(), Votes: 1, Name: fmt.Sprintf("admin%d", i), Signing: new(priv.SigningKey()), Endorsement: priv.Endorsement(),
+			Public: priv.Public(), Votes: 1, Name: fmt.Sprintf("admin%d", i), Signing: new(priv.SigningKey87()), Endorsement: priv.Endorsement(types.CurrentSchema),
 		})
 	}
 	var commitments []types.Hash
@@ -76,6 +76,15 @@ func newHarnessWith(t *testing.T, numAdmins int, quorum uint32, mutate func(*typ
 		t.Fatalf("building genesis: %v", err)
 	}
 	mutate(genesis.State)
+	// A state below the cut-over names its keys as such a network does.
+	v := genesis.State.Schema
+	genesis.State.EpochSuite = types.SuiteAt(v)
+	for i := range genesis.State.Admins {
+		k := &genesis.State.Admins[i]
+		if j := slices.IndexFunc(h.admins, func(p types.PrivateIdentity) bool { return p.Public() == k.Public }); j >= 0 {
+			k.Signing, k.Endorsement = new(h.admins[j].SigningKeyAt(v)), h.admins[j].Endorsement(v)
+		}
+	}
 	h.signQuorum(&genesis)
 	auth, err := Create(h.storage, genesis)
 	if err != nil {
@@ -87,8 +96,8 @@ func newHarnessWith(t *testing.T, numAdmins int, quorum uint32, mutate func(*typ
 
 // sealer returns a Sealer that records each epoch's secret.
 func (h *harness) sealer() Sealer {
-	return func(epoch uint64, members []types.NodeRecord) (*types.EpochRecord, error) {
-		secret, rec, err := secrets.NewEpoch(epoch, members)
+	return func(epoch uint64, suite types.EpochSuite, members []types.NodeRecord) (*types.EpochRecord, error) {
+		secret, rec, err := secrets.NewEpoch(epoch, suite, members)
 		if err != nil {
 			return nil, err
 		}
@@ -112,8 +121,18 @@ func (h *harness) signQuorum(a *types.AUM) {
 	}
 }
 
-// sign signs a record with key.
-func (h *harness) sign(a *types.AUM, key types.PrivateIdentity) error { return a.Sign(key) }
+// sign signs a record with key, as the network at its schema does.
+func (h *harness) sign(a *types.AUM, key types.PrivateIdentity) error {
+	return a.SignAt(key, h.schema())
+}
+
+// schema is the network's schema, the current one before it exists.
+func (h *harness) schema() types.SchemaVersion {
+	if h.auth == nil {
+		return types.CurrentSchema
+	}
+	return h.auth.State().Schema()
+}
 
 // newNode generates a member record together with its private keys.
 func (h *harness) newNode(name string) types.NodeRecord {
@@ -136,15 +155,18 @@ func (h *harness) newNode(name string) types.NodeRecord {
 	}
 	h.nodeKeys[id.Public()] = priv
 	h.nodeIDs[id.Public()] = id
-	k := id.SigningKey()
-	return types.NodeRecord{
+	n := types.NodeRecord{
 		Identity:  id.Public(),
 		Name:      name,
 		WireGuard: wg,
 		X25519:    x,
 		MLKEM:     m,
-		Signing:   &k,
+		Signing:   new(id.SigningKeyAt(h.schema())),
 	}
+	if h.schema() >= types.SchemaMLDSA87 {
+		n.Hybrid = new(priv.Hybrid())
+	}
+	return n
 }
 
 // addNode admits a member and returns its record.
@@ -260,7 +282,7 @@ func (h *harness) adminKeys() []types.AdminKey {
 	out := make([]types.AdminKey, 0, len(h.admins))
 	for i, priv := range h.admins {
 		out = append(out, types.AdminKey{
-			Public: priv.Public(), Votes: 1, Name: fmt.Sprintf("admin%d", i), Signing: new(priv.SigningKey()), Endorsement: priv.Endorsement(),
+			Public: priv.Public(), Votes: 1, Name: fmt.Sprintf("admin%d", i), Signing: new(priv.SigningKey87()), Endorsement: priv.Endorsement(types.CurrentSchema),
 		})
 	}
 	return out
@@ -285,7 +307,7 @@ func (h *harness) handAssembledCheckpoint(members []types.NodeRecord) types.AUM 
 	})
 	snap := h.auth.State().Snapshot()
 	snap.Nodes = members
-	epoch, err := h.sealer()(snap.Epoch, members)
+	epoch, err := h.sealer()(snap.Epoch, snap.EpochSuite, members)
 	if err != nil {
 		h.t.Fatalf("sealing the epoch: %v", err)
 	}
@@ -308,7 +330,7 @@ func (h *harness) handAssembledAddNode(n types.NodeRecord) types.AUM {
 	slices.SortFunc(members, func(a, b types.NodeRecord) int {
 		return a.Identity.Compare(b.Identity)
 	})
-	epoch, err := h.sealer()(h.auth.State().Epoch()+1, members)
+	epoch, err := h.sealer()(h.auth.State().Epoch()+1, types.SuiteAt(h.auth.State().Schema()), members)
 	if err != nil {
 		h.t.Fatalf("sealing the epoch: %v", err)
 	}
@@ -322,7 +344,7 @@ func (h *harness) handAssembledAddNode(n types.NodeRecord) types.AUM {
 // quorum and both identities.
 func (h *harness) rotation(n types.NodeRecord, fresh types.PrivateIdentity) types.AUM {
 	h.t.Helper()
-	rot, err := h.auth.Builder().RotateIdentity(n.Identity, fresh.Public(), fresh.SigningKey(), h.sealer())
+	rot, err := h.auth.Builder().RotateIdentity(n.Identity, fresh.Public(), fresh.SigningKeyAt(h.schema()), h.sealer())
 	if err != nil {
 		h.t.Fatalf("RotateIdentity: %v", err)
 	}
@@ -330,32 +352,10 @@ func (h *harness) rotation(n types.NodeRecord, fresh types.PrivateIdentity) type
 	return rot
 }
 
-// handAssembledRotation is [harness.rotation] past the builder, which refuses
-// one below schema 19.
-func (h *harness) handAssembledRotation(n types.NodeRecord, fresh types.PrivateIdentity) types.AUM {
-	h.t.Helper()
-	members := h.auth.State().Nodes()
-	for i := range members {
-		if members[i].Identity == n.Identity {
-			members[i].Identity = fresh.Public()
-		}
-	}
-	slices.SortFunc(members, func(x, y types.NodeRecord) int { return x.Identity.Compare(y.Identity) })
-	epoch, err := h.sealer()(h.auth.State().Epoch()+1, members)
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	prev := h.auth.Head()
-	rot := types.AUM{Kind: types.KindRotateIdentity, Prev: &prev, Subject: &n.Identity,
-		NewIdentity: new(fresh.Public()), NewSigning: new(fresh.SigningKey()), Epoch: epoch}
-	h.signRotation(&rot, n, fresh)
-	return rot
-}
-
 func (h *harness) signRotation(rot *types.AUM, n types.NodeRecord, fresh types.PrivateIdentity) {
 	h.t.Helper()
 	h.signQuorum(rot)
-	if err := SignAsDevice(rot, h.nodeIDs[n.Identity], fresh); err != nil {
+	if err := SignAsDevice(rot, h.schema(), h.nodeIDs[n.Identity], fresh); err != nil {
 		h.t.Fatal(err)
 	}
 }

@@ -21,11 +21,15 @@ const (
 
 	// applyProbe asks whether a losing record could be reissued on another
 	// state. It differs from applyChain only in that it:
-	//   - skips positional rules (parent, epoch sequencing and wrap coverage,
-	//     a renumbering moving exactly the members);
+	//   - skips positional rules (parent, epoch sequencing, sealing suite and
+	//     wrap coverage, a renumbering moving exactly the members);
 	//   - allocates afresh the IPv4 addresses an admission or renumbering names;
 	//   - takes a record already in effect ([inEffect]) as no change.
 	applyProbe
+
+	// applyVotes is applyChain for a record still collecting votes: an admin
+	// key that has not signed a cut-over yet keeps its keys.
+	applyVotes
 )
 
 // kindRules applies each kind but genesis to next, a copy of the parent state
@@ -55,6 +59,7 @@ var kindRules = map[types.Kind]func(next *State, a *types.AUM, mode applyMode) e
 	types.KindRenameNode:        (*State).renameNode,
 	types.KindSetPolicy:         (*State).setPolicy,
 	types.KindSetPublicDERP:     (*State).setPublicDERP,
+	types.KindCutOver:           (*State).cutOver,
 }
 
 // inEffectError is a record refused because what it does is done already,
@@ -63,26 +68,13 @@ type inEffectError struct{ error }
 
 func inEffect(err error) error { return inEffectError{err} }
 
+// clone copies s; what it shares is never mutated.
 func (s *State) clone() *State {
-	return &State{
-		head:        s.head,
-		genesisHash: s.genesisHash,
-		network:     s.network,
-		quorum:      s.quorum,
-		epoch:       s.epoch,
-		epochCommit: s.epochCommit,
-		schema:      s.schema,
-		vouchers:    s.vouchers,
-		v4Prefix:    s.v4Prefix,   // replaced, never mutated
-		v4Retiring:  s.v4Retiring, // replaced, never mutated
-		domain:      s.domain,
-		publicDERP:  s.publicDERP,
-		policy:      s.policy,
-		disablement: s.disablement, // never mutated after genesis
-		admins:      maps.Clone(s.admins),
-		nodes:       maps.Clone(s.nodes), // records are immutable once stored
-		wraps:       maps.Clone(s.wraps),
-	}
+	c := *s
+	c.admins = maps.Clone(s.admins)
+	c.nodes = maps.Clone(s.nodes) // records are immutable once stored
+	c.wraps = maps.Clone(s.wraps)
+	return &c
 }
 
 // apply returns the state after a record, which must already be verified.
@@ -102,6 +94,9 @@ func (s *State) apply(a *types.AUM, hash types.Hash, mode applyMode) (*State, er
 	case !ok:
 		// Unreachable: StaticValidate rejects unknown kinds before this.
 		return nil, reject(RuleMalformed, fmt.Errorf("log: unhandled record kind %v", a.Kind))
+	}
+	if err := checkWritten(a, s.schema); err != nil {
+		return nil, err
 	}
 	next := s.clone()
 	next.head = hash
@@ -154,8 +149,8 @@ func (next *State) addNode(a *types.AUM, mode applyMode) error {
 	if _, exists := next.nodes[n.Identity]; exists {
 		return fmt.Errorf("log: %v is already a member", n.Identity.ShortString())
 	}
-	if len(next.nodes) >= types.MaxNodes {
-		return fmt.Errorf("log: the member set is at the %d-node limit", types.MaxNodes)
+	if limit := types.MaxNodesAt(next.schema); len(next.nodes) >= limit {
+		return fmt.Errorf("log: the member set is at the %d-node limit", limit)
 	}
 	if err := next.checkNodeAdmissible(n); err != nil {
 		return err
@@ -182,8 +177,8 @@ func (next *State) setNodeRoutes(a *types.AUM, _ applyMode) error {
 	if _, err := next.member(*a.Subject); err != nil {
 		return err
 	}
-	// From schema 25 a subnet route takes the retiring ranges it overlaps.
-	if r := next.v4Retiring; r != nil && next.schema >= types.SchemaTakeRetired {
+	// A subnet route takes the retiring ranges it overlaps.
+	if r := next.v4Retiring; r != nil {
 		keep := slices.DeleteFunc(slices.Clone(r.Prefixes), func(p netip.Prefix) bool {
 			return slices.ContainsFunc(a.Grant.Routes, func(q netip.Prefix) bool { return q.Bits() > 0 && q.Overlaps(p) })
 		})
@@ -197,11 +192,7 @@ func (next *State) setNodeRoutes(a *types.AUM, _ applyMode) error {
 	updated.Roles = slices.Clone(a.Grant.Roles)
 	updated.Routes = slices.Clone(a.Grant.Routes)
 	// Overlap rules need state; form was checked at decode.
-	if err := next.checkNodeAdmissible(updated); err != nil {
-		return err
-	}
-	next.nodes[*a.Subject] = updated
-	return nil
+	return next.put(updated)
 }
 
 func (next *State) setNodeNames(a *types.AUM, _ applyMode) error {
@@ -215,11 +206,7 @@ func (next *State) setNodeNames(a *types.AUM, _ applyMode) error {
 	updated := cur.Clone()
 	updated.Names = slices.Clone(a.Names.Names)
 	// Held by no other member, which only state knows.
-	if err := next.checkNodeAdmissible(updated); err != nil {
-		return err
-	}
-	next.nodes[*a.Subject] = updated
-	return nil
+	return next.put(updated)
 }
 
 func (next *State) setDomain(a *types.AUM, _ applyMode) error {
@@ -244,9 +231,6 @@ func (next *State) setDomain(a *types.AUM, _ applyMode) error {
 }
 
 func (next *State) setPublicDERP(a *types.AUM, _ applyMode) error {
-	if next.schema < types.SchemaPublicDERP {
-		return fmt.Errorf("log: a public DERP setting needs %v; the network is at %v", types.SchemaPublicDERP, next.schema)
-	}
 	if *a.PublicDERP == next.publicDERP {
 		return inEffect(errors.New("log: the network's public DERP servers are these already"))
 	}
@@ -268,9 +252,6 @@ func (next *State) setPolicy(a *types.AUM, _ applyMode) error {
 	if err := a.Policy.ValidateMembers(next.Nodes()); err != nil {
 		return fmt.Errorf("log: %w", err)
 	}
-	if a.Policy.PassesMulticast() && next.schema < types.SchemaMulticast {
-		return fmt.Errorf("log: a policy passing multicast needs %v; the network is at %v", types.SchemaMulticast, next.schema)
-	}
 	next.policy = a.Policy.Clone()
 	return nil
 }
@@ -285,11 +266,7 @@ func (next *State) setPublished(a *types.AUM, _ applyMode) error {
 	}
 	updated := cur.Clone()
 	updated.Published = slices.Clone(a.Publish.Names)
-	if err := next.checkNodeAdmissible(updated); err != nil {
-		return err
-	}
-	next.nodes[*a.Subject] = updated
-	return nil
+	return next.put(updated)
 }
 
 func (next *State) rotateNodeKey(a *types.AUM, _ applyMode) error {
@@ -301,18 +278,18 @@ func (next *State) rotateNodeKey(a *types.AUM, _ applyMode) error {
 	updated.WireGuard = a.Keys.WireGuard
 	updated.X25519 = a.Keys.X25519
 	updated.MLKEM = a.Keys.MLKEM
+	updated.Hybrid = a.Keys.Hybrid
 	if err := next.checkNodeAdmissible(updated); err != nil {
 		return err
+	}
+	if err := updated.ValidateKeysAt(next.schema); err != nil {
+		return fmt.Errorf("log: %w", err)
 	}
 	next.nodes[*a.Subject] = updated
 	return nil
 }
 
 func (next *State) rotateIdentity(a *types.AUM, _ applyMode) error {
-	if next.schema < types.SchemaSignedRotation {
-		return fmt.Errorf("log: an identity rotation needs %v; the network is at %v",
-			types.SchemaSignedRotation, next.schema)
-	}
 	cur, err := next.member(*a.Subject)
 	if err != nil {
 		return err
@@ -344,6 +321,9 @@ func (next *State) addAdminKey(a *types.AUM, _ applyMode) error {
 	}
 	if a.Admin.Signing == nil {
 		return fmt.Errorf("log: %v comes with no signing key, which the network needs", a.Admin.Public.ShortString())
+	}
+	if err := a.Admin.ValidateKeysAt(next.schema); err != nil {
+		return fmt.Errorf("log: %w", err)
 	}
 	if _, exists := next.admins[a.Admin.Public]; exists {
 		return fmt.Errorf("log: %v is already an admin key", a.Admin.Public.ShortString())
@@ -379,11 +359,13 @@ func (next *State) setAdminRecipient(a *types.AUM, _ applyMode) error {
 	if !exists {
 		return fmt.Errorf("log: %v is not an admin key", a.Subject.ShortString())
 	}
-	if k.Recipient != nil && *k.Recipient == *a.Recipient {
+	if k.Recipient != nil && k.Recipient.Equal(a.Recipient) {
 		return inEffect(fmt.Errorf("log: %v has that encryption key already", a.Subject.ShortString()))
 	}
-	r := *a.Recipient
-	k.Recipient = &r
+	k.Recipient = a.Recipient.Clone()
+	if err := k.ValidateKeysAt(next.schema); err != nil {
+		return fmt.Errorf("log: %w", err)
+	}
 	next.admins[*a.Subject] = k
 	return nil
 }
@@ -455,8 +437,64 @@ func (next *State) schemaUpgrade(a *types.AUM, _ applyMode) error {
 		// Not a rejection: the chain stops here for this build.
 		return &SchemaTooNewError{Version: *a.Schema, Implemented: types.CurrentSchema, At: next.head}
 	}
+	if *a.Schema >= types.SchemaMLDSA87 && next.schema < types.SchemaMLDSA87 {
+		return fmt.Errorf("log: %v is reached by a cut-over alone", types.SchemaMLDSA87)
+	}
+	if limit := types.MaxNodesAt(*a.Schema); len(next.nodes) > limit {
+		return fmt.Errorf("log: the network has %d members; at %v it may have %d", len(next.nodes), *a.Schema, limit)
+	}
 	next.schema = *a.Schema
 	return nil
+}
+
+// cutOver gives every member the keys the record names and every admin key
+// those its signature carries, verified by [verify], and raises the schema.
+func (next *State) cutOver(a *types.AUM, mode applyMode) error {
+	if next.schema != types.SchemaNewKeys {
+		return fmt.Errorf("log: a cut-over raises %v; the network is at %v", types.SchemaNewKeys, next.schema)
+	}
+	if len(next.nodes) > types.MaxNodes {
+		return fmt.Errorf("log: the network has %d members; at %v it may have %d", len(next.nodes),
+			types.SchemaMLDSA87, types.MaxNodes)
+	}
+	keys := a.CutOver.Members
+	if len(keys) != len(next.nodes) {
+		return fmt.Errorf("log: the cut-over names new keys for %d of %d members", len(keys), len(next.nodes))
+	}
+	for i := range keys {
+		k := &keys[i]
+		cur, ok := next.nodes[k.Identity]
+		if !ok {
+			return fmt.Errorf("log: the cut-over names new keys for %v, who is not a member", k.Identity.ShortString())
+		}
+		if !k.EndorsedFor(cur) {
+			return fmt.Errorf("log: %v's new keys are not endorsed by its signing key", k.Identity.ShortString())
+		}
+		updated := cur.Clone()
+		updated.Signing, updated.Hybrid = new(k.Signing), new(k.Hybrid)
+		next.nodes[k.Identity] = updated
+	}
+	for id, admin := range next.admins {
+		sig, ok := a.Signature(id)
+		nk := (*types.MemberKeys)(nil)
+		if ok {
+			nk = sig.NewKeys()
+		}
+		if nk == nil && mode == applyVotes {
+			continue
+		}
+		if nk == nil {
+			return fmt.Errorf("log: admin key %v has not signed the cut-over", id.ShortString())
+		}
+		admin.Signing, admin.Endorsement = new(nk.Signing), new(*sig.KeyEndorsement)
+		if admin.Recipient != nil {
+			admin.Recipient = admin.Recipient.Clone()
+			admin.Recipient.Hybrid = new(nk.Hybrid)
+		}
+		next.admins[id] = admin
+	}
+	next.schema = types.SchemaMLDSA87
+	return next.checkSigningKeys()
 }
 
 // checkSigningKeys refuses a state where two identities name one signing key.
@@ -470,8 +508,8 @@ func (s *State) checkSigningKeys() error {
 // checkNodeSigning checks a member's signing key: one no other identity
 // names.
 func (s *State) checkNodeSigning(n *types.NodeRecord) error {
-	if n.Signing == nil {
-		return fmt.Errorf("log: %v has no signing key", n.Identity.ShortString())
+	if err := n.ValidateKeysAt(s.schema); err != nil {
+		return fmt.Errorf("log: %w", err)
 	}
 	for id, other := range s.nodes {
 		if id != n.Identity && other.Signing != nil && *other.Signing == *n.Signing {
@@ -515,11 +553,7 @@ func (next *State) renameNode(a *types.AUM, _ applyMode) error {
 	updated := cur.Clone()
 	updated.Name = name
 	// The share label follows the name.
-	if err := next.checkNodeAdmissible(updated); err != nil {
-		return err
-	}
-	next.nodes[*a.Subject] = updated
-	return nil
+	return next.put(updated)
 }
 
 func (next *State) retireAddresses(_ *types.AUM, _ applyMode) error {
@@ -654,13 +688,12 @@ func (next *State) renumberNode(a *types.AUM, mode applyMode) error {
 		return fmt.Errorf("log: %v holds %v already", id.ShortString(), v4)
 	}
 	for _, other := range next.nodes {
-		taken := next.schema >= types.SchemaTakeRetired && (other.V4 == nil || *other.V4 != v4)
-		if other.Identity != id && slices.Contains(other.V4Addrs(), v4) && !taken {
+		if other.Identity != id && other.V4 != nil && *other.V4 == v4 {
 			return fmt.Errorf("log: %v and %v both claim overlay v4 address %v",
 				other.Identity.ShortString(), id.ShortString(), v4)
 		}
 	}
-	// From schema 25 it takes another's retiring address.
+	// It takes another's retiring address.
 	next.retire(func(old netip.Addr) bool { return old == v4 })
 	updated := cur.Clone()
 	updated.Retiring = nil
@@ -676,6 +709,9 @@ func (next *State) renumberNode(a *types.AUM, mode applyMode) error {
 // record; the wraps must cover the members of next, the set as it will be.
 func (next *State) applyEpoch(prev *State, rec *types.EpochRecord, mode applyMode) error {
 	if mode != applyProbe {
+		if want := types.SuiteAt(next.schema); rec.Suite != want {
+			return fmt.Errorf("log: epoch %d is sealed under %v; the network seals under %v", rec.Epoch, rec.Suite, want)
+		}
 		// Exactly one past the current epoch, so no record can jump the
 		// counter toward exhaustion or past a floor.
 		if rec.Epoch != prev.epoch+1 {
@@ -715,13 +751,18 @@ func (s *State) v4Holder(addr netip.Addr) bool {
 	return false
 }
 
+// put stores n, a member's updated record, if it is admissible.
+func (next *State) put(n *types.NodeRecord) error {
+	if err := next.checkNodeAdmissible(n); err != nil {
+		return err
+	}
+	next.nodes[n.Identity] = n
+	return nil
+}
+
 // checkNodeAdmissible checks a member's updated record n against the network
 // and every other member ([types.NodeRecord.ValidateIn]).
 func (s *State) checkNodeAdmissible(n *types.NodeRecord) error {
-	if i := slices.IndexFunc(n.Published, func(p types.PublishedName) bool { return types.OwnName(p.Label) }); i >= 0 && s.schema < types.SchemaOwnNames {
-		return fmt.Errorf("log: publishing %s, a name of its own, needs %v; the network is at %v",
-			n.Published[i].Label, types.SchemaOwnNames, s.schema)
-	}
 	others := types.NewMemberIndex(s.space(), len(s.nodes))
 	for _, other := range s.nodes {
 		if other.Identity != n.Identity {
@@ -744,11 +785,23 @@ func applyGenesis(a *types.AUM, hash types.Hash) (*State, error) {
 	if a.Kind != types.KindGenesis {
 		return nil, reject(RuleMalformed, fmt.Errorf("log: %v is not a genesis record", a.Kind))
 	}
+	if err := checkWritten(a, a.State.Schema); err != nil {
+		return nil, err
+	}
 	// Genesis cannot name its own hash; the state, and every derived
 	// address, takes the record's.
 	snap := a.State.Clone()
 	snap.GenesisHash = &hash
 	return adoptSnapshot(snap, hash, "genesis")
+}
+
+// checkWritten refuses a time of writing below schema 28, whose builds cannot
+// decode one.
+func checkWritten(a *types.AUM, schema types.SchemaVersion) error {
+	if a.Written != 0 && schema < types.SchemaMLDSA87 {
+		return reject(RuleMalformed, fmt.Errorf("log: a %v record carries a time, which needs %v", a.Kind, types.SchemaMLDSA87))
+	}
+	return nil
 }
 
 // adoptSnapshot builds state from a whole snapshot taken on a quorum's word;

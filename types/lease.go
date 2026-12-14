@@ -22,30 +22,31 @@ type Lease struct {
 	Signer Identity `cbor:"4,keyasint"`
 
 	// Sig is Signer's Ed25519 signature over the fields above, MLDSA its
-	// ML-DSA one.
-	Sig   Sig    `cbor:"5,keyasint"`
-	MLDSA *PQSig `cbor:"6,keyasint,omitempty"`
+	// ML-DSA-44 one and MLDSA87 its ML-DSA-87 one ([PrivateIdentity.SignMsg]).
+	Sig     Sig    `cbor:"5,keyasint"`
+	MLDSA   *PQSig `cbor:"6,keyasint,omitempty"`
+	MLDSA87 *PQSig `cbor:"7,keyasint,omitempty"`
 }
 
-const MaxLeaseSize = 4096
+const MaxLeaseSize = 8192
 
 // sigHash covers the lease without signatures, under its own label so it can
 // be no other signature by the same key.
 func (l *Lease) sigHash() Hash {
 	unsigned := *l
-	unsigned.Sig, unsigned.MLDSA = Sig{}, nil
+	unsigned.Sig, unsigned.MLDSA, unsigned.MLDSA87 = Sig{}, nil, nil
 	return hashLabeled(LabelLease, mustEncode(&unsigned))
 }
 
-// Sign sets Signer and signs by Ed25519 and ML-DSA.
-func (l *Lease) Sign(priv PrivateIdentity) error {
+// Sign sets Signer and signs as a network at schema v asks.
+func (l *Lease) Sign(priv PrivateIdentity, v SchemaVersion) error {
 	l.Signer = priv.Public()
 	h := l.sigHash()
-	sig, mldsa, err := priv.SignBoth(h[:])
+	sig, pq44, pq87, err := priv.SignMsg(v, h[:])
 	if err != nil {
 		return err
 	}
-	l.Sig, l.MLDSA = sig, mldsa
+	l.Sig, l.MLDSA, l.MLDSA87 = sig, pq44, pq87
 	return nil
 }
 
@@ -53,7 +54,7 @@ func (l *Lease) Sign(priv PrivateIdentity) error {
 // Signer.
 func (l *Lease) VerifyPQ(key *SigningKey) error {
 	h := l.sigHash()
-	if key == nil || !key.Verify(h[:], l.MLDSA) {
+	if !VerifyMsg(key, h[:], l.MLDSA, l.MLDSA87) {
 		return errors.New("the lease carries no valid ML-DSA signature")
 	}
 	return nil
@@ -87,8 +88,8 @@ func DecodeLease(b []byte) (_ Lease, err error) {
 	if l.Network.IsZero() || l.Head.IsZero() || l.Issued == 0 {
 		return Lease{}, errors.New("types: a lease must name a network, a head and a time")
 	}
-	if l.MLDSA != nil && l.MLDSA.IsZero() {
-		return Lease{}, errors.New("types: a lease carries a zero ML-DSA signature")
+	if err := ValidateMsgSigs(l.MLDSA, l.MLDSA87); err != nil {
+		return Lease{}, fmt.Errorf("types: a lease %w", err)
 	}
 	if err := l.Verify(); err != nil {
 		return Lease{}, err

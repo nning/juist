@@ -568,12 +568,12 @@ func TestAPeerThatRotatedItsIdentityStaysAPeer(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.Seq = uint64(time.Now().Unix())
-	if err := e.SignPQ(fresh); err != nil {
+	if err := e.SignPQ(fresh, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	peer.d.Endpoints().Add(e)
 
-	rec, err := peer.auth.Builder().RotateIdentity(rotating.id(), fresh.Public(), fresh.SigningKey(), m.nw.sealer())
+	rec, err := peer.auth.Builder().RotateIdentity(rotating.id(), fresh.Public(), fresh.SigningKey87(), m.nw.sealer())
 	if err != nil {
 		t.Fatal(err)
 	}

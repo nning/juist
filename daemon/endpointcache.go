@@ -88,7 +88,7 @@ func (d *Daemon) saveEndpointCache(path string) {
 			continue
 		}
 		keep = append(keep, all[i])
-		if len(keep) >= types.MaxNodes {
+		if len(keep) >= types.MaxNodesBelow87 {
 			break
 		}
 	}

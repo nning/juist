@@ -204,7 +204,7 @@ func memberSet(t *testing.T, data []byte) *types.Snapshot {
 	snap.EpochWraps = nil
 	for _, n := range snap.Nodes {
 		snap.EpochWraps = append(snap.EpochWraps, types.EpochWrap{Recipient: n.Identity,
-			Sealed: bytes.Repeat([]byte{1}, types.SealedSecretSize)})
+			Sealed: bytes.Repeat([]byte{1}, snap.EpochSuite.SealedSize())})
 	}
 	return snap
 }

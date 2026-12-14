@@ -81,6 +81,7 @@ var effects = map[types.Kind]func(d *describer, aum *types.AUM, state *log.State
 	types.KindRenameNetwork:     effectRenameNetwork,
 	types.KindSetPolicy:         effectSetPolicy,
 	types.KindSetPublicDERP:     effectSetPublicDERP,
+	types.KindCutOver:           effectCutOver,
 	types.KindRenameNode:        effectRenameNode,
 	types.KindDisable:           effectDisable,
 }
@@ -88,9 +89,9 @@ var effects = map[types.Kind]func(d *describer, aum *types.AUM, state *log.State
 func effectSnapshot(d *describer, aum *types.AUM, state *log.State) {
 	st := aum.State
 	if aum.Kind == types.KindGenesis {
-		d.add("creates the network %q", st.Network)
+		d.add("creates the network %q at %v", st.Network, st.Schema)
 	} else {
-		d.add("checkpoints %q", st.Network)
+		d.add("checkpoints %q at %v", st.Network, st.Schema)
 	}
 	d.add("a change needs %s", count(st.Quorum, "vote"))
 	if st.Vouchers > 1 {
@@ -123,7 +124,7 @@ func effectAddNode(d *describer, aum *types.AUM, state *log.State) {
 	d.add("admits the device %q (%v)", n.Name, n.Identity.ShortString())
 	keys := keysDigest(types.NodeKeys{WireGuard: n.WireGuard, X25519: n.X25519, MLKEM: n.MLKEM})
 	if n.Signing != nil {
-		sum := sha256.Sum256(n.Signing[:])
+		sum := sha256.Sum256(n.Signing.Bytes())
 		keys += ", signing " + hex.EncodeToString(sum[:6])
 	}
 	d.add("with the keys %s", keys)
@@ -205,7 +206,7 @@ func effectSetNodeRoutes(d *describer, aum *types.AUM, state *log.State) {
 			d.add("%v is public space: every member reaches it through %s", r, d.member(*aum.Subject))
 		}
 	}
-	if state == nil || state.Schema() < types.SchemaTakeRetired {
+	if state == nil {
 		return
 	}
 	if old, ok := state.V4Retiring(); ok {
@@ -317,6 +318,10 @@ func effectSchemaUpgrade(d *describer, aum *types.AUM, state *log.State) {
 	d.add("raises the record schema to %d; devices on older builds stop until updated", *aum.Schema)
 }
 
+func effectCutOver(d *describer, aum *types.AUM, state *log.State) {
+	d.add("moves %s and every admin key to ML-DSA-87 and ML-KEM-1024", count(len(aum.CutOver.Members), "device"))
+}
+
 func effectSetVouchers(d *describer, aum *types.AUM, state *log.State) {
 	if state != nil {
 		d.add("requires %d vouchers, not %d", *aum.Vouchers, max(state.Vouchers(), 1))
@@ -368,7 +373,7 @@ func effectRenumberNode(d *describer, aum *types.AUM, state *log.State) {
 			d.add("%s", past)
 		}
 	}
-	if state == nil || state.Schema() < types.SchemaTakeRetired {
+	if state == nil {
 		return
 	}
 	for _, n := range state.Nodes() {
@@ -596,6 +601,7 @@ var kindChangesAuthority = map[types.Kind]bool{
 	types.KindDisable:           true,
 	types.KindSetPolicy:         false,
 	types.KindSetPublicDERP:     false,
+	types.KindCutOver:           true,
 }
 
 // policyEffect is the policy p as a diff against the one in state, with the

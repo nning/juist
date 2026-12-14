@@ -41,7 +41,7 @@ func accessPolicy(t *testing.T, fb, lx *vm, lx4 string) {
 juist policy set --yes /tmp/open.conf; juist remove east --yes; juist remove west --yes; juist revoke lx exit --yes`,
 			3*time.Minute)
 		lx.try(`pkill -f '[j]uistd --home /tmp/east'; pkill -f '[j]uistd --home /tmp/west'
-pkill -f '[t]cpdump -i ea0'; pkill -f '[p]robe serve lx-alt'; pkill -f '[p]robe serve lx-other'; pkill -f '[p]robe serve lx-secret'
+pkill -f '[t]cpdump -i ea0'; pkill -f '[w]hile :; do timeout 1 /tmp/probe get'; pkill -f '[p]robe serve lx-alt'; pkill -f '[p]robe serve lx-other'; pkill -f '[p]robe serve lx-secret'
 ip netns del east; ip netns del west; rm -rf /etc/netns/east /etc/netns/west
 iptables -t nat -D POSTROUTING -s 10.86.0.0/24 -j MASQUERADE; iptables -t nat -D POSTROUTING -s 10.87.0.0/24 -j MASQUERADE
 iptables -D FORWARD -i ea0 -j ACCEPT; iptables -D FORWARD -o ea0 -j ACCEPT
@@ -109,6 +109,16 @@ juist grant lx exit && juist policy set --yes /tmp/policy.conf`)
 		t.Errorf("east opened lx's port 8081, which the policy does not pass:\n%s", out)
 	}
 	lx.eventually(t, "west reaching lx on any port", 2*time.Minute, west.in("/tmp/probe get "+lx4+":8081"), has("lx-other from"))
+
+	// east answers every ping of lx's while it tries, once a second, to open
+	// a port it may not: no answer is taken for an opening.
+	east4 := strings.TrimSpace(lx.run(t, east.juist("status")+` 2>/dev/null | awk '$1 == "This" && $2 == "device" {print $4}'`))
+	lx.run(t, east.in(`setsid -f sh -c 'while :; do timeout 1 /tmp/probe get `+lx4+`:8081; done' >/dev/null 2>&1 < /dev/null`))
+	pings := lx.run(t, "ping -q -c 100 -i 0.2 -W 2 "+east4+" || true")
+	lx.run(t, "pkill -f '[w]hile :; do timeout 1 /tmp/probe get'")
+	if !strings.Contains(pings, " 0% packet loss") {
+		t.Errorf("lx's pings to east, which may open only port 8080 on it, lost answers:\n%s", pings)
+	}
 
 	// M16 (2): east opens lx's name for members alone, which a rule names
 	// for it; west, which may open any port of lx's, is refused it at lx.

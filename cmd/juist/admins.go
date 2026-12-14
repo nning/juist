@@ -185,7 +185,7 @@ one name cast that person's votes once. --on is not checked.`}
 	if err != nil {
 		return err
 	}
-	key, signing, endorsement, err := types.ParseAdminKey(pos[1])
+	key, _, _, err := types.ParseAdminKey(pos[1], types.SchemaNewKeys)
 	if err != nil {
 		return a.usageErr("%q is not an admin key", pos[1])
 	}
@@ -220,8 +220,9 @@ one name cast that person's votes once. --on is not checked.`}
 			return fmt.Errorf("admin key %q exists already", k.Name)
 		}
 	}
-	if signing == nil {
-		return a.usageErr("key is from an older juist, without a signing key; make a new one with juist admins new")
+	_, signing, endorsement, err := types.ParseAdminKey(pos[1], state.Schema())
+	if err != nil || signing == nil {
+		return a.usageErr("key is from an older juist; make a new one with juist admins new")
 	}
 	add := types.AdminKey{Public: key, Votes: uint32(*votes), Name: pos[0], Signing: signing, Endorsement: endorsement}
 	done := fmt.Sprintf("added %s's key, %s", pos[0], count(*votes, "vote"))
@@ -283,11 +284,11 @@ change like any other, signed by each key.`}
 		}
 		governs = true
 		name := cmp.Or(keyPerson(k), k.Public.ShortString())
-		r, err := adminRecipient(f.priv)
+		r, err := adminRecipient(f.priv, auth.State().Schema())
 		if err != nil {
 			return err
 		}
-		if k.Recipient == nil || *k.Recipient != r {
+		if k.Recipient == nil || !k.Recipient.Equal(&r) {
 			steps = append(steps, step{
 				build: func(b *log.Builder) (types.AUM, error) { return b.SetAdminRecipient(k.Public, r) },
 				file:  "admin-receive-" + fileSafe(f.name) + ".rec",
@@ -628,7 +629,7 @@ func holderKeys(state *log.State, name string) []types.AdminKey {
 
 func resolveAdmin(state *log.State, arg string) (types.AdminKey, error) {
 	// A key as juist admins new printed it names its identity first.
-	if id, _, _, err := types.ParseAdminKey(arg); err == nil {
+	if id, err := types.ParseIdentity(strings.SplitN(arg, ".", 2)[0]); err == nil {
 		arg = id.String()
 	}
 	var matches []types.AdminKey

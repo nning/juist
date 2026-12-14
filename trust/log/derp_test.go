@@ -6,14 +6,11 @@ import (
 	"github.com/nning/juist/types"
 )
 
-// The public DERP setting needs schema 24, whose upgrade allows it; setting
-// it again changes nothing, and a checkpoint carries it.
-func TestThePublicDERPSettingNeedsSchema24(t *testing.T) {
-	h := newHarnessWith(t, 1, 1, func(s *types.Snapshot) { s.Schema = 23 })
+// The public DERP setting is taken; setting it again changes nothing, and a
+// checkpoint carries it.
+func TestThePublicDERPSetting(t *testing.T) {
+	h := newHarness(t, 1, 1)
 	tailscale := types.PublicDERP{Tailscale: true}
-	h.mustReject("a public DERP setting at schema 23", RuleState,
-		h.signed(types.AUM{Kind: types.KindSetPublicDERP, PublicDERP: &tailscale}))
-	h.apply(h.auth.Builder().SchemaUpgrade(types.SchemaPublicDERP))
 	h.apply(h.auth.Builder().SetPublicDERP(tailscale))
 	if got := h.auth.State().PublicDERP(); got != tailscale {
 		t.Fatalf("the state names %+v", got)

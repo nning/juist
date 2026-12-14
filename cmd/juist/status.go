@@ -583,23 +583,26 @@ func (r *statusRender) served() {
 
 func (r *statusRender) renumbering() {
 	s, paint := r.s, r.paint
+	until := retiringUntil(s)
+	if until == 0 {
+		return
+	}
+	renumbering := "old addresses until " + deadline(uint64(until))
+	if len(s.Unmoved) > 0 {
+		renumbering += "; " + paint("33", "not heard from yet: "+strings.Join(s.Unmoved, ", "))
+	} else {
+		renumbering += "; all heard from"
+	}
+	r.field("Renumbering", "%s", renumbering)
+}
+
+// retiringUntil is the latest deadline of an old address still working, or 0.
+func retiringUntil(s *ipc.Status) int64 {
 	var until int64
 	for _, d := range s.Devices {
 		until = max(until, d.RetiringUntil)
 	}
-	switch {
-	case until > 0:
-		renumbering := "old addresses until " + deadline(uint64(until))
-		if len(s.Unmoved) > 0 {
-			renumbering += "; " + paint("33", "not told yet: "+strings.Join(s.Unmoved, ", "))
-		} else {
-			renumbering += "; all told"
-		}
-		r.field("Renumbering", "%s", renumbering)
-	case len(s.Unmoved) > 0:
-		// Retired already, so these reach a moved device over IPv6 alone.
-		r.field("Renumbering", "%s", "old addresses held; "+paint("33", "not told yet: "+strings.Join(s.Unmoved, ", ")))
-	}
+	return until
 }
 
 func (r *statusRender) freshness() {
@@ -745,6 +748,7 @@ func statusNotes(s *ipc.Status, several bool) []line {
 	voucherNotes(&n, s)
 	relayNotes(&n, s)
 	logNotes(&n, s)
+	renumberNotes(&n, s)
 	return n
 }
 
@@ -952,6 +956,16 @@ func relayNotes(n *notes, s *ipc.Status) {
 		n.note(lineWarn, "no device may relay; devices behind strict NATs need one")
 		n.note(lineHint, "juist grant DEVICE relay, on a device with a public address")
 	}
+}
+
+// renumberNotes name, once old addresses stop working, the members not heard
+// from since, as one given away would still get their traffic.
+func renumberNotes(n *notes, s *ipc.Status) {
+	if retiringUntil(s) > 0 || len(s.Unmoved) == 0 {
+		return
+	}
+	*n = append(*n, line{kind: lineHint, apart: true,
+		text: "before giving away an old address, wait until this device hears from " + strings.Join(s.Unmoved, ", ")})
 }
 
 // logNotes are what the log lost or refuses.

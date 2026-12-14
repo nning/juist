@@ -57,10 +57,25 @@ func (s Secret) Equal(other Secret) bool {
 }
 
 // PrivateKeys is a node's HPKE recipient key material: both halves of the
-// hybrid KEM, whose public halves [types.NodeRecord] carries.
+// hybrid KEM, whose public halves [types.NodeRecord] carries, and the
+// MLKEM1024-P384 key derived from them.
 type PrivateKeys struct {
 	x25519 *ecdh.PrivateKey
 	mlkem  *mlkem.DecapsulationKey768
+	hybrid hpke.PrivateKey
+}
+
+// withHybrid derives p's MLKEM1024-P384 key from its other two, so that
+// what holds those holds it.
+func (p *PrivateKeys) withHybrid() (*PrivateKeys, error) {
+	seed, err := hkdf.Key(sha256.New, append(p.x25519.Bytes(), p.mlkem.Bytes()...), nil, types.LabelHybridSeed, 32)
+	if err != nil {
+		return nil, err
+	}
+	if p.hybrid, err = hpke.MLKEM1024P384().NewPrivateKey(seed); err != nil {
+		return nil, fmt.Errorf("secrets: deriving the MLKEM1024-P384 key: %w", err)
+	}
+	return p, nil
 }
 
 // GenerateKeys creates a node's HPKE recipient keys.
@@ -73,7 +88,7 @@ func GenerateKeys() (*PrivateKeys, error) {
 	if err != nil {
 		return nil, fmt.Errorf("secrets: generating ML-KEM key: %w", err)
 	}
-	return &PrivateKeys{x25519: x, mlkem: m}, nil
+	return (&PrivateKeys{x25519: x, mlkem: m}).withHybrid()
 }
 
 // NewPrivateKeys reconstructs recipient keys from the persisted form: a
@@ -87,7 +102,7 @@ func NewPrivateKeys(x25519Scalar, mlkemSeed []byte) (*PrivateKeys, error) {
 	if err != nil {
 		return nil, fmt.Errorf("secrets: loading ML-KEM key: %w", err)
 	}
-	return &PrivateKeys{x25519: x, mlkem: m}, nil
+	return (&PrivateKeys{x25519: x, mlkem: m}).withHybrid()
 }
 
 // Bytes returns the persistable form [NewPrivateKeys] accepts.
@@ -100,6 +115,18 @@ func (p *PrivateKeys) Decapsulate(ciphertext []byte) ([]byte, error) {
 	return p.mlkem.Decapsulate(ciphertext)
 }
 
+// Hybrid returns the MLKEM1024-P384 public key, as a node record names it
+// from [types.SchemaMLDSA87] on.
+func (p *PrivateKeys) Hybrid() types.HybridKey {
+	var k types.HybridKey
+	copy(k[:], p.hybrid.PublicKey().Bytes())
+	return k
+}
+
+// HPKE returns the MLKEM1024-P384 private key, for an exchange of its own
+// (the pair key's).
+func (p *PrivateKeys) HPKE() hpke.PrivateKey { return p.hybrid }
+
 // Public returns the public halves, as they appear in a node record.
 func (p *PrivateKeys) Public() (types.X25519Key, types.MLKEMKey, error) {
 	var xk types.X25519Key
@@ -111,6 +138,42 @@ func (p *PrivateKeys) Public() (types.X25519Key, types.MLKEMKey, error) {
 		return xk, mk, err
 	}
 	return xk, mk, nil
+}
+
+// sealingKey is the key to seal to under suite: the MLKEM1024-P384 key
+// hybrid, or the X-Wing key of x and m.
+func sealingKey(suite types.EpochSuite, x types.X25519Key, m types.MLKEMKey, hybrid *types.HybridKey) (hpke.PublicKey, error) {
+	if suite != types.SuiteHybridP384MLKEM1024 {
+		return recipientKey(x, m)
+	}
+	if hybrid == nil {
+		return nil, errors.New("no MLKEM1024-P384 key")
+	}
+	return hpke.MLKEM1024P384().NewPublicKey(hybrid[:])
+}
+
+// nodeKey is what to seal to n by, outside an epoch: its MLKEM1024-P384 key
+// where its record names one.
+func nodeKey(n *types.NodeRecord) (hpke.PublicKey, error) {
+	if n.Hybrid != nil {
+		return sealingKey(types.SuiteHybridP384MLKEM1024, n.X25519, n.MLKEM, n.Hybrid)
+	}
+	return recipientKey(n.X25519, n.MLKEM)
+}
+
+// open opens sealed under either of p's keys: a sender behind or past the
+// cut-over seals to the one its log names.
+func (p *PrivateKeys) open(info, sealed []byte) ([]byte, error) {
+	if p.hybrid != nil {
+		if pt, err := hpke.Open(p.hybrid, kdf(), aead(), info, sealed); err == nil {
+			return pt, nil
+		}
+	}
+	hpkePriv, err := hpke.NewHybridPrivateKey(p.mlkem, p.x25519)
+	if err != nil {
+		return nil, fmt.Errorf("assembling recipient key: %w", err)
+	}
+	return hpke.Open(hpkePriv, kdf(), aead(), info, sealed)
 }
 
 // recipientKey assembles a node's HPKE public key, rejecting invalid halves.
@@ -146,14 +209,15 @@ func sealInfo(epoch uint64, recipient types.Identity) []byte {
 }
 
 // NewEpoch draws a fresh secret and builds the epoch record that distributes
-// it. nodes must be the member set as it will be after the carrying record is
-// applied, which is the set the log requires the wraps to cover exactly.
-func NewEpoch(epoch uint64, nodes []types.NodeRecord) (Secret, *types.EpochRecord, error) {
+// it under suite. nodes must be the member set as it will be after the
+// carrying record is applied, which is the set the log requires the wraps to
+// cover exactly.
+func NewEpoch(epoch uint64, suite types.EpochSuite, nodes []types.NodeRecord) (Secret, *types.EpochRecord, error) {
 	secret, err := NewSecret()
 	if err != nil {
 		return Secret{}, nil, err
 	}
-	rec, err := SealTo(secret, epoch, nodes)
+	rec, err := SealTo(secret, epoch, suite, nodes)
 	if err != nil {
 		return Secret{}, nil, err
 	}
@@ -162,21 +226,22 @@ func NewEpoch(epoch uint64, nodes []types.NodeRecord) (Secret, *types.EpochRecor
 
 // SealTo builds the epoch record distributing secret, for tests that pin it;
 // production paths draw a fresh one with [NewEpoch].
-func SealTo(secret Secret, epoch uint64, nodes []types.NodeRecord) (*types.EpochRecord, error) {
+func SealTo(secret Secret, epoch uint64, suite types.EpochSuite, nodes []types.NodeRecord) (*types.EpochRecord, error) {
 	if epoch == 0 {
 		return nil, errors.New("secrets: epoch 0; epochs start at 1")
 	}
-	if len(nodes) > types.MaxNodes {
-		return nil, fmt.Errorf("secrets: %d recipients, over the %d limit", len(nodes), types.MaxNodes)
+	if len(nodes) > types.MaxNodesBelow87 {
+		return nil, fmt.Errorf("secrets: %d recipients, over the %d limit", len(nodes), types.MaxNodesBelow87)
 	}
 	rec := &types.EpochRecord{
 		Epoch:  epoch,
 		Commit: secret.Commit(),
 		Wraps:  make([]types.EpochWrap, 0, len(nodes)),
+		Suite:  suite,
 	}
 	for i := range nodes {
 		n := &nodes[i]
-		pub, err := recipientKey(n.X25519, n.MLKEM)
+		pub, err := sealingKey(suite, n.X25519, n.MLKEM, n.Hybrid)
 		if err != nil {
 			return nil, fmt.Errorf("secrets: node %v: %w", n.Identity.ShortString(), err)
 		}
@@ -184,11 +249,11 @@ func SealTo(secret Secret, epoch uint64, nodes []types.NodeRecord) (*types.Epoch
 		if err != nil {
 			return nil, fmt.Errorf("secrets: sealing to %v: %w", n.Identity.ShortString(), err)
 		}
-		if len(sealed) != types.SealedSecretSize {
+		if len(sealed) != suite.SealedSize() {
 			// The schema pins this length to reject malformed wraps by
 			// shape; a ciphersuite change must change it deliberately.
 			return nil, fmt.Errorf("secrets: sealed secret is %d bytes, schema expects %d",
-				len(sealed), types.SealedSecretSize)
+				len(sealed), suite.SealedSize())
 		}
 		rec.Wraps = append(rec.Wraps, types.EpochWrap{Recipient: n.Identity, Sealed: sealed})
 	}
@@ -213,9 +278,12 @@ func Open(rec *types.EpochRecord, self types.Identity, priv *PrivateKeys) (Secre
 	if i < 0 {
 		return Secret{}, fmt.Errorf("secrets: epoch %d has no wrap for %v", rec.Epoch, self.ShortString())
 	}
-	hpkePriv, err := hpke.NewHybridPrivateKey(priv.mlkem, priv.x25519)
-	if err != nil {
-		return Secret{}, fmt.Errorf("secrets: assembling recipient key: %w", err)
+	var hpkePriv hpke.PrivateKey = priv.hybrid
+	if rec.Suite != types.SuiteHybridP384MLKEM1024 {
+		var err error
+		if hpkePriv, err = hpke.NewHybridPrivateKey(priv.mlkem, priv.x25519); err != nil {
+			return Secret{}, fmt.Errorf("secrets: assembling recipient key: %w", err)
+		}
 	}
 	pt, err := hpke.Open(hpkePriv, kdf(), aead(), sealInfo(rec.Epoch, self), rec.Wraps[i].Sealed)
 	if err != nil {
@@ -252,7 +320,7 @@ func catchUpInfo(network types.Hash, recipient types.Identity, nonce []byte) []b
 // SealCatchUp draws a fresh session key for a member catching up and seals it
 // to the recipient keys its record names: only that device can open it.
 func SealCatchUp(network types.Hash, n *types.NodeRecord, nonce []byte) (key [CatchUpKeySize]byte, sealed []byte, err error) {
-	pub, err := recipientKey(n.X25519, n.MLKEM)
+	pub, err := nodeKey(n)
 	if err != nil {
 		return key, nil, fmt.Errorf("secrets: node %v: %w", n.Identity.ShortString(), err)
 	}
@@ -269,11 +337,7 @@ func SealCatchUp(network types.Hash, n *types.NodeRecord, nonce []byte) (key [Ca
 // OpenCatchUp recovers the session key a peer sealed to this node.
 func OpenCatchUp(network types.Hash, self types.Identity, priv *PrivateKeys, nonce, sealed []byte) (key [CatchUpKeySize]byte, err error) {
 	defer malformed.Recover(&err)
-	hpkePriv, err := hpke.NewHybridPrivateKey(priv.mlkem, priv.x25519)
-	if err != nil {
-		return key, fmt.Errorf("secrets: assembling recipient key: %w", err)
-	}
-	pt, err := hpke.Open(hpkePriv, kdf(), aead(), catchUpInfo(network, self, nonce), sealed)
+	pt, err := priv.open(catchUpInfo(network, self, nonce), sealed)
 	if err != nil {
 		return key, fmt.Errorf("secrets: opening a catch-up key: %w", err)
 	}
@@ -301,14 +365,19 @@ func AdminRecipient(seed []byte) (*PrivateKeys, error) {
 	return NewPrivateKeys(x, m)
 }
 
-// Recipient returns the public halves as an admin key carries them.
-func (p *PrivateKeys) Recipient() (types.RecipientKey, error) {
+// Recipient returns the public halves as an admin key carries them in a
+// network at schema v.
+func (p *PrivateKeys) Recipient(v types.SchemaVersion) (types.RecipientKey, error) {
 	x, m, err := p.Public()
-	return types.RecipientKey{X25519: x, MLKEM: m}, err
+	r := types.RecipientKey{X25519: x, MLKEM: m}
+	if v >= types.SchemaMLDSA87 {
+		r.Hybrid = new(p.Hybrid())
+	}
+	return r, err
 }
 
-// SealedKeySize is the length of what [SealKeyTo] returns.
-const SealedKeySize = types.SealedSecretSize
+// SealedKeySize is the largest length of what [SealKeyTo] returns.
+const SealedKeySize = types.SealedSecretSize1024
 
 // KeySize is the length of a key [SealKeyTo] seals.
 const KeySize = 32
@@ -322,7 +391,7 @@ func keyInfo(context []byte, reader types.Identity) []byte {
 // SealKeyTo seals key to the encryption key r of the admin key reader, bound
 // to context: only that admin opens it, and only as sealed for context.
 func SealKeyTo(context []byte, reader types.Identity, r types.RecipientKey, key [KeySize]byte) ([]byte, error) {
-	pub, err := recipientKey(r.X25519, r.MLKEM)
+	pub, err := nodeKey(&types.NodeRecord{X25519: r.X25519, MLKEM: r.MLKEM, Hybrid: r.Hybrid})
 	if err != nil {
 		return nil, fmt.Errorf("secrets: %v's encryption key: %w", reader.ShortString(), err)
 	}
@@ -336,11 +405,7 @@ func SealKeyTo(context []byte, reader types.Identity, r types.RecipientKey, key 
 // OpenKey opens what [SealKeyTo] sealed to reader, whose keys priv are.
 func OpenKey(context []byte, reader types.Identity, priv *PrivateKeys, sealed []byte) ([KeySize]byte, error) {
 	var key [KeySize]byte
-	hpkePriv, err := hpke.NewHybridPrivateKey(priv.mlkem, priv.x25519)
-	if err != nil {
-		return key, fmt.Errorf("secrets: assembling recipient key: %w", err)
-	}
-	pt, err := hpke.Open(hpkePriv, kdf(), aead(), keyInfo(context, reader), sealed)
+	pt, err := priv.open(keyInfo(context, reader), sealed)
 	if err != nil {
 		return key, fmt.Errorf("secrets: opening a key: %w", err)
 	}
@@ -360,7 +425,7 @@ func peerInfo(network types.Hash, recipient types.Identity) []byte {
 // SealToPeer seals plaintext to the member n, in network: only that device
 // can open it, whoever holds the connection it is sent on.
 func SealToPeer(network types.Hash, n *types.NodeRecord, plaintext []byte) ([]byte, error) {
-	pub, err := recipientKey(n.X25519, n.MLKEM)
+	pub, err := nodeKey(n)
 	if err != nil {
 		return nil, fmt.Errorf("secrets: node %v: %w", n.Identity.ShortString(), err)
 	}
@@ -370,11 +435,7 @@ func SealToPeer(network types.Hash, n *types.NodeRecord, plaintext []byte) ([]by
 // OpenFromPeer opens what [SealToPeer] sealed to this device, self.
 func OpenFromPeer(network types.Hash, self types.Identity, priv *PrivateKeys, sealed []byte) (_ []byte, err error) {
 	defer malformed.Recover(&err)
-	hpkePriv, err := hpke.NewHybridPrivateKey(priv.mlkem, priv.x25519)
-	if err != nil {
-		return nil, fmt.Errorf("secrets: assembling recipient key: %w", err)
-	}
-	pt, err := hpke.Open(hpkePriv, kdf(), aead(), peerInfo(network, self), sealed)
+	pt, err := priv.open(peerInfo(network, self), sealed)
 	if err != nil {
 		return nil, fmt.Errorf("secrets: opening what a peer sealed: %w", err)
 	}
@@ -407,18 +468,16 @@ const TopicIDSize = 20
 // member loses it at the next epoch. A key, because a BEP 44 address is the
 // hash of the key; one per member, because the key travels in the clear and a
 // shared one would link a network's items.
-func (s Secret) TopicSeed(epoch, window uint64, subject types.Identity) [32]byte {
+func (s Secret) TopicSeed(epoch, window uint64, subject types.Identity) (out [32]byte) {
 	ctx := binary.BigEndian.AppendUint64(nil, window)
 	ctx = append(ctx, subject[:]...)
-	var out [32]byte
 	copy(out[:], s.derive(types.LabelDHTTopic, epoch, ctx, len(out)))
 	return out
 }
 
 // DiscoveryKey returns the AEAD key protecting announcement payloads, so that
 // a DHT storage node sees opaque bytes at an opaque key.
-func (s Secret) DiscoveryKey(epoch uint64) [32]byte {
-	var out [32]byte
+func (s Secret) DiscoveryKey(epoch uint64) (out [32]byte) {
 	copy(out[:], s.derive(types.LabelDiscoveryKey, epoch, nil, len(out)))
 	return out
 }
@@ -431,8 +490,7 @@ func (s Secret) MDNSName(epoch uint64) []byte {
 
 // PSKSeed returns the seed of an epoch's WireGuard preshared keys. Members keep
 // it longer than the secret, to reach a peer still behind.
-func (s Secret) PSKSeed(epoch uint64) [32]byte {
-	var out [32]byte
+func (s Secret) PSKSeed(epoch uint64) (out [32]byte) {
 	copy(out[:], s.derive(types.LabelPSK, epoch, nil, len(out)))
 	return out
 }
@@ -440,8 +498,7 @@ func (s Secret) PSKSeed(epoch uint64) [32]byte {
 // GossipKey returns the AEAD key for gossip frames, label-separated from
 // [Secret.DiscoveryKey]. Confidentiality only: records carry their own
 // signatures.
-func (s Secret) GossipKey(epoch uint64) [32]byte {
-	var out [32]byte
+func (s Secret) GossipKey(epoch uint64) (out [32]byte) {
 	copy(out[:], s.derive(types.LabelGossipKey, epoch, nil, len(out)))
 	return out
 }

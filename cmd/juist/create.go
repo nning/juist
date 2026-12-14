@@ -13,10 +13,9 @@ import (
 	"strconv"
 	"strings"
 
-	"go4.org/netipx"
-
 	"github.com/nning/juist/internal/govern"
 	"github.com/nning/juist/internal/instance"
+	"github.com/nning/juist/internal/underlay"
 	"github.com/nning/juist/trust/enroll"
 	"github.com/nning/juist/trust/log"
 	"github.com/nning/juist/trust/store"
@@ -227,7 +226,7 @@ func (a *app) checkInit(p *initPlan) error {
 	}
 	p.admins = []types.AdminKey{{Votes: uint32(p.adminVotes), Name: p.adminName, Holder: p.adminName}}
 	for _, spec := range p.extraAdmins {
-		key, err := parseAdminSpec(spec)
+		key, err := parseAdminSpec(spec, a.newSchema())
 		if err != nil {
 			return a.usageErr("%v", err)
 		}
@@ -286,6 +285,9 @@ func (a *app) initNode(p *initPlan) (node, operatorChoice, error) {
 	return n, op, nil
 }
 
+// newSchema is the schema a network created here starts at.
+func (a *app) newSchema() types.SchemaVersion { return cmp.Or(a.genesisSchema, types.CurrentSchema) }
+
 // foundNetwork runs the genesis ceremony: it signs the genesis with this
 // keystore's admin key and creates the network, or where more admins must
 // sign, writes it out for them.
@@ -294,7 +296,7 @@ func (a *app) foundNetwork(n node, op operatorChoice, p *initPlan) (err error) {
 	var nodes []types.NodeRecord
 	machine := ""
 	if !p.noDevice {
-		founder, err := founderRecord(n, p)
+		founder, err := founderRecord(n, p, a.newSchema())
 		if err != nil {
 			return err
 		}
@@ -305,9 +307,11 @@ func (a *app) foundNetwork(n node, op operatorChoice, p *initPlan) (err error) {
 	} else if localAdmin, err = a.home.createAdminKey(p.keyName, false); err != nil {
 		return err
 	}
+	v := a.newSchema()
 	p.admins[0].Public = localAdmin.Public()
-	p.admins[0].Signing, p.admins[0].Endorsement = new(localAdmin.SigningKey()), localAdmin.Endorsement()
-	r, err := adminRecipient(localAdmin)
+	p.admins[0].Signing = new(localAdmin.SigningKeyAt(v))
+	p.admins[0].Endorsement = localAdmin.Endorsement(v)
+	r, err := adminRecipient(localAdmin, v)
 	if err != nil {
 		return err
 	}
@@ -317,13 +321,13 @@ func (a *app) foundNetwork(n node, op operatorChoice, p *initPlan) (err error) {
 	if err != nil {
 		return err
 	}
-	genesis, err := log.Genesis(p.network, uint32(p.quorum), p.admins, []types.Hash{commitment}, nodes, sealer())
+	genesis, err := log.GenesisAt(v, p.network, uint32(p.quorum), p.admins, []types.Hash{commitment}, nodes, sealer())
 	if err != nil {
 		return err
 	}
 	genesis.State.V4Prefix = p.v4
-	if a.genesisSchema != 0 {
-		genesis.State.Schema = a.genesisSchema
+	if v >= types.SchemaMLDSA87 {
+		genesis.Written = uint64(a.now().Unix())
 	}
 	if err := genesis.Sign(localAdmin); err != nil {
 		return err
@@ -379,13 +383,17 @@ func (a *app) markFounded(network string) {
 
 // founderRecord is this device's record in the genesis, at the first address
 // of the range.
-func founderRecord(n node, p *initPlan) (types.NodeRecord, error) {
+func founderRecord(n node, p *initPlan, v types.SchemaVersion) (types.NodeRecord, error) {
 	self, err := n.self()
 	if err != nil {
 		return types.NodeRecord{}, err
 	}
-	if self.Signing == nil {
+	if self.Signing87 == nil || self.Keys.Hybrid == nil {
 		return types.NodeRecord{}, errors.New("juistd is older than juist\nhint: restart it")
+	}
+	signing, hybrid := self.Signing87, self.Keys.Hybrid
+	if v < types.SchemaMLDSA87 {
+		signing, hybrid = self.Signing, nil
 	}
 	v4, err := firstFreeV4(types.V4Range(p.v4), nil)
 	if err != nil {
@@ -406,7 +414,8 @@ func founderRecord(n node, p *initPlan) (types.NodeRecord, error) {
 		MLKEM:     self.Keys.MLKEM,
 		V4:        &v4,
 		Roles:     sortRoles(roles),
-		Signing:   self.Signing,
+		Signing:   signing,
+		Hybrid:    hybrid,
 	}, nil
 }
 
@@ -456,7 +465,7 @@ func (a *app) breakGlassWarning() {
 }
 
 // parseAdminSpec parses NAME=KEY[:VOTES].
-func parseAdminSpec(spec string) (types.AdminKey, error) {
+func parseAdminSpec(spec string, v types.SchemaVersion) (types.AdminKey, error) {
 	name, rest, ok := strings.Cut(spec, "=")
 	if !ok {
 		return types.AdminKey{}, fmt.Errorf("--admin %q is not NAME=KEY[:VOTES]", spec)
@@ -469,12 +478,13 @@ func parseAdminSpec(spec string) (types.AdminKey, error) {
 			rest = rest[:i]
 		}
 	}
-	key, signing, endorsement, err := types.ParseAdminKey(rest)
-	if err != nil {
+	key, signing, endorsement, err := types.ParseAdminKey(rest, v)
+	// An older juist's key parses at the schema before the cut-over alone.
+	if _, _, _, oldErr := types.ParseAdminKey(rest, types.SchemaNewKeys); err != nil && oldErr != nil {
 		return types.AdminKey{}, fmt.Errorf("--admin %q: %w", name, err)
 	}
 	if signing == nil {
-		return types.AdminKey{}, fmt.Errorf("--admin %q: key is from an older juist, without a signing key; make a new one with juist admins new", name)
+		return types.AdminKey{}, fmt.Errorf("--admin %q: key is from an older juist; make a new one with juist admins new", name)
 	}
 	if votes == 0 || votes > types.MaxVotes {
 		return types.AdminKey{}, fmt.Errorf("--admin %q: votes must be from 1 to %d", name, types.MaxVotes)
@@ -512,11 +522,7 @@ func hostNetsOverlapping(p netip.Prefix, own ...netip.Addr) []string {
 			continue
 		}
 		for _, addr := range addrs {
-			ipn, ok := addr.(*net.IPNet)
-			if !ok {
-				continue
-			}
-			if pfx, ok := netipx.FromStdIPNet(ipn); ok && pfx.Masked().Overlaps(p) && !slices.Contains(own, pfx.Addr()) {
+			if pfx, ok := underlay.Prefix(addr); ok && pfx.Masked().Overlaps(p) && !slices.Contains(own, pfx.Addr()) {
 				out = append(out, fmt.Sprintf("%v on %s", pfx.Masked(), ifi.Name))
 			}
 		}

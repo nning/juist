@@ -540,7 +540,7 @@ func TestAFileIsHandedOnByItsSigner(t *testing.T) {
 	if got := own.handedOn(auth.State(), &aum); !got.IsZero() {
 		t.Errorf("alice's own file is handed on by %v", got)
 	}
-	aum.Signatures[0].PQ[0] ^= 1
+	*aum.Signatures[0].PQ = flipped(*aum.Signatures[0].PQ)
 	if got := bob.handedOn(auth.State(), &aum); !got.IsZero() {
 		t.Errorf("a forged signature made %v the proposer", got)
 	}
@@ -556,4 +556,12 @@ func TestTheExitRoleByName(t *testing.T) {
 	if got := describeRoles([]types.Role{types.RoleExit}); got != "exit" {
 		t.Errorf("the role reads %q", got)
 	}
+}
+
+// flipped is sig with its first bit flipped.
+func flipped(sig types.PQSig) types.PQSig {
+	b := sig.Bytes()
+	b[0] ^= 1
+	out, _ := types.NewPQSig(b)
+	return out
 }

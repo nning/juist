@@ -84,7 +84,10 @@ func TestDisableCarriesNoSignature(t *testing.T) {
 	if err := h.sign(&aum, h.admins[0]); err == nil {
 		t.Fatal("a disable record was signed")
 	}
-	sig := types.Signature{KeyID: h.admins[0].Public(), PQ: &types.PQSig{1}}
+	raw := make([]byte, types.PQSigSize44)
+	raw[0] = 1
+	pq, _ := types.NewPQSig(raw)
+	sig := types.Signature{KeyID: h.admins[0].Public(), PQ: &pq}
 	aum.Signatures = []types.Signature{sig}
 	h.mustReject("a signed disable record", RuleMalformed, aum)
 	b, err := aum.Encode()

@@ -145,7 +145,7 @@ func (a *app) inviteHere(ctx context.Context, auth *log.Authority, adm *admitter
 		return err
 	}
 	inv := h.Invite()
-	a.announceInvite(auth.State().Network(), inv.Code().String(), inv.Link().WithAdmin(adm.key.Public(), new(adm.key.SigningKey())), h.Port(), o)
+	a.announceInvite(auth.State().Network(), inv.Code().String(), inv.Link().WithAdmin(adm.key.Public(), new(adm.key.SigningKeyAt(auth.State().Schema()))), h.Port(), o)
 	chain := func() ([]types.AUM, [][]byte, [][]byte, error) {
 		records, err := a.node.chain()
 		return records, nil, nil, err
@@ -164,7 +164,7 @@ func (a *app) inviteThroughDaemon(ctx context.Context, d *daemonNode, auth *log.
 		Port: uint16(o.port), LAN: o.lan, DHT: o.dht, Expires: expires}}
 	network := auth.State().Network()
 	conv := &govern.Invite{
-		Key: adm.key.Public(), Signing: adm.key.SigningKey(),
+		Key: adm.key.Public(), Signing: adm.key.SigningKeyAt(auth.State().Schema()),
 		Announce: func(code enroll.Code, link enroll.Link, port uint16) {
 			a.announceInvite(network, code.String(), link, port, o)
 		},
@@ -364,7 +364,7 @@ func (m *admitter) Admit(ctx context.Context, req *enroll.JoinRequest, wait func
 	if !ok || !sameKeys(cur, req) {
 		return "", nil, errors.New("the log lists the device with other keys")
 	}
-	admission, err := enroll.SignAdmission(m.key, auth.State().GenesisHash(), auth.Head(), id)
+	admission, err := enroll.SignAdmission(m.key, auth.State().GenesisHash(), auth.State().Schema(), auth.Head(), id)
 	if err != nil {
 		return "", nil, err
 	}
@@ -402,7 +402,7 @@ func (m *admitter) addNode(ctx context.Context, auth *log.Authority, req *enroll
 	wait func(votes, quorum uint32) error) (err error) {
 	a, o, state := m.a, m.o, auth.State()
 	name := uniqueName(state, cmp.Or(o.name, memberName(req.Name)))
-	rec := req.NodeRecord(name)
+	rec := req.NodeRecord(name, state.Schema())
 	history, err := a.addressHistory()
 	if err != nil {
 		return err

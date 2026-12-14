@@ -2,6 +2,7 @@ package types
 
 import (
 	"bytes"
+	"crypto/hpke"
 	"net/netip"
 	"strings"
 	"testing"
@@ -24,7 +25,7 @@ func testAUM(t *testing.T) (AUM, PrivateIdentity) {
 		EpochCommit: EpochCommit([]byte("secret")),
 		Disablement: []Hash{DisablementCommit(bytes.Repeat([]byte{1}, DisablementSecretSize))},
 		Admins: []AdminKey{{Public: admin.Public(), Votes: 1, Name: "root",
-			Signing: new(admin.SigningKey()), Endorsement: admin.Endorsement()}},
+			Signing: new(admin.SigningKey87()), Endorsement: admin.Endorsement(CurrentSchema)}},
 		Nodes: []NodeRecord{{
 			Identity:  node.Public(),
 			Name:      "laptop",
@@ -35,9 +36,11 @@ func testAUM(t *testing.T) (AUM, PrivateIdentity) {
 			Roles:     []Role{RoleAdmin, RoleExit},
 			Routes:    []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0"), netip.MustParsePrefix("10.0.0.0/8")},
 			Expiry:    1 << 40,
-			Signing:   new(node.SigningKey()),
+			Signing:   new(node.SigningKey87()),
+			Hybrid:    new(mustHybrid(t)),
 		}},
-		EpochWraps: []EpochWrap{{Recipient: node.Public(), Sealed: bytes.Repeat([]byte{4}, SealedSecretSize)}},
+		EpochWraps: []EpochWrap{{Recipient: node.Public(), Sealed: bytes.Repeat([]byte{4}, SealedSecretSize1024)}},
+		EpochSuite: SuiteHybridP384MLKEM1024,
 	}
 	a := AUM{Kind: KindGenesis, State: &snap}
 	if err := a.Sign(admin); err != nil {
@@ -47,6 +50,18 @@ func testAUM(t *testing.T) (AUM, PrivateIdentity) {
 		t.Fatalf("StaticValidate on a record built to be valid: %v", err)
 	}
 	return a, admin
+}
+
+// mustHybrid is a fresh MLKEM1024-P384 public key.
+func mustHybrid(t testing.TB) HybridKey {
+	t.Helper()
+	priv, err := hpke.MLKEM1024P384().GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var k HybridKey
+	copy(k[:], priv.PublicKey().Bytes())
+	return k
 }
 
 func mustIdentity(t *testing.T) PrivateIdentity {
@@ -107,8 +122,8 @@ func TestSchemaUsesByteStrings(t *testing.T) {
 	}
 	// A 1184-byte ML-KEM key encoded as a CBOR array of integers would be
 	// well over 1184 bytes on its own; catch that shape change by size.
-	if len(b) > 8192 {
-		t.Errorf("encoding is %d bytes; expected roughly 7.7 KiB, so some field is not a byte string", len(b))
+	if len(b) > 16384 {
+		t.Errorf("encoding is %d bytes; expected roughly 14.5 KiB, so some field is not a byte string", len(b))
 	}
 }
 
@@ -291,7 +306,7 @@ func TestSigHashExcludesSignatures(t *testing.T) {
 	if a.SigHash() != before {
 		t.Error("adding a signature changed the signing hash")
 	}
-	if !a.VerifySignature(second.Public(), new(second.SigningKey())) {
+	if !a.VerifySignature(second.Public(), new(second.SigningKey87())) {
 		t.Error("signature added second does not verify")
 	}
 	stripped := AUM{Kind: KindGenesis, State: a.State}
@@ -330,7 +345,7 @@ func TestHashLabelsAreDistinct(t *testing.T) {
 // two nodes disagreeing about who is a member.
 func TestUnknownEpochSuiteRejected(t *testing.T) {
 	a, admin := testAUM(t)
-	a.State.EpochSuite = 1
+	a.State.EpochSuite = 2
 	a.Signatures = nil
 	if err := a.Sign(admin); err != nil {
 		t.Fatalf("signing: %v", err)
@@ -343,7 +358,7 @@ func TestUnknownEpochSuiteRejected(t *testing.T) {
 	bump := AUM{Kind: KindEpochBump, Prev: &prev, Epoch: &EpochRecord{
 		Epoch:  2,
 		Commit: EpochCommit([]byte("secret")),
-		Suite:  1,
+		Suite:  2,
 	}}
 	if err := bump.Sign(admin); err != nil {
 		t.Fatalf("signing: %v", err)
@@ -434,7 +449,7 @@ func TestSnapshotSchemaRoundTrips(t *testing.T) {
 func TestAStateBelowTheMinimumSchemaIsRefused(t *testing.T) {
 	a, _ := testAUM(t)
 	a.State.Schema = MinSchema - 1
-	if err := a.State.StaticValidate(true); err == nil || !strings.Contains(err.Error(), "reads schema 18") {
+	if err := a.State.StaticValidate(true); err == nil || !strings.Contains(err.Error(), "reads schema 25") {
 		t.Fatalf("a state at %v: %v", a.State.Schema, err)
 	}
 }

@@ -202,7 +202,7 @@ func Join(ctx context.Context, o Options) (*Result, error) {
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return nil, err
 	}
-	req, err := enroll.NewJoinRequest(ch, o.Name, o.Keys.Identity, o.Keys.Public, nonce)
+	req, err := enroll.NewJoinRequest(ch, o.Name, o.Keys.Identity, o.Keys.PublicAt(types.SchemaMLDSA87), nonce)
 	if err != nil {
 		return nil, err
 	}

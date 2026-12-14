@@ -13,12 +13,13 @@ import (
 )
 
 type member struct {
-	priv  types.PrivateIdentity
-	side  Side
-	keys  *secrets.PrivateKeys
-	mlkem types.MLKEMKey
-	store *Store
-	epoch uint64
+	priv   types.PrivateIdentity
+	side   Side
+	keys   *secrets.PrivateKeys
+	mlkem  types.MLKEMKey
+	hybrid types.HybridKey
+	store  *Store
+	epoch  uint64
 
 	// build is the schema its build announces: one before SchemaPairFS
 	// runs the older exchange whatever its peer announces. schema is the
@@ -42,7 +43,7 @@ func newMember(t testing.TB, group secrets.Secret, epochs ...uint64) *member {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := &member{priv: priv, keys: keys, mlkem: mk, store: NewStore(), build: types.CurrentSchema,
+	m := &member{priv: priv, keys: keys, mlkem: mk, hybrid: keys.Hybrid(), store: NewStore(), build: types.CurrentSchema,
 		schema: types.SchemaPairFS - 1}
 	m.side.ID = priv.Public()
 	rand.Read(m.side.WG[:])
@@ -55,16 +56,16 @@ func newMember(t testing.TB, group secrets.Secret, epochs ...uint64) *member {
 
 // env is m's view of its pair with peer.
 func (m *member) env(peer *member) *Env {
-	return &Env{Network: network, Self: m.side, Peer: peer.side, PeerMLKEM: peer.mlkem,
+	return &Env{Network: network, Self: m.side, Peer: peer.side, PeerMLKEM: peer.mlkem, PeerHybrid: &peer.hybrid,
 		PeerStore: peer.store.ID(), Epoch: min(m.epoch, peer.epoch), PeerSchema: min(peer.build, m.build), Schema: m.schema,
-		Decap: m.keys.Decapsulate}
+		Decap: m.keys.Decapsulate, Hybrid: m.keys.HPKE()}
 }
 
 // send is m's signed message to peer, through the wire's encoding.
 func (m *member) send(t *testing.T, peer *member) Msg {
 	t.Helper()
 	msg := m.store.Outgoing(m.env(peer))
-	if err := msg.Sign(m.priv, network); err != nil {
+	if err := msg.Sign(m.priv, network, m.schema); err != nil {
 		t.Fatal(err)
 	}
 	b, err := encMode.Marshal(&msg)
@@ -79,7 +80,7 @@ func (m *member) send(t *testing.T, peer *member) Msg {
 
 func (m *member) take(t *testing.T, from *member, msg Msg) bool {
 	t.Helper()
-	if err := msg.Verify(network, new(from.priv.SigningKey())); err != nil {
+	if err := msg.Verify(network, new(from.priv.SigningKeyAt(from.schema))); err != nil {
 		t.Fatal(err)
 	}
 	changed, err := m.store.Take(m.env(from), &msg)
@@ -179,7 +180,7 @@ func TestAThirdMemberCannotDeriveThePairKey(t *testing.T) {
 	g := Group(seed, 1, l.side.WG, f.side.WG)
 	sl, _ := third.keys.Decapsulate(offer.CT)
 	sf, _ := third.keys.Decapsulate(answer.CT)
-	if derive(network, l.side.WG, f.side.WG, 1, 1, g, sl, offer.CT, offer.EK, sf, answer.CT) == want || g == want {
+	if deriveMLKEM(network, l.side.WG, f.side.WG, 1, 1, g, sl, offer.CT, offer.EK, sf, answer.CT) == want || g == want {
 		t.Fatal("a third member derived the pair key")
 	}
 	for _, m := range []Msg{offer, answer, commit} {
@@ -429,7 +430,7 @@ func TestAMessageIsBoundToItsSenderAndNetwork(t *testing.T) {
 	group, _ := secrets.NewSecret()
 	l, f := pair(t, group, 1)
 	m := l.send(t, f)
-	key := l.priv.SigningKey()
+	key := l.priv.SigningKeyAt(l.schema)
 	if err := m.Verify(types.Hash{8}, &key); err == nil {
 		t.Error("a message verified for another network")
 	}
@@ -561,9 +562,9 @@ func TestAStaleFollowerMessageStartsNothing(t *testing.T) {
 func TestAMessageSignedByEd25519AloneIsRefused(t *testing.T) {
 	group, _ := secrets.NewSecret()
 	a, b := newMember(t, group, 1), newMember(t, group, 1)
-	key := a.priv.SigningKey()
+	key := a.priv.SigningKey87()
 	msg := a.store.Outgoing(a.env(b))
-	if err := msg.Sign(a.priv, network); err != nil {
+	if err := msg.Sign(a.priv, network, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := msg.Verify(network, &key); err != nil {
@@ -572,11 +573,11 @@ func TestAMessageSignedByEd25519AloneIsRefused(t *testing.T) {
 	if err := msg.Verify(network, nil); err == nil {
 		t.Fatal("a message verified against no signing key")
 	}
-	other := b.priv.SigningKey()
+	other := b.priv.SigningKey87()
 	if err := msg.Verify(network, &other); err == nil {
 		t.Fatal("a message verified against another member's signing key")
 	}
-	msg.MLDSA = nil
+	msg.MLDSA, msg.MLDSA87 = nil, nil
 	if err := msg.Verify(network, &key); err == nil {
 		t.Fatal("a message signed by Ed25519 alone verified")
 	}

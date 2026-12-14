@@ -31,6 +31,7 @@ func (a *logAdapter) View() (gossip.View, error) {
 		Network: state.GenesisHash(),
 		Head:    state.Head(),
 		Epoch:   state.Epoch(),
+		Schema:  state.Schema(),
 		Anchor:  d.authority.Anchor(),
 		Have:    have,
 	}, nil
@@ -117,15 +118,10 @@ func (a *logAdapter) Missing(have []types.Hash, anchor types.Hash) ([]types.AUM,
 		return nil, err
 	}
 	out := make([]types.AUM, 0, gossip.MaxRecordsPerFrame)
-	queue := []types.Hash{anchor}
-	// The anchor stands for its content; a build that predates the schema
-	// refuses a copy of it, and with it the whole batch.
-	if d.authority.State().Schema() >= types.SchemaContentForkChoice {
-		copies, err := d.authority.Copies(anchor)
-		if err != nil {
-			return nil, err
-		}
-		queue = copies
+	// The anchor stands for its content, so each copy of it is a start.
+	queue, err := d.authority.Copies(anchor)
+	if err != nil {
+		return nil, err
 	}
 	held, err := d.heldBy(have, queue)
 	if err != nil {

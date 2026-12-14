@@ -97,7 +97,7 @@ func createWith(t *testing.T, name string, v4 netip.Prefix, others []types.NodeR
 		addr = addr.Next()
 		a := addr
 		recs = append(recs, types.NodeRecord{Identity: self.Identity, Name: fmt.Sprintf("phone%d", i), WireGuard: self.Keys.WireGuard,
-			X25519: self.Keys.X25519, MLKEM: self.Keys.MLKEM, Signing: self.Signing, V4: &a})
+			X25519: self.Keys.X25519, MLKEM: self.Keys.MLKEM, Signing: self.Signing87, Hybrid: self.Keys.Hybrid, V4: &a})
 	}
 	for _, o := range others {
 		addr = addr.Next()
@@ -106,12 +106,12 @@ func createWith(t *testing.T, name string, v4 netip.Prefix, others []types.NodeR
 		recs = append(recs, o)
 	}
 	var disable [32]byte
-	sealer := func(epoch uint64, members []types.NodeRecord) (*types.EpochRecord, error) {
-		_, r, err := secrets.NewEpoch(epoch, members)
+	sealer := func(epoch uint64, suite types.EpochSuite, members []types.NodeRecord) (*types.EpochRecord, error) {
+		_, r, err := secrets.NewEpoch(epoch, suite, members)
 		return r, err
 	}
 	g, err := log.Genesis(name, 1,
-		[]types.AdminKey{{Public: admin.Public(), Signing: new(admin.SigningKey()), Endorsement: admin.Endorsement(), Votes: 1, Name: "admin"}},
+		[]types.AdminKey{{Public: admin.Public(), Signing: new(admin.SigningKey87()), Endorsement: admin.Endorsement(types.CurrentSchema), Votes: 1, Name: "admin"}},
 		[]types.Hash{types.DisablementCommit(disable[:])}, recs, sealer)
 	if err != nil {
 		t.Fatal(err)
@@ -412,7 +412,7 @@ func otherDevice(t *testing.T, name string, names ...string) types.NodeRecord {
 	var wg types.WGKey
 	wg[0] = 1
 	return types.NodeRecord{Identity: id.Public(), Name: name, WireGuard: wg, X25519: x, MLKEM: m,
-		Signing: new(id.SigningKey()), Names: names}
+		Signing: new(id.SigningKey87()), Hybrid: new(priv.Hybrid()), Names: names}
 }
 
 // The app's public-names switch is `juist names on` and `off` for its slot:

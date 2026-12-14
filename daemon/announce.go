@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"fmt"
 	"net/netip"
 	"slices"
 	"time"
@@ -66,7 +67,7 @@ func (d *Daemon) announce(renew time.Duration) (gossip.Endpoint, bool) {
 		Epoch:      epoch,
 		PairStore:  store,
 		Schema:     types.CurrentSchema,
-		Rests:      d.rests && d.status.Schema >= types.SchemaRests,
+		Rests:      d.rests,
 	}
 	switch {
 	case d.sealing != nil && d.sealing.withheld:
@@ -79,8 +80,12 @@ func (d *Daemon) announce(renew time.Duration) (gossip.Endpoint, bool) {
 		}
 		e.Addrs, e.Sealed = nil, sealed
 	}
+	if d.logSchema == types.SchemaNewKeys {
+		e.NewKeys = d.newKeys()
+	}
 	now := d.now()
-	renewal := d.signed != nil && d.signed.SameAs(&e)
+	// Signed by the key of the schema it was signed at.
+	renewal := d.signed != nil && d.signed.SameAs(&e) && d.signedAt == d.logSchema
 	if d.announced != nil && renewal && now.Sub(d.announcedAt) < renew {
 		return *d.announced.Clone(), true
 	}
@@ -95,12 +100,55 @@ func (d *Daemon) announce(renew time.Duration) (gossip.Endpoint, bool) {
 		}
 	}
 	e.Seq = d.nextSeq()
-	if err := e.SignPQ(d.identity); err != nil {
+	if err := e.SignPQ(d.identity, d.logSchema); err != nil {
 		d.logf("daemon: signing this node's announcement: %v", err)
 		return gossip.Endpoint{}, false
 	}
-	d.announced, d.signed, d.announcedAt = &e, &e, now
+	d.announced, d.signed, d.signedAt, d.announcedAt = &e, &e, d.logSchema, now
 	return *e.Clone(), true
+}
+
+// newKeys are this device's keys for the cut-over, endorsed, as its
+// announcement names them; nil where they cannot be endorsed.
+func (d *Daemon) newKeys() *types.MemberKeys {
+	own := d.own.Load().recipient
+	hybrid := own.Hybrid()
+	cur, err := own.Recipient(types.SchemaNewKeys)
+	var e types.PQSig
+	if err == nil {
+		e, err = d.identity.EndorseNewKeys(&hybrid, &cur)
+	}
+	if err != nil {
+		d.logf("daemon: endorsing this device's new keys: %v", err)
+		return nil
+	}
+	return &types.MemberKeys{Identity: d.self, Signing: d.identity.SigningKey87(), Hybrid: hybrid, Endorsement: e}
+}
+
+// NewKeys are the members' keys for the cut-over: this device's own and
+// those other members' announcements name, each endorsed by the signing key
+// the log names. A member whose keys are not known is left out.
+func (d *Daemon) NewKeys() ([]types.MemberKeys, error) {
+	state, err := d.TrustedState()
+	if err != nil {
+		return nil, err
+	}
+	if state.Schema() != types.SchemaNewKeys {
+		return nil, fmt.Errorf("the network is at %v; members announce new keys at %v", state.Schema(), types.SchemaNewKeys)
+	}
+	var out []types.MemberKeys
+	for _, n := range state.Nodes() {
+		var k *types.MemberKeys
+		if n.Identity == d.self {
+			k = d.newKeys()
+		} else if e, ok := d.endpoints.Get(n.Identity); ok && !e.HintAlone() {
+			k = e.NewKeys
+		}
+		if k != nil && k.EndorsedFor(&n) {
+			out = append(out, *k)
+		}
+	}
+	return out, nil
 }
 
 // nextSeq returns a strictly increasing sequence number, seeded from the
@@ -119,7 +167,8 @@ func (d *Daemon) ownEchoed(e gossip.Endpoint) {
 	d.mu.Lock()
 	behind := e.Seq >= d.seq && (d.signed == nil || !d.signed.SameAs(&e))
 	d.mu.Unlock()
-	if key := d.identity.SigningKey(); !behind || e.Verify() != nil || e.VerifyPQ(&key) != nil {
+	k44, k87 := d.identity.SigningKey44(), d.identity.SigningKey87()
+	if !behind || e.Verify() != nil || e.VerifyPQ(&k44) != nil && e.VerifyPQ(&k87) != nil {
 		return
 	}
 	d.mu.Lock()

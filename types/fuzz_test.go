@@ -2,6 +2,7 @@ package types
 
 import (
 	"bytes"
+	"crypto/hpke"
 	"net/netip"
 	"strings"
 	"testing"
@@ -81,9 +82,9 @@ func FuzzDecodeLease(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
-	key := priv.SigningKey()
+	key := priv.SigningKey87()
 	l := Lease{Network: Hash{1}, Head: Hash{2}, Issued: 1000}
-	if err := l.Sign(priv); err != nil {
+	if err := l.Sign(priv, CurrentSchema); err != nil {
 		f.Fatal(err)
 	}
 	ed := l
@@ -105,7 +106,7 @@ func FuzzDecodeLease(f *testing.F) {
 				refusedCleanly(t, err)
 				return
 			}
-			if err := l.Sign(priv); err != nil {
+			if err := l.Sign(priv, CurrentSchema); err != nil {
 				t.Fatal(err)
 			}
 			if data, err = l.Encode(); err != nil {
@@ -171,7 +172,17 @@ func corpusSeeds(t interface{ Fatalf(string, ...any) }) [][]byte {
 		t.Fatalf("generating identity: %v", err)
 	}
 	v4 := netip.MustParseAddr("100.64.0.1")
-	nodeKey := node.SigningKey()
+	nodeKey := node.SigningKey87()
+	hpkeKey, err := hpke.MLKEM1024P384().GenerateKey()
+	if err != nil {
+		t.Fatalf("generating a recipient key: %v", err)
+	}
+	var hybrid HybridKey
+	copy(hybrid[:], hpkeKey.PublicKey().Bytes())
+	endorsed, err := node.EndorseNewKeys(&hybrid, &RecipientKey{X25519: X25519Key{2}, MLKEM: MLKEMKey{3}})
+	if err != nil {
+		t.Fatalf("endorsing new keys: %v", err)
+	}
 	rec := NodeRecord{
 		Identity:  node.Public(),
 		Name:      "n",
@@ -183,11 +194,13 @@ func corpusSeeds(t interface{ Fatalf(string, ...any) }) [][]byte {
 		Routes:    []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0")},
 		Expiry:    99,
 		Signing:   &nodeKey,
+		Hybrid:    &hybrid,
 	}
 	epoch := &EpochRecord{
 		Epoch:  2,
 		Commit: EpochCommit([]byte("s")),
-		Wraps:  []EpochWrap{{Recipient: node.Public(), Sealed: bytes.Repeat([]byte{7}, SealedSecretSize)}},
+		Wraps:  []EpochWrap{{Recipient: node.Public(), Sealed: bytes.Repeat([]byte{7}, SealedSecretSize1024)}},
+		Suite:  SuiteHybridP384MLKEM1024,
 	}
 	snap := &Snapshot{
 		Schema:      CurrentSchema,
@@ -196,7 +209,8 @@ func corpusSeeds(t interface{ Fatalf(string, ...any) }) [][]byte {
 		Epoch:       1,
 		EpochCommit: EpochCommit([]byte("g")),
 		Disablement: []Hash{DisablementCommit(bytes.Repeat([]byte{2}, DisablementSecretSize))},
-		Admins:      []AdminKey{{Public: priv.Public(), Votes: 1, Signing: new(priv.SigningKey()), Endorsement: priv.Endorsement()}},
+		Admins:      []AdminKey{{Public: priv.Public(), Votes: 1, Signing: new(priv.SigningKey87()), Endorsement: priv.Endorsement(CurrentSchema)}},
+		EpochSuite:  SuiteHybridP384MLKEM1024,
 	}
 	parent := Hash{1, 2, 3}
 	id := node.Public()
@@ -231,7 +245,7 @@ func corpusSeeds(t interface{ Fatalf(string, ...any) }) [][]byte {
 	policySnap.Policy = seedPolicy(moved.Identity)
 	freshAdmin := func(holder string, needed uint32) *AdminKey {
 		return &AdminKey{Public: freshPub, Votes: 3, Holder: holder, Needed: needed,
-			Signing: new(fresh.SigningKey()), Endorsement: fresh.Endorsement()}
+			Signing: new(fresh.SigningKey87()), Endorsement: fresh.Endorsement(CurrentSchema)}
 	}
 
 	records := []AUM{
@@ -243,7 +257,7 @@ func corpusSeeds(t interface{ Fatalf(string, ...any) }) [][]byte {
 		{Kind: KindRotateNodeKey, Prev: &parent, Subject: &id,
 			Keys: &NodeKeys{WireGuard: WGKey{4}, X25519: X25519Key{5}, MLKEM: MLKEMKey{6}}, Epoch: epoch},
 		{Kind: KindRotateIdentity, Prev: &parent, Subject: &id, NewIdentity: &freshPub,
-			NewSigning: new(fresh.SigningKey()), Epoch: epoch},
+			NewSigning: new(fresh.SigningKey87()), Epoch: epoch},
 		{Kind: KindAddAdminKey, Prev: &parent, Admin: freshAdmin("", 0)},
 		{Kind: KindRemoveAdminKey, Prev: &parent, Subject: &id},
 		{Kind: KindSetQuorum, Prev: &parent, Quorum: &quorum},
@@ -273,10 +287,12 @@ func corpusSeeds(t interface{ Fatalf(string, ...any) }) [][]byte {
 		{Kind: KindDisable, Prev: &parent, Secret: &DisablementSecret{2}},
 		{Kind: KindSetPolicy, Prev: &parent, Policy: seedPolicy(id)},
 		{Kind: KindSetPublicDERP, Prev: &parent, PublicDERP: &PublicDERP{Tailscale: true}},
+		{Kind: KindCutOver, Prev: &parent, Epoch: epoch, CutOver: &CutOverKeys{Members: []MemberKeys{{
+			Identity: id, Signing: nodeKey, Hybrid: hybrid, Endorsement: endorsed}}}},
 	}
 	// An identity rotation signed by the identity rotated to.
 	rotated := AUM{Kind: KindRotateIdentity, Prev: &parent, Subject: &id, NewIdentity: &freshPub,
-		NewSigning: new(fresh.SigningKey()), Epoch: epoch}
+		NewSigning: new(fresh.SigningKey87()), Epoch: epoch}
 	if err := rotated.Sign(fresh); err != nil {
 		t.Fatalf("signing seed %v: %v", rotated.Kind, err)
 	}

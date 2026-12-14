@@ -591,8 +591,11 @@ type Daemon struct {
 	sole        soleState
 	hostRouting hostRoutingState
 
-	announced   *gossip.Endpoint // nil when it is to be rebuilt
-	signed      *gossip.Endpoint // the last one signed, which announced renews
+	announced *gossip.Endpoint // nil when it is to be rebuilt
+	signed    *gossip.Endpoint // the last one signed, which announced renews
+	signedAt  types.SchemaVersion
+	// logSchema is the log's schema as last read, which this node signs at.
+	logSchema   types.SchemaVersion
 	announcedAt time.Time
 	seq         uint64
 
@@ -1219,12 +1222,12 @@ func (d *Daemon) announceSoon() {
 	}
 }
 
-// seenAlone reports whether the network is at the schema whose hellos say
-// what they hold.
+// seenAlone reports whether this device is in a network, every one of which
+// says in a hello what it holds.
 func (d *Daemon) seenAlone() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.status.Schema >= types.SchemaSeen
+	return d.status.Schema >= types.MinSchema
 }
 
 // relayRecords passes on log records a session brought, to every member:

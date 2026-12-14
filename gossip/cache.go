@@ -13,7 +13,7 @@ import (
 // holds a full network plus announcements for subjects this node has not yet
 // learned from the log. Past the bound, a member's announcement displaces a
 // non-member's and everything else is refused.
-const maxCachedEndpoints = 2 * types.MaxNodes
+const maxCachedEndpoints = 2 * types.MaxNodesBelow87
 
 // maxHintAhead bounds how far past now a hint may number itself: its author
 // numbers by its clock, and a forger's number far ahead would pin it.
@@ -130,7 +130,7 @@ func (c *Cache) tooFarAheadLocked(e *Endpoint) bool {
 // preshared key's epoch and store, and that it rests.
 func asHint(e Endpoint) Endpoint {
 	h := *e.Clone()
-	h.MLDSA = nil
+	h.MLDSA, h.MLDSA87, h.NewKeys = nil, nil, nil
 	h.Exit, h.Subnets, h.DNS, h.Published, h.Share = false, false, 0, false, nil
 	h.Relay, h.NoV4, h.Epoch, h.PairStore, h.Rests = nil, false, 0, 0, false
 	h.hint = true
@@ -299,7 +299,7 @@ func (c *Cache) getLocked(id types.Identity) (Endpoint, bool) {
 		// and a forged store makes this node drop the pair's key.
 		out := *e.Clone()
 		out.Seq, out.Addrs, out.Sealed, out.GossipPort, out.HomeRelay = h.Seq, slices.Clone(h.Addrs), slices.Clone(h.Sealed), h.GossipPort, h.HomeRelay
-		out.MLDSA = nil // what it signed is not this
+		out.MLDSA, out.MLDSA87 = nil, nil // what they signed is not this
 		return out, true
 	case full:
 		return *e.Clone(), true

@@ -36,8 +36,8 @@ func TestTheBuilderWritesNoRecordAnEarlierBuildAloneWould(t *testing.T) {
 	h := newHarness(t, 1, 1)
 	alpha, bravo := h.addNode("alpha"), h.addNode("bravo")
 	// Sealed to the members' keys as they are, as a rotation's approver does.
-	stale := func(epoch uint64, _ []types.NodeRecord) (*types.EpochRecord, error) {
-		return h.sealer()(epoch, h.auth.State().Nodes())
+	stale := func(epoch uint64, suite types.EpochSuite, _ []types.NodeRecord) (*types.EpochRecord, error) {
+		return h.sealer()(epoch, suite, h.auth.State().Nodes())
 	}
 	var badMLKEM types.MLKEMKey
 	for i := range badMLKEM {
@@ -48,7 +48,7 @@ func TestTheBuilderWritesNoRecordAnEarlierBuildAloneWould(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := types.AdminKey{Public: admin.Public(), Votes: 1, Name: "x\u00ady",
-		Signing: new(admin.SigningKey()), Endorsement: admin.Endorsement()}
+		Signing: new(admin.SigningKey87()), Endorsement: admin.Endorsement(types.CurrentSchema)}
 	b := h.auth.Builder()
 	for what, build := range map[string]func() (types.AUM, error){
 		"a member named so": func() (types.AUM, error) { return b.AddNode(h.newNode("caf\u00ade"), h.sealer()) },
@@ -62,14 +62,14 @@ func TestTheBuilderWritesNoRecordAnEarlierBuildAloneWould(t *testing.T) {
 		},
 		"a small-order X25519 key": func() (types.AUM, error) {
 			return b.RotateNodeKey(alpha.Identity, types.NodeKeys{WireGuard: alpha.WireGuard, X25519: types.X25519Key{1},
-				MLKEM: alpha.MLKEM}, stale)
+				MLKEM: alpha.MLKEM, Hybrid: alpha.Hybrid}, stale)
 		},
 		"an ML-KEM key no encapsulation key": func() (types.AUM, error) {
 			return b.RotateNodeKey(alpha.Identity, types.NodeKeys{WireGuard: alpha.WireGuard, X25519: alpha.X25519,
-				MLKEM: badMLKEM}, stale)
+				MLKEM: badMLKEM, Hybrid: alpha.Hybrid}, stale)
 		},
 		"an admin's encryption key": func() (types.AUM, error) {
-			return b.SetAdminRecipient(h.admins[0].Public(), types.RecipientKey{X25519: types.X25519Key{1}, MLKEM: alpha.MLKEM})
+			return b.SetAdminRecipient(h.admins[0].Public(), types.RecipientKey{X25519: types.X25519Key{1}, MLKEM: alpha.MLKEM, Hybrid: alpha.Hybrid})
 		},
 		"a test of a member by an exit node": func() (types.AUM, error) {
 			return b.SetPolicy(&types.Policy{Tests: []types.PolicyTest{{From: alpha.Identity,

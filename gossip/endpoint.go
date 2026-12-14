@@ -202,14 +202,19 @@ type Endpoint struct {
 	Schema types.SchemaVersion `cbor:"17,keyasint,omitempty"`
 
 	// Rests says the node saves battery, as a phone does: its peers check
-	// it quietly and leave log sync to it. Announced from
-	// [types.SchemaRests] on.
+	// it quietly and leave log sync to it.
 	Rests bool `cbor:"19,keyasint,omitempty"`
 
 	// MLDSA is the author's ML-DSA signature over what Sig covers. An
 	// announcement without one, as discovery carries it, is a hint
 	// ([Cache.Add]). CBOR key 18 held a signing key claimed at schema 17.
-	MLDSA *types.PQSig `cbor:"22,keyasint,omitempty"`
+	MLDSA   *types.PQSig `cbor:"22,keyasint,omitempty"`
+	MLDSA87 *types.PQSig `cbor:"21,keyasint,omitempty"`
+
+	// NewKeys are, in a network at [types.SchemaNewKeys], the node's keys
+	// for the cut-over. Their endorsement vouches for them, so no signature
+	// covers them and a hint drops them.
+	NewKeys *types.MemberKeys `cbor:"20,keyasint,omitempty"`
 
 	// Sig is the author's signature over the rest of the record. CBOR key 23
 	// for the same reason [types.AUM] uses it: the highest key that still
@@ -232,7 +237,7 @@ func (e *Endpoint) SameAs(o *Endpoint) bool {
 		e.Subnets == o.Subnets && e.DNS == o.DNS && e.NoV4 == o.NoV4 && e.Published == o.Published &&
 		(e.Share == nil) == (o.Share == nil) && (e.Share == nil || *e.Share == *o.Share) &&
 		bytes.Equal(e.Sealed, o.Sealed) && e.Epoch == o.Epoch && e.PairStore == o.PairStore && e.Schema == o.Schema &&
-		e.Rests == o.Rests
+		e.Rests == o.Rests && (e.NewKeys == nil) == (o.NewKeys == nil)
 }
 
 // SameAsBut reports whether two announcements say the same but where their
@@ -269,16 +274,21 @@ func (e *Endpoint) label() string          { return types.LabelEndpoint }
 func (e *Endpoint) describe() string       { return "endpoint record for " + e.Identity.ShortString() }
 func (e *Endpoint) unsigned() any {
 	u := *e
-	u.Sig, u.MLDSA = types.Sig{}, nil
+	u.Sig, u.MLDSA, u.MLDSA87, u.NewKeys = types.Sig{}, nil, nil, nil
 	return &u
 }
-func (e *Endpoint) sigs() (*types.Sig, **types.PQSig) { return &e.Sig, &e.MLDSA }
+func (e *Endpoint) sigs() (*types.Sig, **types.PQSig, **types.PQSig) {
+	return &e.Sig, &e.MLDSA, &e.MLDSA87
+}
 
 // Sign fills in the record's signature, by the key the record names.
 func (e *Endpoint) Sign(priv types.PrivateIdentity) error { return sign(e, priv) }
 
-// SignPQ is [Endpoint.Sign], adding the ML-DSA signature members require.
-func (e *Endpoint) SignPQ(priv types.PrivateIdentity) error { return signPQ(e, priv) }
+// SignPQ is [Endpoint.Sign], adding the ML-DSA signatures members of a
+// network at schema v require.
+func (e *Endpoint) SignPQ(priv types.PrivateIdentity, v types.SchemaVersion) error {
+	return signPQ(e, priv, v)
+}
 
 // Verify checks the record's shape and its Ed25519 signature, which makes it
 // a hint; [Endpoint.VerifyPQ] makes it more.
@@ -292,7 +302,7 @@ func (e *Endpoint) VerifyPQ(key *types.SigningKey) error { return verifyPQ(e, ke
 // signature. Its Ed25519 signature still verifies.
 func (e *Endpoint) Hint() Endpoint {
 	h := *e.Clone()
-	h.MLDSA = nil
+	h.MLDSA, h.MLDSA87, h.NewKeys = nil, nil, nil
 	return h
 }
 
@@ -334,8 +344,17 @@ func (e *Endpoint) StaticValidate() error {
 	if e.Share != nil && (e.Share.Port == 0 || e.Share.Until <= 0) {
 		return fmt.Errorf("gossip: endpoint record for %v shares with no port or end", e.Identity.ShortString())
 	}
-	if e.MLDSA != nil && e.MLDSA.IsZero() {
-		return fmt.Errorf("gossip: endpoint record for %v carries a zero ML-DSA signature", e.Identity.ShortString())
+	if err := types.ValidateMsgSigs(e.MLDSA, e.MLDSA87); err != nil {
+		return fmt.Errorf("gossip: endpoint record for %v %w", e.Identity.ShortString(), err)
+	}
+	if k := e.NewKeys; k != nil {
+		if err := k.Validate(); err != nil {
+			return fmt.Errorf("gossip: endpoint record for %v: %w", e.Identity.ShortString(), err)
+		}
+		if k.Identity != e.Identity {
+			return fmt.Errorf("gossip: endpoint record for %v names new keys for %v", e.Identity.ShortString(),
+				k.Identity.ShortString())
+		}
 	}
 	if e.Relay != nil {
 		if err := e.Relay.validate(); err != nil {
@@ -443,8 +462,13 @@ func (e *Endpoint) Clone() *Endpoint {
 		out.Relay = e.Relay.Clone()
 	}
 	if e.MLDSA != nil {
-		pq := *e.MLDSA
-		out.MLDSA = &pq
+		out.MLDSA = new(*e.MLDSA)
+	}
+	if e.MLDSA87 != nil {
+		out.MLDSA87 = new(*e.MLDSA87)
+	}
+	if e.NewKeys != nil {
+		out.NewKeys = new(*e.NewKeys)
 	}
 	return &out
 }
@@ -486,9 +510,9 @@ func DecodeCachedEndpoints(b []byte, out *[]Endpoint, keys *[]AddrKey) (err erro
 	if err != nil {
 		return err
 	}
-	if len(held.Endpoints) > types.MaxNodes || len(held.Keys) > types.MaxNodes {
+	if len(held.Endpoints) > types.MaxNodesBelow87 || len(held.Keys) > types.MaxNodesBelow87 {
 		return fmt.Errorf("gossip: cached announcement set holds %d records and %d keys, over the %d limit",
-			len(held.Endpoints), len(held.Keys), types.MaxNodes)
+			len(held.Endpoints), len(held.Keys), types.MaxNodesBelow87)
 	}
 	*out = held.Endpoints
 	if keys != nil {

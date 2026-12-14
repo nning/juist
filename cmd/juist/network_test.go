@@ -293,41 +293,7 @@ func TestMovingADeviceAtOnce(t *testing.T) {
 	mustContain(t, c.mustRun("network", "renumber", "--finish"), "no old addresses to retire")
 }
 
-// Below schema 25, what is held is listed in address order, an old range once
-// for all it holds, and freeing it alone says so.
-func TestHeldAddressesRead(t *testing.T) {
-	t.Parallel()
-	c := newCLI(t)
-	c.genesisSchema = types.SchemaTakeRetired - 1
-	c.mustRun("create", "home", "--device", "laptop")
-	for _, name := range []string{"phone", "tv"} {
-		enrollDevice(t, c, name)
-	}
-	// A device keeps one old address: moved twice, it holds the second.
-	for _, move := range [][]string{{"phone", "198.18.4.10"}, {"phone", "198.18.4.20"}, {"tv", "198.18.4.9"},
-		{"tv", "198.18.4.21"}} {
-		c.mustRun("network", "renumber", move[0], move[1], "--finish", "--yes")
-	}
-	out := c.mustRun("network")
-	mustContain(t, out, "198.18.4.9 (old address of tv), 198.18.4.10 (old address of phone)",
-		"hint: to free them: juist network renumber --finish\n")
-	out, _ = c.answer("n", "network", "renumber", "--finish")
-	mustContain(t, out, "free 198.18.4.9 (tv), 198.18.4.10 (phone) now?")
-	if strings.Contains(out, "warning") {
-		t.Fatalf("freeing held addresses warns of a loss:\n%s", out)
-	}
-	mustContain(t, c.mustRun("network", "renumber", "--finish", "--yes"), "held addresses freed")
-
-	c.mustRun("network", "renumber", "10.7.0.0/24", "--for", "1s", "--yes")
-	advance(t, 2*time.Second)
-	out = c.mustRun("network")
-	mustContain(t, out, "198.18.4.0/22 (the old range)")
-	if strings.Contains(out, "old address)") {
-		t.Fatalf("an old range lists every address it holds:\n%s", out)
-	}
-}
-
-// From schema 25 an old address is free once its deadline passed: another
+// An old address is free once its deadline passed: another
 // device moves onto it, warned that devices not yet told still send there,
 // and nothing is held for --finish to free.
 func TestAnOldAddressIsFreeAfterItsDeadline(t *testing.T) {
@@ -352,41 +318,28 @@ func TestAnOldAddressIsFreeAfterItsDeadline(t *testing.T) {
 
 // A subnet over the range the network was renumbered from waits for its
 // deadline, and then takes it, warned that devices not yet told still send
-// there; below schema 25 it waits for --finish.
+// there.
 func TestASubnetTakesTheOldRange(t *testing.T) {
 	t.Parallel()
-	for _, schema := range []types.SchemaVersion{types.SchemaTakeRetired - 1, types.SchemaTakeRetired} {
-		c := newCLI(t)
-		c.genesisSchema = schema
-		c.mustRun("create", "home", "--device", "laptop")
-		enrollDevice(t, c, "phone")
-		c.mustRun("network", "renumber", "10.7.0.0/24", "--yes")
-		c.mustRun("network", "renumber", "--finish", "--yes")
-		c.mustRun("network", "renumber", "10.9.0.0/24", "--for", "1h", "--yes")
-		if _, err := c.run("subnet", "add", "phone", "10.7.0.0/24"); err == nil ||
-			!strings.Contains(err.Error(), "10.7.0.0/24 overlaps the old range 10.7.0.0/24, in use until") ||
-			!strings.Contains(err.Error(), "hint: to free it now: juist network renumber --finish") {
-			t.Fatalf("%v: a subnet over the old range before its deadline: %v", schema, err)
-		}
-		advance(t, 2*time.Hour)
-		if schema < types.SchemaTakeRetired {
-			if _, err := c.run("subnet", "add", "phone", "10.7.0.0/24"); err == nil ||
-				!strings.Contains(err.Error(), "hint: juist network renumber --finish frees it") {
-				t.Fatalf("%v: a subnet over the held old range: %v", schema, err)
-			}
-			continue
-		}
-		if out := c.mustRun("network"); strings.Contains(out, "Held") {
-			t.Fatalf("an old range past its deadline is held:\n%s", out)
-		}
-		// Past its deadline the range is free already; a plain --finish
-		// retires nothing more.
-		mustContain(t, c.mustRun("network", "renumber", "--finish", "--yes"), "no old addresses to retire")
-		mustContain(t, c.mustRun("subnet", "add", "phone", "10.7.0.0/24"),
-			"warning: 10.7.0.0/24 was the network's range; devices not yet told still send its traffic into the network")
-		if r, ok := openLog(t, c).State().V4Retiring(); ok {
-			t.Fatalf("the subnet left the old range %v retiring", r.Prefixes)
-		}
+	c := newCLI(t)
+	c.mustRun("create", "home", "--device", "laptop")
+	enrollDevice(t, c, "phone")
+	c.mustRun("network", "renumber", "10.7.0.0/24", "--yes")
+	c.mustRun("network", "renumber", "--finish", "--yes")
+	c.mustRun("network", "renumber", "10.9.0.0/24", "--for", "1h", "--yes")
+	if _, err := c.run("subnet", "add", "phone", "10.7.0.0/24"); err == nil ||
+		!strings.Contains(err.Error(), "10.7.0.0/24 overlaps the old range 10.7.0.0/24, in use until") ||
+		!strings.Contains(err.Error(), "hint: to free it now: juist network renumber --finish") {
+		t.Fatalf("a subnet over the old range before its deadline: %v", err)
+	}
+	advance(t, 2*time.Hour)
+	// Past its deadline the range is free already; a plain --finish
+	// retires nothing more.
+	mustContain(t, c.mustRun("network", "renumber", "--finish", "--yes"), "no old addresses to retire")
+	mustContain(t, c.mustRun("subnet", "add", "phone", "10.7.0.0/24"),
+		"warning: 10.7.0.0/24 was the network's range; devices not yet told still send its traffic into the network")
+	if r, ok := openLog(t, c).State().V4Retiring(); ok {
+		t.Fatalf("the subnet left the old range %v retiring", r.Prefixes)
 	}
 }
 

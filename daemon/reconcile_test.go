@@ -102,7 +102,7 @@ func (f *reconcileFixture) learnAt(t *testing.T, dev *device, port uint16, schem
 		PairStore:  1,
 		Schema:     schema,
 	}
-	if err := e.SignPQ(dev.identity); err != nil {
+	if err := e.SignPQ(dev.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(e); err != nil {
@@ -114,6 +114,13 @@ func (f *reconcileFixture) learnAt(t *testing.T, dev *device, port uint16, schem
 // learnPaired hands the daemon e signed by dev and completes a pair-key
 // exchange with dev's store.
 func (f *reconcileFixture) learnPaired(t *testing.T, dev *device, e gossip.Endpoint) gossip.Endpoint {
+	t.Helper()
+	return f.learnPairedFor(t, dev, e, 6)
+}
+
+// learnPairedFor is [reconcileFixture.learnPaired] stopped after msgs
+// messages, dev's first.
+func (f *reconcileFixture) learnPairedFor(t *testing.T, dev *device, e gossip.Endpoint, msgs int) gossip.Endpoint {
 	t.Helper()
 	if f.peerStores == nil {
 		f.peerStores = map[types.WGKey]*pairkey.Store{}
@@ -134,7 +141,7 @@ func (f *reconcileFixture) learnPaired(t *testing.T, dev *device, e gossip.Endpo
 		e.Seq = cur.Seq + 1
 	}
 	e.PairStore = ps.ID()
-	if err := e.SignPQ(dev.identity); err != nil {
+	if err := e.SignPQ(dev.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(e); err != nil {
@@ -154,26 +161,31 @@ func (f *reconcileFixture) learnPaired(t *testing.T, dev *device, e gossip.Endpo
 		Self:        pairkey.Side{ID: dev.record.Identity, WG: dev.record.WireGuard},
 		Peer:        pairkey.Side{ID: f.d.self, WG: selfRec.WireGuard},
 		PeerMLKEM:   selfRec.MLKEM,
+		PeerHybrid:  selfRec.Hybrid,
 		PeerSigning: selfRec.Signing,
 		PeerStore:   f.d.pairs.ID(),
 		Epoch:       env.Epoch,
 		PeerSchema:  types.CurrentSchema,
 		Schema:      state.Schema(),
 		Decap:       dev.recipient.Decapsulate,
+		Hybrid:      dev.recipient.HPKE(),
 		Now:         f.d.now(),
 	}
-	for range 3 {
+	for i := range msgs {
+		if i%2 == 1 {
+			if dm := f.d.pairMsg(dev.record.Identity); dm != nil {
+				if _, err := ps.Take(peerEnv, dm); err != nil {
+					t.Fatal(err)
+				}
+			}
+			continue
+		}
 		_, _ = ps.Advance(peerEnv)
 		pm := ps.Outgoing(peerEnv)
-		if err := pm.Sign(dev.identity, peerEnv.Network); err != nil {
+		if err := pm.Sign(dev.identity, peerEnv.Network, types.CurrentSchema); err != nil {
 			t.Fatal(err)
 		}
 		f.d.onPair(&pm)
-		if dm := f.d.pairMsg(dev.record.Identity); dm != nil {
-			if _, err := ps.Take(peerEnv, dm); err != nil {
-				t.Fatal(err)
-			}
-		}
 	}
 	f.d.takePairWanted()
 	return e
@@ -709,7 +721,7 @@ func TestMissingOffersWhatHangsFromAnotherCopyOfThePeersAnchor(t *testing.T) {
 		t.Fatal(err)
 	}
 	add, err := f.auth.Builder().AddAdminKey(types.AdminKey{Public: second.Public(), Votes: 1, Name: "second",
-		Signing: new(second.SigningKey()), Endorsement: second.Endorsement()})
+		Signing: new(second.SigningKey87()), Endorsement: second.Endorsement(types.CurrentSchema)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -781,7 +793,7 @@ func TestMissingServesAPeerAnchoredAtAThirdCopyOfACheckpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	add, err := f.auth.Builder().AddAdminKey(types.AdminKey{Public: second.Public(), Votes: 1, Name: "second",
-		Signing: new(second.SigningKey()), Endorsement: second.Endorsement()})
+		Signing: new(second.SigningKey87()), Endorsement: second.Endorsement(types.CurrentSchema)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -913,6 +925,7 @@ func TestRotationAppliedElsewhereIsReportedStale(t *testing.T) {
 		WireGuard: fresh.record.WireGuard,
 		X25519:    fresh.record.X25519,
 		MLKEM:     fresh.record.MLKEM,
+		Hybrid:    fresh.record.Hybrid,
 	}, f.nw.sealer())
 	if err != nil {
 		t.Fatal(err)
@@ -1107,7 +1120,7 @@ func TestDiscoveryOfANonMemberDoesNotWakeTheLoop(t *testing.T) {
 		Seq:        1,
 		Schema:     types.CurrentSchema,
 	}
-	if err := nonMember.SignPQ(stranger); err != nil {
+	if err := nonMember.SignPQ(stranger, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1125,7 +1138,7 @@ func TestDiscoveryOfANonMemberDoesNotWakeTheLoop(t *testing.T) {
 	// A rising Seq for the same non-member — the sustained-churn shape — still
 	// does not wake it.
 	nonMember.Seq = 2
-	if err := nonMember.SignPQ(stranger); err != nil {
+	if err := nonMember.SignPQ(stranger, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	f.d.onDiscovered(nonMember)
@@ -1149,7 +1162,7 @@ func TestDiscoveryOfANonMemberDoesNotWakeTheLoop(t *testing.T) {
 		Seq:        1,
 		Schema:     types.CurrentSchema,
 	}
-	if err := memberEndpoint.SignPQ(member.identity); err != nil {
+	if err := memberEndpoint.SignPQ(member.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	f.d.onDiscovered(memberEndpoint)
@@ -1180,7 +1193,7 @@ func TestADuplicateDiscoKeyDropsOnlyTheColliders(t *testing.T) {
 		Seq:        1,
 		Schema:     types.CurrentSchema,
 	}
-	if err := copycat.SignPQ(attacker.identity); err != nil {
+	if err := copycat.SignPQ(attacker.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(copycat); err != nil {
@@ -1401,7 +1414,7 @@ func TestALostRemovalIsSaid(t *testing.T) {
 			t.Fatal(err)
 		}
 		add, err := f.auth.Builder().AddAdminKey(types.AdminKey{Public: k.Public(), Votes: 1, Name: name,
-			Signing: new(k.SigningKey()), Endorsement: k.Endorsement()})
+			Signing: new(k.SigningKey87()), Endorsement: k.Endorsement(types.CurrentSchema)})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -18,6 +18,7 @@ in internal/aead
 in internal/atomicfile
 in internal/addrkey
 in internal/dnsfwd
+in internal/frodokem
 in internal/ingress
 in internal/keyring
 in internal/keys

@@ -9,47 +9,25 @@ import "fmt"
 type SchemaVersion uint16
 
 // CurrentSchema is the schema this build implements.
-const CurrentSchema SchemaVersion = 26
-
-// SchemaSignedRotation is the first schema with identity rotation, its new
-// signing key signed over ([AUM.NewSigning]).
-const SchemaSignedRotation SchemaVersion = 19
-
-// SchemaContentForkChoice is the first schema in which fork choice orders
-// siblings by [AUM.SigHash], not by which copy a node holds, and counts a key
-// as a branch's signer only where the record needed its signature.
-const SchemaContentForkChoice SchemaVersion = 19
-
-// SchemaRests is the first schema in which an announcement may say its device
-// rests, which older strict decoders refuse.
-const SchemaRests SchemaVersion = 20
-
-// SchemaSeen is the first schema in which a gossip hello says what its sender
-// holds of each node, which older strict decoders refuse.
-const SchemaSeen SchemaVersion = 21
-
-// SchemaMulticast is the first schema with [PolicyRule.Multicast].
-const SchemaMulticast SchemaVersion = 22
-
-// SchemaOwnNames is the first schema with names of their own ([OwnName]).
-const SchemaOwnNames SchemaVersion = 23
-
-// SchemaPublicDERP is the first schema with a public DERP setting
-// ([PublicDERP]).
-const SchemaPublicDERP SchemaVersion = 24
-
-// SchemaTakeRetired is the first schema in which a move or a subnet route
-// may take an address or range another member is retiring, which ends that
-// retirement.
-const SchemaTakeRetired SchemaVersion = 25
+const CurrentSchema SchemaVersion = 28
 
 // SchemaPairFS is the first schema whose builds draw a pair key's every
 // generation from an ML-KEM key the leader forgets, with a peer announcing
 // it; a network at it takes no generation without one.
 const SchemaPairFS SchemaVersion = 26
 
-// MinSchema is the lowest schema this build reads, where every record is
-// signed by ML-DSA alone.
-const MinSchema SchemaVersion = 18
+// SchemaNewKeys is the first schema whose members announce their ML-DSA-87
+// and MLKEM1024-P384 keys, and whose messages carry an ML-DSA-87 signature
+// beside the ML-DSA-44 one, which older strict decoders refuse; it has at
+// most [MaxNodes] members.
+const SchemaNewKeys SchemaVersion = 27
+
+// SchemaMLDSA87 is the cut-over, reached by [KindCutOver] alone: records are
+// signed by ML-DSA-87 and epochs sealed under [SuiteHybridP384MLKEM1024],
+// with at most [MaxNodes] members.
+const SchemaMLDSA87 SchemaVersion = 28
+
+// MinSchema is the lowest schema this build reads.
+const MinSchema SchemaVersion = 25
 
 func (v SchemaVersion) String() string { return fmt.Sprintf("schema %d", uint16(v)) }

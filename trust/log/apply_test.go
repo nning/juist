@@ -65,7 +65,7 @@ func TestApplyLeavesItsParentUnchanged(t *testing.T) {
 		}
 	}
 	for k := range kindRules {
-		if k == types.KindSchemaUpgrade {
+		if k == types.KindSchemaUpgrade || k == types.KindCutOver {
 			continue // the network starts at the current schema
 		}
 		if o := seen[k]; o == nil || o.accepted == 0 || o.refused == 0 {

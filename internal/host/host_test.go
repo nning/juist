@@ -21,8 +21,8 @@ import (
 	"github.com/nning/juist/types"
 )
 
-func sealer(epoch uint64, members []types.NodeRecord) (*types.EpochRecord, error) {
-	_, rec, err := secrets.NewEpoch(epoch, members)
+func sealer(epoch uint64, suite types.EpochSuite, members []types.NodeRecord) (*types.EpochRecord, error) {
+	_, rec, err := secrets.NewEpoch(epoch, suite, members)
 	return rec, err
 }
 
@@ -30,7 +30,7 @@ func sealer(epoch uint64, members []types.NodeRecord) (*types.EpochRecord, error
 func network(t *testing.T, admin types.PrivateIdentity, g *keys.Node) []types.AUM {
 	t.Helper()
 	secret := make([]byte, types.DisablementSecretSize)
-	genesis, err := log.Genesis("home", 1, []types.AdminKey{{Public: admin.Public(), Signing: new(admin.SigningKey()), Endorsement: admin.Endorsement(), Votes: 1, Name: "admin"}},
+	genesis, err := log.Genesis("home", 1, []types.AdminKey{{Public: admin.Public(), Signing: new(admin.SigningKey87()), Endorsement: admin.Endorsement(types.CurrentSchema), Votes: 1, Name: "admin"}},
 		[]types.Hash{types.DisablementCommit(secret)}, nil, sealer)
 	if err != nil {
 		t.Fatal(err)
@@ -44,7 +44,8 @@ func network(t *testing.T, admin types.PrivateIdentity, g *keys.Node) []types.AU
 	}
 	v4 := netip.MustParseAddr("198.18.0.2")
 	add, err := auth.Builder().AddNode(types.NodeRecord{Identity: g.Identity.Public(), Name: "phone",
-		WireGuard: g.Public.WireGuard, X25519: g.Public.X25519, MLKEM: g.Public.MLKEM, V4: &v4, Signing: new(g.Identity.SigningKey())}, sealer)
+		WireGuard: g.Public.WireGuard, X25519: g.Public.X25519, MLKEM: g.Public.MLKEM, V4: &v4, Signing: new(g.Identity.SigningKey87()),
+		Hybrid: new(g.Recipient.Hybrid())}, sealer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +88,7 @@ func TestTheGuestRequiresTheAdminsAdmission(t *testing.T) {
 			if guest != nil {
 				who = *guest
 			}
-			a, err := enroll.SignAdmission(key, network, head, who)
+			a, err := enroll.SignAdmission(key, network, types.CurrentSchema, head, who)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -106,15 +107,15 @@ func TestTheGuestRequiresTheAdminsAdmission(t *testing.T) {
 	// each half verifies, as where the admin's ML-DSA key alone is lost.
 	mixed := func(req *enroll.JoinRequest) *enroll.Admission {
 		a := &enroll.Admission{Admin: other.Public(), Network: genesis, Head: head, Guest: req.Identity,
-			Signing: admin.SigningKey()}
+			Signing: admin.SigningKey87()}
 		b := append([]byte(types.LabelEnrollAdmission+"\x00"), a.Admin[:]...)
 		b = append(append(append(b, a.Network[:]...), a.Head[:]...), a.Guest[:]...)
-		msg := sha256.Sum256(append(b, a.Signing[:]...))
+		msg := sha256.Sum256(append(b, a.Signing.Bytes()...))
 		var err error
 		if a.Sig, err = other.Sign(msg[:]); err != nil {
 			t.Fatal(err)
 		}
-		_, pq, err := admin.SignBoth(msg[:])
+		_, _, pq, err := admin.SignMsg(types.CurrentSchema, msg[:])
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -151,7 +152,7 @@ func TestTheGuestRequiresTheAdminsAdmission(t *testing.T) {
 			}()
 			stored := false
 			_, err = guest.Join(ctx, guest.Options{
-				Invite: h.Invite().Link().WithAdmin(admin.Public(), new(admin.SigningKey())).String(),
+				Invite: h.Invite().Link().WithAdmin(admin.Public(), new(admin.SigningKey87())).String(),
 				Name:   "phone",
 				Keys:   g,
 				Adopt:  func([]types.AUM, bool) error { stored = true; return nil },
@@ -190,7 +191,7 @@ func TestSilentConnectionsDoNotHoldTheInvite(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	go h.Serve(ctx, admitting{func(req *enroll.JoinRequest) *enroll.Admission {
-		a, _ := enroll.SignAdmission(admin, records[0].Hash(), records[1].Hash(), req.Identity)
+		a, _ := enroll.SignAdmission(admin, records[0].Hash(), types.CurrentSchema, records[1].Hash(), req.Identity)
 		return a
 	}}, func() ([]types.AUM, [][]byte, [][]byte, error) { return records, nil, nil, nil }, nil)
 	addr := netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), h.Port()).String()
@@ -202,7 +203,7 @@ func TestSilentConnectionsDoNotHoldTheInvite(t *testing.T) {
 		defer c.Close()
 	}
 	start := time.Now()
-	if _, err := guest.Join(ctx, guest.Options{Invite: h.Invite().Link().WithAdmin(admin.Public(), new(admin.SigningKey())).String(),
+	if _, err := guest.Join(ctx, guest.Options{Invite: h.Invite().Link().WithAdmin(admin.Public(), new(admin.SigningKey87())).String(),
 		Name: "phone", Keys: g, Adopt: func([]types.AUM, bool) error { return nil }}); err != nil {
 		t.Fatalf("the guest was kept out: %v", err)
 	}
@@ -256,14 +257,14 @@ func TestAGuestJoinsThroughTheRelay(t *testing.T) {
 	served := make(chan error, 1)
 	go func() {
 		served <- h.Serve(ctx, admitting{func(req *enroll.JoinRequest) *enroll.Admission {
-			a, _ := enroll.SignAdmission(admin, records[0].Hash(), records[1].Hash(), req.Identity)
+			a, _ := enroll.SignAdmission(admin, records[0].Hash(), types.CurrentSchema, records[1].Hash(), req.Identity)
 			return a
 		}}, func() ([]types.AUM, [][]byte, [][]byte, error) { return records, nil, nil, nil }, nil)
 	}()
 	var joinErr error
 	relayed := false
 	for range 20 { // until the host's wait has registered at the relay
-		if _, joinErr = guest.Join(ctx, guest.Options{Invite: link.WithAdmin(admin.Public(), new(admin.SigningKey())).String(),
+		if _, joinErr = guest.Join(ctx, guest.Options{Invite: link.WithAdmin(admin.Public(), new(admin.SigningKey87())).String(),
 			Name: "phone", Keys: g, Adopt: func([]types.AUM, bool) error { return nil },
 			Progress: func(e guest.Event) { relayed = relayed || e.Kind == guest.Connected && e.Relayed },
 		}); joinErr == nil {
@@ -321,12 +322,12 @@ func TestBothSidesShowTheSameWords(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	host := comparing{words: make(chan string, 1), admission: func(req *enroll.JoinRequest) *enroll.Admission {
-		a, _ := enroll.SignAdmission(admin, records[0].Hash(), records[1].Hash(), req.Identity)
+		a, _ := enroll.SignAdmission(admin, records[0].Hash(), types.CurrentSchema, records[1].Hash(), req.Identity)
 		return a
 	}}
 	go h.Serve(ctx, host, func() ([]types.AUM, [][]byte, [][]byte, error) { return records, nil, nil, nil }, nil)
 	var guestWords string
-	if _, err := guest.Join(ctx, guest.Options{Invite: h.Invite().Link().WithAdmin(admin.Public(), new(admin.SigningKey())).String(),
+	if _, err := guest.Join(ctx, guest.Options{Invite: h.Invite().Link().WithAdmin(admin.Public(), new(admin.SigningKey87())).String(),
 		Name: "phone", Keys: g, Adopt: func([]types.AUM, bool) error { return nil },
 		Progress: func(e guest.Event) {
 			if e.Kind == guest.Compare {
@@ -464,7 +465,7 @@ func TestTheHostIsHandedTheGuestsAnnouncement(t *testing.T) {
 	served := make(chan error, 1)
 	go func() {
 		served <- h.Serve(ctx, admitting{func(req *enroll.JoinRequest) *enroll.Admission {
-			a, _ := enroll.SignAdmission(admin, records[0].Hash(), records[len(records)-1].Hash(), req.Identity)
+			a, _ := enroll.SignAdmission(admin, records[0].Hash(), types.CurrentSchema, records[len(records)-1].Hash(), req.Identity)
 			return a
 		}}, func() ([]types.AUM, [][]byte, [][]byte, error) { return records, nil, nil, nil }, func(e Event) {
 			if e.Kind == Joined {
@@ -475,7 +476,7 @@ func TestTheHostIsHandedTheGuestsAnnouncement(t *testing.T) {
 	announcement := []byte("signed endpoint record")
 	started := false
 	if _, err := guest.Join(ctx, guest.Options{
-		Invite: h.Invite().Link().WithAdmin(admin.Public(), new(admin.SigningKey())).String(),
+		Invite: h.Invite().Link().WithAdmin(admin.Public(), new(admin.SigningKey87())).String(),
 		Name:   "phone",
 		Keys:   g,
 		Adopt:  func([]types.AUM, bool) error { return nil },

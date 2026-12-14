@@ -50,7 +50,7 @@ func newDevice(t *testing.T, name string, v4 netip.Addr) *device {
 		t.Fatal(err)
 	}
 	d.wgPrivate = priv
-	key := id.SigningKey()
+	key := id.SigningKey87()
 	d.record = types.NodeRecord{
 		Identity:  id.Public(),
 		Name:      name,
@@ -58,6 +58,7 @@ func newDevice(t *testing.T, name string, v4 netip.Addr) *device {
 		X25519:    x,
 		MLKEM:     m,
 		Signing:   &key,
+		Hybrid:    new(recipient.Hybrid()),
 	}
 	if v4.IsValid() {
 		d.record.V4 = &v4
@@ -79,6 +80,9 @@ type network struct {
 
 	// disablement is the network's one break-glass secret.
 	disablement types.DisablementSecret
+
+	// schema, set by a mutate, is the one the network starts at.
+	schema types.SchemaVersion
 
 	// secretsByEpoch records what each epoch's group secret is, so a test
 	// can check that a node opened the right one.
@@ -113,7 +117,7 @@ func newNetworkMutated(t *testing.T, n int, mutate func(*network)) *network {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nw := &network{t: t, admin: admin, secretByEpoch: map[uint64]secrets.Secret{}}
+	nw := &network{t: t, admin: admin, secretByEpoch: map[uint64]secrets.Secret{}, schema: types.CurrentSchema}
 	for i := range n {
 		v4 := netip.AddrFrom4([4]byte{198, 18, 0, byte(i + 1)})
 		nw.devices = append(nw.devices, newDevice(t, fmt.Sprintf("n%d", i), v4))
@@ -122,14 +126,18 @@ func newNetworkMutated(t *testing.T, n int, mutate func(*network)) *network {
 	if _, err := rand.Read(nw.disablement[:]); err != nil {
 		t.Fatal(err)
 	}
+	v := nw.schema
 	records := make([]types.NodeRecord, 0, n)
 	for _, d := range nw.devices {
+		if v < types.SchemaMLDSA87 {
+			d.record.Signing, d.record.Hybrid = new(d.identity.SigningKey44()), nil
+		}
 		r := d.record
 		r.Published = nil // under the domain, set below
 		records = append(records, r)
 	}
-	g, err := log.Genesis("m2-testnet", 1,
-		[]types.AdminKey{{Public: admin.Public(), Signing: new(admin.SigningKey()), Endorsement: admin.Endorsement(), Votes: 1, Name: "admin"}},
+	g, err := log.GenesisAt(v, "m2-testnet", 1,
+		[]types.AdminKey{{Public: admin.Public(), Signing: new(admin.SigningKeyAt(v)), Endorsement: admin.Endorsement(v), Votes: 1, Name: "admin"}},
 		[]types.Hash{types.DisablementCommit(nw.disablement[:])},
 		records, nw.sealer())
 	if err != nil {
@@ -152,8 +160,8 @@ func newNetworkMutated(t *testing.T, n int, mutate func(*network)) *network {
 
 // sealer draws a fresh secret per epoch and remembers it.
 func (nw *network) sealer() log.Sealer {
-	return func(epoch uint64, members []types.NodeRecord) (*types.EpochRecord, error) {
-		secret, rec, err := secrets.NewEpoch(epoch, members)
+	return func(epoch uint64, suite types.EpochSuite, members []types.NodeRecord) (*types.EpochRecord, error) {
+		secret, rec, err := secrets.NewEpoch(epoch, suite, members)
 		if err != nil {
 			return nil, err
 		}
@@ -199,7 +207,7 @@ func endpointFor(d *device, port uint16) (gossip.Endpoint, error) {
 		PairStore: 1,
 		Schema:    types.CurrentSchema,
 	}
-	return e, e.SignPQ(d.identity)
+	return e, e.SignPQ(d.identity, types.CurrentSchema)
 }
 
 // removeNode builds and signs a record revoking a member, against the state

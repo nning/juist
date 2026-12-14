@@ -1,6 +1,6 @@
 module github.com/nning/juist
 
-go 1.27.4
+go 1.27.5
 
 require (
 	filippo.io/edwards25519 v1.2.0
@@ -20,9 +20,9 @@ require (
 	github.com/tailscale/wireguard-go v0.0.0-20261121000637-a8c4fbf26d6c
 	go4.org/mem v0.0.0-20240501181205-ae6ca9944745
 	go4.org/netipx v0.0.0-20260823151212-3075585bcbeb
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 	golang.org/x/crypto/x509roots/fallback v0.0.0-20261123192653-4dc4fb521066
-	golang.org/x/net v0.63.0
+	golang.org/x/net v0.64.0
 	golang.org/x/sys v0.50.0
 	golang.org/x/text v0.44.0
 	golang.org/x/time v0.16.0

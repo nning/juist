@@ -117,7 +117,25 @@ ends in `(DNS off)`, and every row in `juist names` says `juist DNS off`.
   while it runs, other names through the resolvers the device used before.
   The package points `/etc/resolv.conf` at juistd's file, and back when juistd
   stops.
-- On FreeBSD, juistd hands its resolver to resolvconf.
+- On FreeBSD, juistd hands its resolver to resolvconf, with nothing to set
+  up, and asks the device's earlier resolvers for other names. Where
+  local_unbound runs, resolvconf hands juistd to it, and local_unbound checks
+  DNSSEC, which the network's names lack. On a host without DHCP, the setup
+  of local_unbound leaves the earlier resolvers only as comments in
+  `/etc/resolv.conf`, so juistd finds none: other names fail until they are
+  written, as `nameserver` lines, into `/etc/resolv.conf.bak`, which juistd
+  reads within half a minute. As root, this
+  `/var/unbound/conf.d/juist.conf` and `service local_unbound reload` let
+  them through:
+
+  ```
+  server:
+    domain-insecure: "juist"
+    domain-insecure: "18.198.in-addr.arpa"
+    domain-insecure: "19.198.in-addr.arpa"
+  ```
+
+  A public name in a signed domain needs a line of its own.
 - On macOS, juistd writes a file per domain into `/etc/resolver`, which
   names its resolver, and removes it when it stops. A file of the same name
   there that is not juist's stays, and that domain does not resolve
@@ -144,7 +162,9 @@ each. If names are not resolved, or a public name is off,
 | `warning: home.juist not resolved here: systemd-resolved does not run on this host` | juistd runs without the package's service, which hands it `/etc/resolv.conf` |
 | `warning: home.juist not resolved here: tailscaled writes /etc/resolv.conf` | Tailscale answers this device's DNS; `sudo tailscale set --accept-dns=false` and `sudo systemctl restart juistd` hand it to juistd, without the tailnet's names |
 | `warning: home.juist not resolved here: /etc/resolv.conf is no longer juistd's` | another program, such as a DHCP client, wrote `/etc/resolv.conf`; `sudo systemctl restart juistd` hands it back |
-| `warning: home.juist not resolved here: /etc/resolv.conf asks …, not juistd` | on FreeBSD, resolvconf leaves alone a `resolv.conf` it did not write |
+| `warning: home.juist not resolved here: /etc/resolv.conf asks …, not juistd` | on FreeBSD, another program wrote `/etc/resolv.conf`; `service juistd restart`, as root, hands it back |
+| `warning: home.juist not resolved here: local_unbound refuses names without DNSSEC` | local_unbound has no exception for `.juist`, see [above](#resolver) |
+| `warning: home.juist not resolved here: local_unbound asks …, not juistd` | `/var/unbound/forward.conf` names another resolver; `service juistd restart`, as root, hands it back |
 | `warning: names juistd forwards are refused: the host asks tailscaled alone, whose answers members cannot reach` | an exit node refuses members the names the host sends to Tailscale alone; `sudo tailscale set --accept-dns=false` on it leaves the tailnet's names to its other resolvers |
 | `warning: names juistd forwards are refused: systemd-resolved asks over DNS over TLS, which juistd does not speak` | juistd refuses this device names systemd-resolved would ask over TLS rather than send them in plain text; `juist exit use DEVICE` sends them through the tunnel |
 | `warning: names juistd forwards are refused: systemd-resolved knows no DNS server` | systemd-resolved has no server to ask; `resolvectl status` shows the servers it knows |

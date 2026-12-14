@@ -1,0 +1,29 @@
+(* Past the cut-over, both ends agree on key and epoch before either mixes
+   it in, while each also leads a pairing with a third member. Left out, as
+   in pairkey-agree.pv: the two answering that member's offers. Run with
+   -lib pairkey; the attacker is in pairkey.pvl. *)
+
+set preciseActions = true.
+
+free network: bitstring.
+free seed: bitstring.
+free wgL: bitstring.
+free wgF: bitstring.
+
+query g: bitstring, e: bitstring, k: bitstring;
+  inj-event(LeaderUses(wgL, wgF, g, e, k)) ==> inj-event(FollowerAnswers(wgL, wgF, g, e, k)).
+query g: bitstring, e: bitstring, k: bitstring;
+  inj-event(FollowerUses(wgL, wgF, g, e, k)) ==> inj-event(LeaderUses(wgL, wgF, g, e, k)).
+query g: bitstring, e: bitstring, k: bitstring;
+  event(LeaderTakesUp(wgL, wgF, g, e, k)) ==> event(FollowerUses(wgL, wgF, g, e, k)).
+
+free wgA: bitstring.
+
+process
+  new skL: bitstring; new dkL: bitstring; new skF: bitstring; new dkF: bitstring;
+  new skA: bitstring; new dkA: bitstring;
+  out(c, (pk(skL), ek(dkL), pk(skF), ek(dkF), skA, dkA));
+  (!KEMsLeader(network, seed, skL, wgL, dkL, pk(skF), wgF, ek(dkF)))
+  | (!KEMsFollower(network, seed, skF, wgF, dkF, pk(skL), wgL, ek(dkL)))
+  | (!KEMsLeader(network, seed, skL, wgL, dkL, pk(skA), wgA, ek(dkA)))
+  | (!KEMsLeader(network, seed, skF, wgF, dkF, pk(skA), wgA, ek(dkA)))

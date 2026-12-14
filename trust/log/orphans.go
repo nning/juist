@@ -140,7 +140,7 @@ func judgeOrphan(r reader, records []orphanRecord, window, head *State, won *bra
 		}
 		withdrawn := false
 		if won != nil {
-			sr, err := signersOf(r, rec)
+			sr, err := signaturesOf(r, &rec.c, rec.branch)
 			if err != nil {
 				return err
 			}
@@ -213,14 +213,6 @@ func signaturesOf(r reader, c *candidate, at *State) (signedRecord, error) {
 		}
 	}
 	return signedRecord{aum: &c.aum, signed: signed, at: at}, nil
-}
-
-// signersOf is a branch record's signatures, as fork choice weighs them.
-func signersOf(r reader, rec orphanRecord) (signedRecord, error) {
-	if byContent(rec.branch) {
-		return signaturesOf(r, &rec.c, rec.branch)
-	}
-	return signaturesOf(r, &rec.c, nil)
 }
 
 func revocationSubject(a *types.AUM) string {

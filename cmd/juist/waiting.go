@@ -20,8 +20,8 @@ import (
 // more votes than this keystore gives, and listed where one waits for a key
 // of it.
 
-func adminRecipient(priv types.PrivateIdentity) (types.RecipientKey, error) {
-	return govern.AdminRecipient(priv)
+func adminRecipient(priv types.PrivateIdentity, v types.SchemaVersion) (types.RecipientKey, error) {
+	return govern.AdminRecipient(priv, v)
 }
 
 // A waitingChange is a change waiting for votes as the copies here show it.

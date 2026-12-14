@@ -61,12 +61,13 @@ func SelfSigners(a *types.AUM) []types.Identity {
 	}
 }
 
-// SignAsDevice signs a with every held key that [SelfSigners] names.
-func SignAsDevice(a *types.AUM, held ...types.PrivateIdentity) error {
+// SignAsDevice signs a, for a network at schema v, with every held key that
+// [SelfSigners] names.
+func SignAsDevice(a *types.AUM, v types.SchemaVersion, held ...types.PrivateIdentity) error {
 	for _, want := range SelfSigners(a) {
 		for _, k := range held {
 			if k.Public() == want {
-				if err := a.Sign(k); err != nil {
+				if err := a.SignAt(k, v); err != nil {
 					return err
 				}
 				break
@@ -76,9 +77,14 @@ func SignAsDevice(a *types.AUM, held ...types.PrivateIdentity) error {
 	return nil
 }
 
-// SignatureStatus evaluates a record's signatures against this state.
+// SignatureStatus evaluates a record's signatures against this state. Every
+// admin key signs a cut-over, which carries its new keys.
 func (s *State) SignatureStatus(a *types.AUM) SignatureStatus {
-	return signatureStatus(a, s.admins, s.quorum, SelfSigners(a), s.SigningKey)
+	self := SelfSigners(a)
+	if a.Kind == types.KindCutOver {
+		self = sortedIdentities(s.admins)
+	}
+	return signatureStatus(a, s.admins, s.quorum, self, s.SigningKey)
 }
 
 // signatureStatus evaluates a record's signatures, by ML-DSA, against the key
@@ -232,6 +238,9 @@ func verifyEntry(a *types.AUM, sig *types.Signature, sigHash types.Hash,
 	keyOf func(types.Identity) *types.SigningKey) bool {
 	if sig.PQ == nil {
 		return false
+	}
+	if a.Kind == types.KindCutOver {
+		return sig.VerifyCutOver(sigHash, keyOf(sig.KeyID))
 	}
 	// A record names a key only for an identity the state has none for: one
 	// it named for an admin would cast that admin's vote.

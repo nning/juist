@@ -19,12 +19,28 @@ enroll.pv: inj-event(GuestAccepts(t_4)) ==> inj-event(HostAccepts(t_4)) is true.
 enroll.pv: event(GuestBound(b)) ==> event(HostBound(b)) is true.
 enroll.pv: event(HostReceives(b,r_2)) ==> event(GuestSends(b,r_2)) is true.
 enroll.pv: event(Admitted(p,k)) ==> event(GuestRequests(p,k)) is true.
+newkeys.pv: event(AdoptsMember(pk(skM[]),k_25,h_25)) ==> event(Endorses(pk(skM[]),k_25,h_25)) is true.
+newkeys.pv: event(AdoptsAdmin(pk(skA[]),k_25,h_25)) ==> event(AdminEndorses(pk(skA[]),k_25,h_25)) is true.
+newkeys.pv: event(Adopts(sh_12)) ==> event(AdminSigns(pk(skA[]),sh_12)) is true.
+newkeys.pv: not (event(Seals(pk(skM[]),h_25,ep_3)) && attacker(ep_3)) is true.
+newkeys.pv: not event(AdoptsMember(pk(skM[]),k_25,h_25)) is false.
+newkeys.pv: event(AdoptsMember(pk(skC[]),k_25,h_25)) ==> event(Endorses(pk(skC[]),k_25,h_25)) is false.
+newkeys.pv: not (event(Seals(pk(skR[]),h_25,ep_3)) && attacker(ep_3)) is true.
 pairkey-agree.pv: inj-event(LeaderUses(wgL[],wgF[],g,e,k_8)) ==> inj-event(FollowerAnswers(wgL[],wgF[],g,e,k_8)) is true.
 pairkey-agree.pv: inj-event(FollowerUses(wgL[],wgF[],g,e,k_8)) ==> inj-event(LeaderUses(wgL[],wgF[],g,e,k_8)) is true.
 pairkey-agree.pv: event(LeaderTakesUp(wgL[],wgF[],g,e,k_8)) ==> event(FollowerUses(wgL[],wgF[],g,e,k_8)) is true.
 pairkey-fs-older.pv: not (event(LeaderTakesUp(wgL[],wgF[],g,e,k_2)) && attacker_p1(k_2)) is false.
 pairkey-fs.pv: not (event(LeaderTakesUp(wgL[],wgF[],g,e,k_2)) && attacker_p1(k_2)) is true.
 pairkey-fs.pv: inj-event(FollowerUses(wgL[],wgF[],g,e,k_2)) ==> inj-event(LeaderUses(wgL[],wgF[],g,e,k_2)) is true.
+pairkey-kems-agree.pv: inj-event(LeaderUses(wgL[],wgF[],g,e,k_4)) ==> inj-event(FollowerAnswers(wgL[],wgF[],g,e,k_4)) is true.
+pairkey-kems-agree.pv: inj-event(FollowerUses(wgL[],wgF[],g,e,k_4)) ==> inj-event(LeaderUses(wgL[],wgF[],g,e,k_4)) is true.
+pairkey-kems-agree.pv: event(LeaderTakesUp(wgL[],wgF[],g,e,k_4)) ==> event(FollowerUses(wgL[],wgF[],g,e,k_4)) is true.
+pairkey-kems-both.pv: not (event(LeaderTakesUp(wgL[],wgF[],g,e,k_2)) && attacker(k_2)) is false.
+pairkey-kems-frodo.pv: not (event(LeaderTakesUp(wgL[],wgF[],g,e,k_2)) && attacker(k_2)) is true.
+pairkey-kems-fs.pv: not (event(LeaderTakesUp(wgL[],wgF[],g,e,k_2)) && attacker_p1(k_2)) is true.
+pairkey-kems-mlkem.pv: not (event(LeaderTakesUp(wgL[],wgF[],g,e,k_2)) && attacker(k_2)) is true.
+pairkey-kems.pv: not (event(LeaderUses(wgL[],wgF[],g,e,k_6)) && attacker(k_6)) is true.
+pairkey-kems.pv: not (event(FollowerUses(wgL[],wgF[],g,e,k_6)) && attacker(k_6)) is true.
 pairkey-runs.pv: not event(LeaderTakesUp(wgL[],wgF[],g,e,k_2)) is false.
 pairkey.pv: not (event(LeaderUses(wgL[],wgF[],g,e,k_10)) && attacker(k_10)) is true.
 pairkey.pv: not (event(FollowerUses(wgL[],wgF[],g,e,k_10)) && attacker(k_10)) is true.
@@ -48,6 +64,9 @@ log/LogCompactAgreement.cfg: Invariant Agreement is violated
 log/LogCompactHeard.cfg: No error has been found
 log/LogCompactHeardLate.cfg: Invariant Agreement is violated
 log/LogCompactLate.cfg: No error has been found
+log/LogCutOver.cfg: No error has been found
+log/LogCutOverStop.cfg: No error has been found
+log/LogCutOverForge.cfg: No error has been found
 log/LogForge.cfg: No error has been found
 log/LogForgeCosign.cfg: No error has been found
 log/LogForgeLost.cfg: No error has been found
@@ -61,7 +80,9 @@ log/LogKindsForge.cfg: No error has been found
 log/LogSettles.cfg: No error has been found
 log/LogStop.cfg: No error has been found
 log/LogWitnessCheckpoints.cfg: Invariant WitnessCheckpointsOutrank is violated
+log/LogWitnessCutOverWins.cfg: Invariant WitnessCutOverOutranksRevocation is violated
 log/LogWitnessRemovedKey.cfg: Invariant WitnessRemovedKeyAlarms is violated
+log/LogWitnessSiblingCutOvers.cfg: Invariant WitnessSiblingCutOvers is violated
 log/LogWitnessUpgrade.cfg: Invariant WitnessLostUpgrade is violated
 log/LogWitnessUpgradeRemoved.cfg: Invariant WitnessUpgradeRuledOut is violated
 log/LogWitnessWindow.cfg: Invariant WitnessJudgedBeside is violated

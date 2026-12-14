@@ -336,7 +336,7 @@ func TestAnInviteThroughTheDaemonAdmitsOneDevice(t *testing.T) {
 	}
 	a.node = &localNode{h: a.home}
 	adm := &admitter{a: a, key: key}
-	d := &govern.Invite{Key: key.Public(), Signing: key.SigningKey(),
+	d := &govern.Invite{Key: key.Public(), Signing: key.SigningKey87(),
 		Announce: func(enroll.Code, enroll.Link, uint16) {}, Admit: adm.Admit, Event: a.reportHostEvent}
 	join := func() *ipc.Event {
 		g, err := keys.GenerateNode()
@@ -344,8 +344,8 @@ func TestAnInviteThroughTheDaemonAdmitsOneDevice(t *testing.T) {
 			t.Fatal(err)
 		}
 		return &ipc.Event{Kind: ipc.EventInviteAdmit,
-			Join: &enroll.JoinRequest{Name: "evil", Identity: g.Identity.Public(), Keys: g.Public,
-				Signing: g.Identity.SigningKey()}}
+			Join: &enroll.JoinRequest{Name: "evil", Identity: g.Identity.Public(), Keys: g.PublicAt(types.CurrentSchema),
+				Signing: g.Identity.SigningKey44(), Signing87: g.Identity.SigningKey87()}}
 	}
 	var mu sync.Mutex
 	replies := 0
@@ -395,7 +395,7 @@ func TestAnAdmissionHoldsTheGuestToItsSigningKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	adm := &admitter{a: a, key: key}
-	d := &govern.Invite{Key: key.Public(), Signing: key.SigningKey(),
+	d := &govern.Invite{Key: key.Public(), Signing: key.SigningKey87(),
 		Announce: func(enroll.Code, enroll.Link, uint16) {}, Admit: adm.Admit, Event: a.reportHostEvent}
 	inv, err := enroll.NewInvite([]netip.AddrPort{netip.MustParseAddrPort("192.0.2.1:41642")})
 	if err != nil {
@@ -413,8 +413,8 @@ func TestAnAdmissionHoldsTheGuestToItsSigningKey(t *testing.T) {
 	}
 	d.Wait()
 
-	req := &enroll.JoinRequest{Name: "phone", Identity: g.Identity.Public(), Keys: g.Public,
-		Signing: g.Identity.SigningKey()}
+	req := &enroll.JoinRequest{Name: "phone", Identity: g.Identity.Public(), Keys: g.PublicAt(types.CurrentSchema),
+		Signing: g.Identity.SigningKey44(), Signing87: g.Identity.SigningKey87()}
 	noWait := func(uint32, uint32) error { return nil }
 	if _, _, err := adm.Admit(ctx, req, noWait, nil); err != nil {
 		t.Fatal(err)
@@ -424,7 +424,7 @@ func TestAnAdmissionHoldsTheGuestToItsSigningKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	swapped := *req
-	swapped.Signing = other.Identity.SigningKey()
+	swapped.Signing87 = other.Identity.SigningKey87()
 	if _, adm, err := adm.Admit(ctx, &swapped, noWait, nil); err == nil || adm != nil {
 		t.Fatalf("a member asking under another signing key: %v", err)
 	}
@@ -511,8 +511,8 @@ func TestNoAdmissionWhileJuistdHoldsAnAlarm(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := &enroll.JoinRequest{Name: "phone", Identity: g.Identity.Public(), Keys: g.Public,
-		Signing: g.Identity.SigningKey()}
+	req := &enroll.JoinRequest{Name: "phone", Identity: g.Identity.Public(), Keys: g.PublicAt(types.CurrentSchema),
+		Signing: g.Identity.SigningKey44(), Signing87: g.Identity.SigningKey87()}
 	adm := &admitter{a: a, key: key}
 	if _, admission, err := adm.Admit(context.Background(), req, func(uint32, uint32) error { return nil }, nil); err == nil ||
 		admission != nil || !strings.Contains(err.Error(), "alarm") {

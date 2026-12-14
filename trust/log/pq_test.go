@@ -33,9 +33,9 @@ func TestKeysEnterWithTheirIdentities(t *testing.T) {
 	h.mustReject("an admin key with no signing key", RuleState, h.signed(types.AUM{Kind: types.KindAddAdminKey,
 		Admin: &types.AdminKey{Public: alice.Public(), Votes: 1}}))
 	h.mustReject("an admin key naming a member's signing key", RuleMalformed, h.signed(types.AUM{Kind: types.KindAddAdminKey,
-		Admin: &types.AdminKey{Public: alice.Public(), Votes: 1, Signing: n.Signing, Endorsement: alice.Endorsement()}}))
-	h.apply(h.auth.Builder().AddAdminKey(types.AdminKey{Public: alice.Public(), Votes: 1, Signing: new(alice.SigningKey()), Endorsement: alice.Endorsement()}))
-	if got := h.auth.State().SigningKey(alice.Public()); got == nil || *got != alice.SigningKey() {
+		Admin: &types.AdminKey{Public: alice.Public(), Votes: 1, Signing: n.Signing, Endorsement: alice.Endorsement(types.CurrentSchema)}}))
+	h.apply(h.auth.Builder().AddAdminKey(types.AdminKey{Public: alice.Public(), Votes: 1, Signing: new(alice.SigningKey87()), Endorsement: alice.Endorsement(types.CurrentSchema)}))
+	if got := h.auth.State().SigningKey(alice.Public()); got == nil || *got != alice.SigningKey87() {
 		t.Fatalf("the added admin key's signing key is %v", got)
 	}
 
@@ -44,7 +44,7 @@ func TestKeysEnterWithTheirIdentities(t *testing.T) {
 	if err := h.auth.Inform(rot); err != nil {
 		t.Fatalf("an identity rotated: %v", err)
 	}
-	if got := h.auth.State().SigningKey(fresh.Public()); got == nil || *got != fresh.SigningKey() {
+	if got := h.auth.State().SigningKey(fresh.Public()); got == nil || *got != fresh.SigningKeyAt(h.schema()) {
 		t.Fatalf("the rotated identity's signing key is %v", got)
 	}
 	if h.auth.State().SigningKey(n.Identity) != nil {
@@ -65,7 +65,7 @@ func TestARotationsSigningKeyCannotBeSwapped(t *testing.T) {
 	resign := func(a *types.AUM) {
 		t.Helper()
 		sh := a.SigHash()
-		pq, err := attacker.SignPQ(sh[:])
+		pq, err := attacker.SignPQAt(types.CurrentSchema, sh[:])
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -76,7 +76,7 @@ func TestARotationsSigningKeyCannotBeSwapped(t *testing.T) {
 	resign(forged)
 	h.mustReject("a rotation whose new identity signed by another key", RuleUnauthorized, *forged)
 	swapped := rot.Clone()
-	swapped.NewSigning = new(attacker.SigningKey())
+	swapped.NewSigning = new(attacker.SigningKey87())
 	resign(swapped)
 	h.mustReject("a rotation naming another signing key", RuleUnauthorized, *swapped)
 	keyless := rot.Clone()
@@ -86,32 +86,15 @@ func TestARotationsSigningKeyCannotBeSwapped(t *testing.T) {
 	if err := h.auth.Inform(rot); err != nil {
 		t.Fatalf("an identity rotated: %v", err)
 	}
-	if got := h.auth.State().SigningKey(fresh.Public()); got == nil || *got != fresh.SigningKey() {
+	if got := h.auth.State().SigningKey(fresh.Public()); got == nil || *got != fresh.SigningKeyAt(h.schema()) {
 		t.Fatalf("the rotated identity's signing key is %v", got)
-	}
-}
-
-// Below schema 19 an identity does not rotate, as its signing key would not be
-// signed; the upgrade to 19 is what allows it.
-func TestARotationNeedsSchema19(t *testing.T) {
-	h := newHarnessWith(t, 1, 1, func(s *types.Snapshot) { s.Schema = 18 })
-	n := h.addNode("laptop")
-	fresh, _ := types.GenerateIdentity()
-	if _, err := h.auth.Builder().RotateIdentity(n.Identity, fresh.Public(), fresh.SigningKey(), h.sealer()); err == nil {
-		t.Fatal("a rotation was built at schema 18")
-	}
-	h.mustReject("a rotation at schema 18", RuleState, h.handAssembledRotation(n, fresh))
-
-	h.apply(h.auth.Builder().SchemaUpgrade(19))
-	if err := h.auth.Inform(h.rotation(n, fresh)); err != nil {
-		t.Fatalf("a rotation at schema 19: %v", err)
 	}
 }
 
 // A genesis names every admin key's and member's signing key, no two alike.
 func TestAGenesisNamesEverySigningKey(t *testing.T) {
 	h := newHarness(t, 2, 1)
-	if got := h.auth.State().SigningKey(h.admins[1].Public()); got == nil || *got != h.admins[1].SigningKey() {
+	if got := h.auth.State().SigningKey(h.admins[1].Public()); got == nil || *got != h.admins[1].SigningKey87() {
 		t.Fatalf("a genesis admin key's signing key is %v", got)
 	}
 	for what, mutate := range map[string]func([]types.AdminKey){

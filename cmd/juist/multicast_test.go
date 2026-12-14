@@ -12,7 +12,6 @@ import (
 
 	"github.com/nning/juist/daemon"
 	"github.com/nning/juist/ipc"
-	"github.com/nning/juist/types"
 )
 
 // The status says whether the device carries multicast and which groups it
@@ -99,22 +98,6 @@ func TestGroupsAreIPv4MulticastAlone(t *testing.T) {
 	}
 	if _, err := parseGroups(strings.Join(many, ",")); err == nil {
 		t.Error("too many groups were taken")
-	}
-}
-
-// A policy passing multicast on a network at schema 21 is refused with the
-// upgrade it needs.
-func TestAMulticastPolicyAsksForTheUpgrade(t *testing.T) {
-	t.Parallel()
-	p := &types.Policy{Rules: []types.PolicyRule{{Multicast: true, From: types.PolicyRefs{Any: true}, To: types.PolicyRefs{Any: true}}}}
-	if err := multicastSchema(p, 21); err == nil || !strings.Contains(err.Error(), "juist log upgrade") {
-		t.Errorf("at schema 21: %v", err)
-	}
-	if err := multicastSchema(p, types.SchemaMulticast); err != nil {
-		t.Errorf("at schema 22: %v", err)
-	}
-	if err := multicastSchema(&types.Policy{Rules: []types.PolicyRule{{From: types.PolicyRefs{Any: true}, To: types.PolicyRefs{Any: true}}}}, 21); err != nil {
-		t.Errorf("a policy without multicast at schema 21: %v", err)
 	}
 }
 

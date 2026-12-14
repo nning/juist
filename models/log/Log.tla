@@ -21,8 +21,9 @@
    checkpoint states. Every member is an admin device, which a vouching
    threshold counts; an identity rotates only to one of Spares, which no
    admission names; a disable record reveals a break-glass secret anyone may
-   hold; the schema goes from 0 to 1, which only the validators in NewBuild
-   read. The kinds that change no membership or authority are left out.
+   hold; the schema goes from 0 to 1, by an upgrade or, where Kinds has
+   them, by a cut-over that every admin key signs, which only the validators
+   in NewBuild read. The kinds that change no membership or authority are left out.
    Resolution follows resolve.go, forkchoice.go and orphans.go step for step:
    the names say which function each operator stands for. *)
 EXTENDS Naturals, FiniteSets, Sequences, TLC
@@ -49,6 +50,7 @@ ASSUME /\ Compromised \subseteq Keys /\ GenesisAdmins \subseteq Keys /\ GenesisN
        /\ PairedKeys \subseteq Keys /\ PairNeeded \in 1..2
        /\ CompactPolicy \in {"none", "any", "heard"}
        /\ Spares \subseteq Nodes /\ GenesisNodes \cap Spares = {} /\ NewBuild \subseteq Validators
+       /\ ~({"SchemaUpgrade", "CutOver"} \subseteq Kinds)
 
 VARIABLES
   rec,       \* the records written: rec[i] for i in 1..Len(rec); 0 is genesis
@@ -80,7 +82,7 @@ Votes(s, S) == Cardinality({h \in Holders : Cardinality({k \in S \cap s.admins :
 Achievable(s) == Votes(s, s.admins)
 
 (* Kinds that carry an epoch record bump the epoch (types/aum.go, kindFields). *)
-Bumps(k) == k \in {"AddNode", "RemoveNode", "EpochBump", "RotateIdentity"}
+Bumps(k) == k \in {"AddNode", "RemoveNode", "EpochBump", "RotateIdentity", "CutOver"}
 
 (* apply.go: what each kind needs of the state it applies to. *)
 Applies(s, r) ==
@@ -93,11 +95,15 @@ Applies(s, r) ==
     [] r.kind = "SetVouchers"    -> r.q <= Cardinality(s.nodes)
     [] r.kind = "RotateIdentity" -> r.subj \in s.nodes /\ r.to \notin s.nodes
     [] r.kind = "SchemaUpgrade"  -> r.q > s.schema
+    [] r.kind = "CutOver"        -> s.schema = 0
     [] r.kind = "EpochBump"      -> TRUE
     [] r.kind = "Checkpoint"     -> TRUE
 
-(* verify.go: every signer an admin, and a quorum of votes. *)
-Authorized(s, r) == r.signers \subseteq s.admins /\ Votes(s, r.signers) >= s.quorum
+(* verify.go: every signer an admin, and a quorum of votes; every admin key
+   on a cut-over. *)
+Authorized(s, r) ==
+  /\ r.signers \subseteq s.admins /\ Votes(s, r.signers) >= s.quorum
+  /\ r.kind = "CutOver" => r.signers = s.admins
 
 Valid(s, r) == Authorized(s, r) /\ Applies(s, r)
 
@@ -113,7 +119,9 @@ Apply(s, r) ==
    epoch    |-> IF Bumps(r.kind) THEN s.epoch + 1 ELSE s.epoch,
    need     |-> IF r.kind = "SetHolder" THEN r.q ELSE s.need,
    vouchers |-> IF r.kind = "SetVouchers" THEN r.q ELSE s.vouchers,
-   schema   |-> IF r.kind = "SchemaUpgrade" THEN r.q ELSE s.schema]
+   schema   |-> CASE r.kind = "SchemaUpgrade" -> r.q
+                  [] r.kind = "CutOver"       -> 1
+                  [] OTHER                    -> s.schema]
 
 (* applyProbe: a checkpoint has nothing to reissue. *)
 ProbeApplies(s, r) == r.kind = "Checkpoint" \/ Applies(s, r)
@@ -199,9 +207,14 @@ Compacted(S, G) ==
   \E H \in SubG(S, G) : Rec(H).kind = "Checkpoint" /\
     \E K \in SubG(S, H) \ {H} : Rec(K).kind = "Checkpoint"
 
-(* pickPrimary: a branch undone by a sibling it does not undo in turn is out
-   first; the rest go by checkpoints past the fork, then by revocation, then
-   by SigHash. Where every branch is out, none can be settled. *)
+(* The branch at G holds a cut-over. *)
+HoldsCutOver(S, G) == "CutOver" \in Kinds /\ \E H \in SubG(S, G) : Rec(H).kind = "CutOver"
+
+(* pickPrimary: where a branch holds a cut-over, only those that do are
+   eligible; among them, a branch undone by a sibling it does not undo in
+   turn is out first; the rest go by checkpoints past the fork, revocation,
+   then SigHash. Where every eligible branch is out, none can be settled,
+   nor one set aside that withdraws authority the winner stands by. *)
 Ranked(S, s, G, H) ==
   \/ Compacted(S, G) /\ ~Compacted(S, H)
   \/ Compacted(S, G) = Compacted(S, H) /\
@@ -218,14 +231,16 @@ Walk(S, ch, lost, b) ==
   LET C == ChildGroups(S, ch[Len(ch)])
   IN IF C = {} THEN <<ch, lost, FALSE>>
      ELSE LET U    == [G \in C |-> [H \in C |-> Undone(S, G, H)]]
-              Out  == {G \in C : \E H \in C \ {G} : U[G][H] /\ ~U[H][G]}
-              cyc  == Out = C
-              E    == IF cyc THEN C ELSE C \ Out
+              El   == IF \E G \in C : HoldsCutOver(S, G) THEN {G \in C : HoldsCutOver(S, G)} ELSE C
+              Out  == {G \in El : \E H \in El \ {G} : U[G][H] /\ ~U[H][G]}
+              cyc  == Out = El
+              E    == IF cyc THEN El ELSE El \ Out
               s    == StateAt(Rep(ch[Len(ch)]))
               W    == CHOOSE G \in E : \A H \in E \ {G} : Ranked(S, s, G, H)
               stop == Rec(W).after.schema > b
               at   == IF stop THEN Len(ch) ELSE Len(ch) + 1
-              more == lost \cup {<<G, cyc \/ (U[G][W] /\ U[W][G]), at, Withdrawn(S, W), Withdrawn(S, G), stop>> : G \in C \ {W}}
+              conf == [G \in C |-> IF G \in El THEN cyc \/ (U[G][W] /\ U[W][G]) ELSE U[W][G]]
+              more == lost \cup {<<G, conf[G], at, Withdrawn(S, W), Withdrawn(S, G), stop>> : G \in C \ {W}}
           IN IF stop THEN <<ch, more, TRUE>> ELSE Walk(S, Append(ch, W), more, b)
 
 (* State.inEffect: what r does holds in s already, for a revocation what it
@@ -240,6 +255,7 @@ InEffect(s, r, rv) ==
     [] r.kind = "SetVouchers"    -> IF rv THEN s.vouchers >= r.q ELSE s.vouchers = r.q
     [] r.kind = "RotateIdentity" -> r.subj \notin s.nodes /\ r.to \in s.nodes
     [] r.kind = "SchemaUpgrade"  -> s.schema >= r.q
+    [] r.kind = "CutOver"        -> s.schema >= 1
     [] r.kind = "EpochBump"      -> s.epoch > StateAt(r.parent).epoch
     [] r.kind = "Checkpoint"     -> TRUE
 
@@ -386,12 +402,13 @@ Write(r, by) ==
   /\ UNCHANGED <<store, anchor, floor, sfloor, rollback, res, beacon>>
 
 (* An admin's change on the head its device v holds, signed by just a
-   quorum. *)
+   quorum, a cut-over by every admin key. *)
 Change(v) ==
   \E kind \in Kinds \ {"Disable"} :
     LET p == Res(v).head
         s == StateAt(p)
-    IN \E subj \in Subjects(kind), q \in Quorums(kind), to \in Tos(kind), signers \in Minimal(s) :
+    IN \E subj \in Subjects(kind), q \in Quorums(kind), to \in Tos(kind),
+          signers \in IF kind = "CutOver" THEN {s.admins} ELSE Minimal(s) :
          LET r == [parent |-> p, kind |-> kind, subj |-> subj, q |-> q, to |-> to, signers |-> signers]
          IN /\ Valid(s, r)
             /\ Write(r @@ [after |-> Apply(s, r)], v)
@@ -600,6 +617,25 @@ RemovedKeysBranchRaisesNoAlarm ==
           /\ BranchRemoves(store[v], b[1]) = {} /\ BranchRaise(store[v], b[1]) = 0 /\ BranchNeed(store[v], b[1]) = 0
           /\ \A H \in SubG(store[v], b[1]) : SignersOf(H) \subseteq Compromised) => ~Res(v).alarm
 
+(* A cut-over on a chain is signed by every admin key at its parent. Stated
+   apart from Authorized. *)
+CutOverSignedByEveryAdmin ==
+  \A v \in Validators : \A i \in Res(v).onChain \ {0} :
+    rec[i].kind = "CutOver" => StateAt(rec[i].parent).admins \subseteq rec[i].signers
+
+(* A revocation beside a chain, lost to a branch holding a cut-over that its
+   own does not, holds on the chain past the fork, is to be redone, or
+   alarms, while its signers keep a quorum at the head: rule 0 undoes no
+   revocation for good. *)
+RevocationOutlivesCutOver ==
+  \A v \in Validators : \A b \in Beside(v) :
+    (/\ Revokes(StateAt(ParentOf(b[1])), Rec(b[1]))
+     /\ HoldsCutOver(store[v], b[2]) /\ ~HoldsCutOver(store[v], b[1])
+     /\ Votes(Res(v).state, SignersOf(b[1]) \cap Res(v).state.admins) >= Res(v).state.quorum) =>
+       \/ Res(v).alarm
+       \/ Rep(b[1]) \in Res(v).unrevoked
+       \/ \E j \in b[3]..Len(Res(v).chain) : InEffect(StateAt(Res(v).chain[j]), Rec(b[1]), TRUE)
+
 (* Witnesses: each is broken by the shortest behaviour reaching a rule of
    fork choice, whose trace trust/log then replays. *)
 WitnessRemovedKeyAlarms ==
@@ -619,6 +655,14 @@ WitnessJudgedBeside ==
      /\ ~ProbeApplies(Res(v).state, Rec(b[1])) /\ ~Res(v).alarm
 
 WitnessLostUpgrade == ~\E v \in Validators : \E b \in Beside(v) : Rec(b[1]).kind = "SchemaUpgrade"
+
+WitnessCutOverOutranksRevocation ==
+  ~\E v \in Validators : \E b \in Beside(v) :
+     /\ HoldsCutOver(store[v], b[2]) /\ ~HoldsCutOver(store[v], b[1])
+     /\ Revokes(StateAt(ParentOf(b[1])), Rec(b[1]))
+
+WitnessSiblingCutOvers ==
+  ~\E v \in Validators : \E b \in Beside(v) : Rec(b[1]).kind = "CutOver" /\ Rec(b[2]).kind = "CutOver"
 
 WitnessUpgradeRuledOut ==
   ~\E v \in Validators : \E b \in Beside(v) :

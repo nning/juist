@@ -11,6 +11,7 @@ import (
 
 	"github.com/nning/juist/internal/modelspec"
 	"github.com/nning/juist/trust/secrets"
+	"github.com/nning/juist/types"
 )
 
 // The exchange runs as models/log/PairKey.tla says: every trace the model
@@ -126,7 +127,7 @@ func (r *pairReplay) apply(prev, st map[string]any) error {
 			side, env = r.f, r.envF(epoch)
 		}
 		msg := side.store.Outgoing(env)
-		if err := msg.Sign(side.priv, network); err != nil {
+		if err := msg.Sign(side.priv, network, types.CurrentSchema); err != nil {
 			return err
 		}
 		for _, m := range st["net"].([]any) {
@@ -145,7 +146,7 @@ func (r *pairReplay) apply(prev, st map[string]any) error {
 		if act == "DoTakeF" {
 			side, from, env = r.f, r.l, r.envF(epoch)
 		}
-		if err := msg.Verify(network, new(from.priv.SigningKey())); err != nil {
+		if err := msg.Verify(network, new(from.priv.SigningKeyAt(from.schema))); err != nil {
 			return err
 		}
 		_, err := side.store.Take(env, &msg)

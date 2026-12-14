@@ -15,12 +15,12 @@ import (
 	"github.com/nning/juist/types"
 )
 
-// olderNetwork is a network founded by laptop's juistd a schema below this
-// build's, once juistd says which schema laptop implements.
-func olderNetwork(t *testing.T) *daemonDevice {
+// olderNetwork is a network founded by laptop's juistd at schema v, once
+// juistd says which schema laptop implements.
+func olderNetwork(t *testing.T, v types.SchemaVersion) *daemonDevice {
 	t.Helper()
 	laptop := newDaemonDevice(t, nil)
-	laptop.genesisSchema = types.CurrentSchema - 1
+	laptop.genesisSchema = v
 	laptop.mustRun("create", "home", "--device", "laptop")
 	self := statusOfDaemon(t, laptop).Self
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
@@ -32,19 +32,23 @@ func olderNetwork(t *testing.T) *daemonDevice {
 			t.Fatalf("juistd says no build of its own device: %v", st.Builds)
 		}
 	}
-	if got := daemonLog(t, laptop).State().Schema(); got != types.CurrentSchema-1 {
+	if got := daemonLog(t, laptop).State().Schema(); got != v {
 		t.Fatalf("the network starts at %v", got)
 	}
 	return laptop
 }
 
+// The move to ML-DSA-87 takes two upgrades: the members announce their new
+// keys, then the cut-over takes them.
 func TestLogUpgradeWhenEveryDeviceIsReady(t *testing.T) {
 	t.Parallel()
-	laptop := olderNetwork(t)
-	mustContain(t, laptop.mustRun("health"), "every device supports "+types.CurrentSchema.String()+": juist log upgrade")
-	mustContain(t, laptop.mustRun("log", "upgrade", "--when-ready"), "upgraded to "+types.CurrentSchema.String())
-	if got := daemonLog(t, laptop).State().Schema(); got != types.CurrentSchema {
-		t.Fatalf("the network is at %v", got)
+	laptop := olderNetwork(t, types.SchemaNewKeys-1)
+	for _, to := range []types.SchemaVersion{types.SchemaNewKeys, types.SchemaMLDSA87} {
+		mustContain(t, laptop.mustRun("health"), "every device supports "+to.String()+": juist log upgrade")
+		mustContain(t, laptop.mustRun("log", "upgrade", "--when-ready"), "upgraded to "+to.String())
+		if got := daemonLog(t, laptop).State().Schema(); got != to {
+			t.Fatalf("the network is at %v", got)
+		}
 	}
 	if out := laptop.mustRun("log", "upgrade", "--when-ready"); out != "" {
 		t.Fatalf("--when-ready said, at the current schema: %q", out)
@@ -55,16 +59,12 @@ func TestLogUpgradeWhenEveryDeviceIsReady(t *testing.T) {
 // announced an older schema does.
 func TestLogUpgradeWaitsForEveryDevice(t *testing.T) {
 	t.Parallel()
-	laptop := olderNetwork(t)
-	inv := laptop.start("invite", "--no-lan", "--port", "0", "--yes")
-	newCLI(t).mustRun("join", inv.waitFor(t, linkRE)[1], "--name", "phone")
-	if out, err := inv.wait(t); err != nil {
-		t.Fatalf("invite: %v\n%s", err, out)
-	}
-	older := types.CurrentSchema - 1
+	older := types.SchemaNewKeys - 1
+	laptop := olderNetwork(t, older)
+	joinPhone(t, laptop)
 
 	_, err := laptop.run("log", "upgrade", "--yes")
-	if err == nil || !strings.Contains(err.Error(), "not every device supports "+types.CurrentSchema.String()+": phone (-)") ||
+	if err == nil || !strings.Contains(err.Error(), "not every device supports "+types.SchemaNewKeys.String()+": phone (-)") ||
 		!strings.Contains(err.Error(), "juist log upgrade --force") {
 		t.Fatalf("upgrade with phone unheard: %v", err)
 	}
@@ -80,14 +80,103 @@ func TestLogUpgradeWaitsForEveryDevice(t *testing.T) {
 	if _, err := laptop.run("log", "upgrade", "--force", "--when-ready"); err == nil {
 		t.Fatal("--force and --when-ready were taken together")
 	}
-	mustContain(t, laptop.mustRun("log", "upgrade", "--force", "--yes"), "upgraded to "+types.CurrentSchema.String())
+	mustContain(t, laptop.mustRun("log", "upgrade", "--force", "--yes"), "upgraded to "+types.SchemaNewKeys.String())
+}
+
+func joinPhone(t *testing.T, laptop *daemonDevice) {
+	t.Helper()
+	inv := laptop.start("invite", "--no-lan", "--port", "0", "--yes")
+	newCLI(t).mustRun("join", inv.waitFor(t, linkRE)[1], "--name", "phone")
+	if out, err := inv.wait(t); err != nil {
+		t.Fatalf("invite: %v\n%s", err, out)
+	}
+}
+
+// The cut-over cannot be forced past a member whose new keys are unknown: it
+// names them.
+func TestLogUpgradeCutOverNamesWhoIsMissing(t *testing.T) {
+	t.Parallel()
+	laptop := olderNetwork(t, types.SchemaNewKeys)
+	joinPhone(t, laptop)
+	_, err := laptop.run("log", "upgrade", "--force", "--yes")
+	if err == nil || !strings.Contains(err.Error(), "not every device has announced its new keys: phone") {
+		t.Fatalf("cut-over with phone unheard: %v", err)
+	}
+	if out := laptop.mustRun("log", "upgrade", "--when-ready"); out != "" {
+		t.Fatalf("--when-ready said, while phone's keys are unknown: %q", out)
+	}
+	if got := daemonLog(t, laptop).State().Schema(); got != types.SchemaNewKeys {
+		t.Fatalf("raised to %v without phone's keys", got)
+	}
+}
+
+// Where every device runs a juist that can cut over, juist health names
+// those whose new keys the cut-over still waits for, and suggests it only
+// once none is missing.
+func TestHealthNamesTheDevicesWithoutNewKeys(t *testing.T) {
+	t.Parallel()
+	laptop := olderNetwork(t, types.SchemaNewKeys)
+	joinPhone(t, laptop)
+	st := statusOfDaemon(t, laptop)
+	for _, n := range daemonLog(t, laptop).State().Nodes() {
+		if n.Name == "phone" {
+			st.Builds = append(st.Builds, ipc.Build{Identity: n.Identity, Schema: types.CurrentSchema})
+		}
+	}
+	var out syncBuffer
+	a := laptop.cli.app(&out, "")
+	a.home, a.socket, a.socketExplicit = laptop.cli.home2(), laptop.sock, true
+	a.health(st, "", false)
+	mustContain(t, out.String(), "hint: not every device has announced its new keys: phone\n")
+	if strings.Contains(out.String(), "every device supports") {
+		t.Fatalf("health suggests the cut-over while phone's keys are missing:\n%s", out.String())
+	}
+}
+
+// The cut-over takes every admin key, not a quorum.
+func TestLogUpgradeCutOverNeedsEveryAdminKey(t *testing.T) {
+	t.Parallel()
+	laptop := olderNetwork(t, types.SchemaNewKeys)
+	_, bob := adminKeyOf(t, "bob")
+	laptop.mustRun("admins", "add", "bob", bob)
+	_, err := laptop.run("log", "upgrade", "--when-ready")
+	if err == nil || !strings.Contains(err.Error(), "needs every admin key") {
+		t.Fatalf("cut-over without bob's key: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(workDir(t), "cut-over.rec")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("a proposal was left: %v", err)
+	}
+	out := laptop.mustRun("log", "upgrade", "--yes")
+	mustContain(t, out, "pending")
+	mustContain(t, out, "bob")
+	if got := daemonLog(t, laptop).State().Schema(); got != types.SchemaNewKeys {
+		t.Fatalf("raised to %v without bob's key", got)
+	}
+}
+
+// The other admin keys approve the pending cut-over, and the network moves.
+func TestLogUpgradeCutOverIsApprovedByTheOtherAdminKeys(t *testing.T) {
+	t.Parallel()
+	laptop := olderNetwork(t, types.SchemaNewKeys)
+	bob, key := adminKeyOf(t, "bob")
+	laptop.mustRun("admins", "add", "bob", key)
+	carol, key := adminKeyOf(t, "carol")
+	laptop.mustRun("admins", "add", "carol", key)
+	mustContain(t, laptop.mustRun("log", "upgrade", "--yes"), "the keys' own signatures: bob, carol")
+	for _, c := range []*cli{bob, carol} {
+		copyTree(t, filepath.Join(c.home, "admins"), filepath.Join(laptop.home, "admins"))
+	}
+	laptop.mustRun("approve", "--yes", filepath.Join(workDir(t), "cut-over.rec"))
+	if got := daemonLog(t, laptop).State().Schema(); got != types.SchemaMLDSA87 {
+		t.Fatalf("after bob and carol approved the cut-over: %v", got)
+	}
 }
 
 // Where this keystore's vote is not enough, --when-ready proposes nothing, so
 // that a timer leaves no change behind on each run.
 func TestLogUpgradeWhenReadyProposesNothing(t *testing.T) {
 	t.Parallel()
-	laptop := olderNetwork(t)
+	laptop := olderNetwork(t, types.SchemaNewKeys-1)
 	_, bob := adminKeyOf(t, "bob")
 	laptop.mustRun("admins", "add", "bob", bob)
 	laptop.mustRun("admins", "quorum", "2", "--yes")
@@ -170,4 +259,32 @@ func TestLogLeavesARedoneChangeOut(t *testing.T) {
 	if out := c.mustRun("log"); strings.Contains(out, "lost to a concurrent change") {
 		t.Fatalf("juist log says a redone admission is lost:\n%s", out)
 	}
+}
+
+// A change says when its author wrote it, by the author's clock, and when
+// juistd took it in, by its own.
+func TestLogSaysWhenAChangeWasWrittenAndTakenIn(t *testing.T) {
+	t.Parallel()
+	laptop := newDaemonDevice(t, nil)
+	laptop.mustRun("create", "home", "--device", "laptop")
+	advance(t, 72*time.Hour)
+	laptop.mustRun("policy", "set", "--yes", writePolicy(t, "p.conf", "pass from laptop to laptop\n"))
+	written := worldOf(t).now().Format(time.DateOnly)
+	taken := time.Now().Format(time.DateOnly)
+	out := laptop.mustRun("log", "show", "-1")
+	mustContain(t, out, "written "+written+" ", " by the author's clock\n", "taken in "+taken+" ")
+	mustContain(t, laptop.mustRun("log"), ", written "+written+" ", ", taken in "+taken+" ")
+}
+
+// Below schema 28, whose builds cannot read the time of writing, a change
+// carries none.
+func TestAChangeBelowSchema28SaysNoTimeOfWriting(t *testing.T) {
+	t.Parallel()
+	laptop := olderNetwork(t, types.SchemaNewKeys)
+	laptop.mustRun("policy", "set", "--yes", writePolicy(t, "p.conf", "pass from laptop to laptop\n"))
+	out := laptop.mustRun("log", "show", "-1")
+	if strings.Contains(out, "written ") {
+		t.Errorf("a change at schema 27 says when it was written:\n%s", out)
+	}
+	mustContain(t, out, "taken in ")
 }

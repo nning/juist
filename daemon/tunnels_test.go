@@ -90,7 +90,7 @@ func TestACheckCallsAPeerNamingNoEpochOutdated(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.Seq, e.Epoch, e.PairStore = 3, f.auth.State().Epoch(), 1
-	if err := e.SignPQ(behind.identity); err != nil {
+	if err := e.SignPQ(behind.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(e); err != nil {
@@ -305,7 +305,7 @@ func (f *reconcileFixture) signedBy(t *testing.T, dev *device, at time.Time) gos
 		e.Disco = held.Disco // the same announcement, renewed
 	}
 	e.Seq = uint64(at.Unix())
-	if err := e.SignPQ(dev.identity); err != nil {
+	if err := e.SignPQ(dev.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	return e
@@ -488,7 +488,7 @@ func TestARunningDeviceThatNamesNoEpochIsOutdatedNotBlocked(t *testing.T) {
 			if dev == noEpoch {
 				e.Epoch, e.PairStore = 0, 0
 			}
-			if err := e.SignPQ(dev.identity); err != nil {
+			if err := e.SignPQ(dev.identity, types.CurrentSchema); err != nil {
 				t.Fatal(err)
 			}
 			if err := f.d.Learn(e); err != nil {
@@ -611,7 +611,7 @@ func TestANewAnnouncementIsProbedAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	newer.Seq = held.Seq + 1
-	if err := newer.SignPQ(peer.identity); err != nil {
+	if err := newer.SignPQ(peer.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	f.d.onFoundInDHT(newer)
@@ -769,6 +769,21 @@ func TestAnEchoOfAPreviousRunIsAnnouncedPast(t *testing.T) {
 	}
 }
 
+// A node's first announcement, signed before it reconciles, verifies against
+// the signing key the log names: one peers took as a hint alone would keep
+// its number from the next.
+func TestTheFirstAnnouncementIsSignedAtTheLogsSchema(t *testing.T) {
+	f := newReconcileFixture(t, 2)
+	mine, ok := f.d.announcement()
+	if !ok {
+		t.Fatal("no announcement")
+	}
+	self, _ := f.d.authority.State().Node(f.d.self)
+	if err := mine.VerifyPQ(self.Signing); err != nil {
+		t.Fatalf("the first announcement at %v: %v", f.d.authority.State().Schema(), err)
+	}
+}
+
 // A device whose clock runs ahead of this one's, suspended a minute after it
 // renewed, looks as though it signed after it went quiet; within the skew
 // allowed that is no sign of it running.
@@ -803,7 +818,7 @@ func TestAPeerGoneFromThisRelayIsOffline(t *testing.T) {
 	peer := f.nw.devices[1]
 	e := f.signedBy(t, peer, t0.Add(-time.Minute))
 	e.HomeRelay = uint16(relayRegion(f.auth.State().GenesisHash(), f.self.record.Identity))
-	if err := e.SignPQ(peer.identity); err != nil {
+	if err := e.SignPQ(peer.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(e); err != nil {
@@ -894,7 +909,7 @@ func TestARelayNobodyReachesIsReported(t *testing.T) {
 		t.Helper()
 		e := f.signedBy(t, dev, at)
 		e.HomeRelay = home
-		if err := e.SignPQ(dev.identity); err != nil {
+		if err := e.SignPQ(dev.identity, types.CurrentSchema); err != nil {
 			t.Fatal(err)
 		}
 		if err := f.d.Learn(e); err != nil {
@@ -952,7 +967,7 @@ func TestAQuietPeerARelayCanWakeIsProbedRarely(t *testing.T) {
 	dev := f.nw.devices[1]
 	e := f.signedBy(t, dev, t0)
 	e.HomeRelay = region
-	if err := e.SignPQ(dev.identity); err != nil {
+	if err := e.SignPQ(dev.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(e); err != nil {
@@ -1017,7 +1032,7 @@ func TestAnAnswerStandsOnlyWhereThePeersRelayIsReached(t *testing.T) {
 	dev := f.nw.devices[1]
 	e := f.signedBy(t, dev, t0)
 	e.HomeRelay = region
-	if err := e.SignPQ(dev.identity); err != nil {
+	if err := e.SignPQ(dev.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(e); err != nil {
@@ -1087,7 +1102,7 @@ func TestARestartedMembersHintMovesItsDiscoKeyWithinSeconds(t *testing.T) {
 	for _, dev := range []*device{restarted, up} {
 		e := f.signedBy(t, dev, t0)
 		e.HomeRelay = region
-		if err := e.SignPQ(dev.identity); err != nil {
+		if err := e.SignPQ(dev.identity, types.CurrentSchema); err != nil {
 			t.Fatal(err)
 		}
 		if err := f.d.Learn(e); err != nil {
@@ -1174,7 +1189,7 @@ func TestARelayedPeerNamesItsHomeRelay(t *testing.T) {
 	dev := f.nw.devices[1]
 	e := f.signedBy(t, dev, time.Now())
 	e.HomeRelay = region
-	if err := e.SignPQ(dev.identity); err != nil {
+	if err := e.SignPQ(dev.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(e); err != nil {

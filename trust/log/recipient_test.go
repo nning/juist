@@ -17,7 +17,7 @@ func newRecipient(t *testing.T) types.RecipientKey {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return types.RecipientKey{X25519: x, MLKEM: m}
+	return types.RecipientKey{X25519: x, MLKEM: m, Hybrid: new(priv.Hybrid())}
 }
 
 // An admin key's encryption key is set by a quorum and the key itself, and by
@@ -40,7 +40,7 @@ func TestSetAdminRecipient(t *testing.T) {
 	if err := h.auth.Inform(set(first.Public(), r, first)); err != nil {
 		t.Fatalf("an admin key setting its own encryption key: %v", err)
 	}
-	if k, _ := h.auth.State().Admin(first.Public()); k.Recipient == nil || *k.Recipient != r {
+	if k, _ := h.auth.State().Admin(first.Public()); k.Recipient == nil || !k.Recipient.Equal(&r) {
 		t.Fatalf("the admin key's encryption key is %v, want %v", k.Recipient, r)
 	}
 	h.mustReject("the encryption key it has", RuleState, set(first.Public(), r, first))
@@ -51,7 +51,7 @@ func TestSetAdminRecipient(t *testing.T) {
 	// A key the log names no signing key for cannot sign.
 	h.mustReject("a key that is no admin's", RuleUnauthorized, set(stranger.Public(), r, first, stranger))
 	added := h.signed(types.AUM{Kind: types.KindAddAdminKey,
-		Admin: &types.AdminKey{Public: stranger.Public(), Signing: new(stranger.SigningKey()), Endorsement: stranger.Endorsement(), Votes: 1, Recipient: &r}})
+		Admin: &types.AdminKey{Public: stranger.Public(), Signing: new(stranger.SigningKey87()), Endorsement: stranger.Endorsement(types.CurrentSchema), Votes: 1, Recipient: &r}})
 	h.mustReject("an admin key added with an encryption key", RuleState, added)
 
 	cp := h.apply(h.auth.Builder().Checkpoint())
@@ -59,7 +59,7 @@ func TestSetAdminRecipient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if k, _ := boot.State().Admin(first.Public()); k.Recipient == nil || *k.Recipient != r {
+	if k, _ := boot.State().Admin(first.Public()); k.Recipient == nil || !k.Recipient.Equal(&r) {
 		t.Fatal("a checkpoint lost the encryption key")
 	}
 }
@@ -69,8 +69,8 @@ func TestAGenesisRecipientIsSignedForByItsKey(t *testing.T) {
 	founder, other := fixedIdentity(1), fixedIdentity(2)
 	r := newRecipient(t)
 	genesis, err := Genesis("net", 1, []types.AdminKey{
-		{Public: founder.Public(), Votes: 1, Signing: new(founder.SigningKey()), Endorsement: founder.Endorsement()},
-		{Public: other.Public(), Votes: 1, Recipient: &r, Signing: new(other.SigningKey()), Endorsement: other.Endorsement()},
+		{Public: founder.Public(), Votes: 1, Signing: new(founder.SigningKey87()), Endorsement: founder.Endorsement(types.CurrentSchema)},
+		{Public: other.Public(), Votes: 1, Recipient: &r, Signing: new(other.SigningKey87()), Endorsement: other.Endorsement(types.CurrentSchema)},
 	}, []types.Hash{{1}}, nil, fixedSealer())
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +120,7 @@ func TestAnAdminEncryptionKeyIsAKey(t *testing.T) {
 	k, _ := h.auth.State().Admin(admin.Public())
 	k.Recipient.X25519[0] ^= 1
 	h.auth.State().Admins()[0].Recipient.X25519[1] ^= 1
-	if got, _ := h.auth.State().Admin(admin.Public()); *got.Recipient != r {
+	if got, _ := h.auth.State().Admin(admin.Public()); !got.Recipient.Equal(&r) {
 		t.Fatal("changing an admin key handed out changed the state")
 	}
 }

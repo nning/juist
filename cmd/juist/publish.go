@@ -934,11 +934,8 @@ func (a *app) publishableLabel(state *log.State, arg string) (string, error) {
 		return "", fmt.Errorf("the network has no domain to publish under\nhint: juist network domain pub.example.org")
 	}
 	label, err := parseLabel(arg, state.Domain())
-	switch {
-	case err != nil:
+	if err != nil {
 		return "", a.usageErr("%v", err)
-	case types.OwnName(label) && state.Schema() < types.SchemaOwnNames:
-		return "", needsUpgrade("names of their own")
 	}
 	return label, nil
 }

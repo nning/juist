@@ -152,7 +152,7 @@ func SeedHints(home string, endpoints, leases [][]byte) error {
 			continue
 		}
 		eps = append(eps, e)
-		if len(eps) == types.MaxNodes {
+		if len(eps) == types.MaxNodesBelow87 {
 			break
 		}
 	}

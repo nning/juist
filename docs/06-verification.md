@@ -145,9 +145,11 @@ convergence when an `exit` role is withdrawn across a mesh; chaos on gossip path
 
 ## 6. Continuous regression metrics
 
-`make tcb`, in `make check`, holds the core (`types`, `trust/`) to 8 600 lines of
+`make tcb`, in `make check`, holds the core (`types`, `trust/`) to 8 867 lines of
 code (8 100 until M33, 8 500 until M34, whose fixes to fork choice, rebase and
-decoding took the rest) and reports the
+decoding took the rest, 8 600 until M37, whose second signature scheme,
+recipient suite and cut-over took the rest, 9 200 during it, until the
+schemas below 25 went and the core shrank to what it measures) and reports the
 audit scope's size, which is measured, not budgeted:
 features grow it, and each milestone's "Done" line in
 [05-roadmap.md](05-roadmap.md) records both. Comments and blank lines are not

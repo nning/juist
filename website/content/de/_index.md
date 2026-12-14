@@ -50,7 +50,7 @@ nas joined
 
 ## Funktionen {#features}
 
-Gedacht für Netze mit bis zu etwa 100 Geräten und wenigen Admins. Ein Netz fasst höchstens 512 Geräte.
+Gedacht für Netze mit bis zu etwa 100 Geräten und wenigen Admins. Ein Netz fasst höchstens 256 Geräte.
 
 {{< features >}}
 
@@ -127,7 +127,7 @@ Was passiert
 : Zwei Geräte vereinbaren ihren eigenen Schlüssel einen Log-Abgleich nach dem Aufbau ihres Tunnels. Bis beide ihn bestätigt haben, trägt der Tunnel nur den Log-Abgleich, und dein Verkehr wartet.
 
 Warum juist das hinnimmt
-: Der erste Handshake nutzt einen Schlüssel aus dem Gruppengeheimnis, das jedes Mitglied dieser Epoche hat. Erst auf den eigenen ML-KEM-768-Schlüssel des Paars zu warten hält andere Mitglieder und entfernte Geräte auch dann draußen, wenn elliptische Kurven gebrochen werden.
+: Der erste Handshake nutzt einen Schlüssel aus dem Gruppengeheimnis, das jedes Mitglied dieser Epoche hat. Erst auf den eigenen Schlüssel des Paars aus ML-KEM-1024 und FrodoKEM-976 zu warten hält andere Mitglieder und entfernte Geräte auch dann draußen, wenn elliptische Kurven gebrochen werden.
 
 Was du tun kannst
 : Nichts; es dauert einen Log-Abgleich zwischen den beiden, und `juist health` warnt, falls ein Tunnel ohne Paarschlüssel bleibt.

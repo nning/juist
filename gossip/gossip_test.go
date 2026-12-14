@@ -46,7 +46,8 @@ type fakeLog struct {
 }
 
 func (l *fakeLog) View() (View, error) {
-	return View{Network: l.network, Head: l.head, Epoch: l.epoch, Anchor: types.Hash{0xa}, Have: l.have}, nil
+	return View{Network: l.network, Head: l.head, Epoch: l.epoch, Schema: types.CurrentSchema, Anchor: types.Hash{0xa},
+		Have: l.have}, nil
 }
 
 func (l *fakeLog) Missing(have []types.Hash, anchor types.Hash) ([]types.AUM, error) {
@@ -169,9 +170,10 @@ func newTestNodeTimeout(t *testing.T, network types.Hash, epoch uint64, s secret
 		t.Fatal(err)
 	}
 	tn := &testNode{
-		priv:    priv,
-		id:      priv.Public(),
-		record:  types.NodeRecord{Identity: priv.Public(), X25519: x, MLKEM: m, Signing: new(priv.SigningKey())},
+		priv: priv,
+		id:   priv.Public(),
+		record: types.NodeRecord{Identity: priv.Public(), X25519: x, MLKEM: m, Signing: new(priv.SigningKey87()),
+			Hybrid: new(recipient.Hybrid())},
 		keyring: kr,
 		cache:   NewCache(),
 		log:     &fakeLog{network: network, epoch: epoch},

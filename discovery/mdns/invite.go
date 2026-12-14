@@ -17,6 +17,7 @@ import (
 	"tailscale.com/net/netmon"
 
 	"github.com/nning/juist/internal/malformed"
+	"github.com/nning/juist/internal/underlay"
 )
 
 // Invites are found on the LAN by their nameplate, the number a typed code
@@ -272,10 +273,8 @@ func OnLink(addr netip.Addr) bool {
 		}
 	}
 	for _, a := range addrs {
-		if n, ok := a.(*net.IPNet); ok {
-			if p, err := netip.ParsePrefix(n.String()); err == nil && p.Masked().Contains(addr) {
-				return true
-			}
+		if p, ok := underlay.Prefix(a); ok && p.Masked().Contains(addr) {
+			return true
 		}
 	}
 	return false

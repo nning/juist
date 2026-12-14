@@ -176,8 +176,9 @@ type Derived struct {
 	// checkpoint past all its log holds: it is invited again.
 	Overtaken bool `cbor:"80,keyasint,omitempty"`
 
-	// Unmoved names the other members log sync reaches not yet seen holding
-	// the newest renumbering, while an old address is still recorded.
+	// Unmoved names the other members log sync reaches not seen holding the
+	// newest renumbering since juistd started, while an old address is
+	// still recorded.
 	Unmoved []string `cbor:"49,keyasint,omitempty"`
 
 	// Exit is what this device does with exit nodes.

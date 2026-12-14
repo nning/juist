@@ -26,8 +26,8 @@ juist answers from log state where Tailscale's `LocalBackend` would.
 
 ## The preshared-key path
 
-Every pair of members mixes a preshared key from ML-KEM-768 into WireGuard's
-handshake. It reaches the engine as `conn.Peer.PSK`, with no patch:
+Every pair of members mixes a preshared key from ML-KEM and, past the
+cut-over, FrodoKEM into WireGuard's handshake. It reaches the engine as `conn.Peer.PSK`, with no patch:
 
 - **Both peer states need their path.** A peer created lazily gets its key
   through the config lookup (`wgcfg.PeerConfig.PresharedKey`, passed on by

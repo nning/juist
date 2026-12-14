@@ -247,16 +247,19 @@ message means and what to do.
 - **Key custody:** admin keys live in the operator's keystore
   (`~/.config/juist`). juistd runs as its own user with `CAP_NET_ADMIN` only,
   and `CAP_NET_BIND_SERVICE` on a relay on 443, and holds no admin key.
-- **Invites:** SPAKE2 (RFC 9382), then ML-KEM-768. A code admits exactly one
+- **Invites:** SPAKE2 (RFC 9382), then ML-KEM-1024. A code admits exactly one
   guess, from the LAN only, and a link is a 128-bit secret.
 - **Revocation** is eventually consistent; the freshness TTL (48 h) bounds how
   long a partitioned device can keep a removed peer.
 - **Post-quantum:** every WireGuard handshake mixes in a preshared key, and
-  user traffic passes only once the two devices have confirmed a pair key by
-  ML-KEM-768, one side to a key drawn for the exchange and then forgotten, so
-  a device stolen later opens no key it has replaced; group secrets are hybrid
-  X25519 + ML-KEM-768; every change and message is signed with ML-DSA-44;
-  joining agrees a key by ML-KEM-768; TLS between juist's
+  user traffic passes only once the two devices have confirmed a pair key
+  from three secrets: one sealed to the other's ML-KEM-1024 + P-384 key, and
+  one each by ML-KEM-1024 and FrodoKEM-976 to keys drawn for the exchange and
+  then forgotten, so it holds while either KEM does and a device stolen later
+  opens no key it has replaced; group secrets are hybrid ML-KEM-1024 + P-384;
+  every change and message is signed with ML-DSA-87; joining agrees a key by
+  ML-KEM-1024; a network from before 0.37 moves to these by
+  `juist log upgrade`; TLS between juist's
   own ends is 1.3 with X25519MLKEM768 alone.
 
 [Security](https://docs.juist.nning.io/en/docs/security/) explains it,
@@ -297,7 +300,7 @@ Still open before v1, as [05-roadmap.md](docs/05-roadmap.md) plans it:
 
 ## Development
 
-Go 1.21 or newer; `make` has it fetch and use go1.27.4, so that a commit
+Go 1.21 or newer; `make` has it fetch and use go1.27.5, so that a commit
 builds to the same bytes anywhere, and lists the targets.
 
 ```sh

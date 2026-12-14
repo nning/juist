@@ -12,7 +12,7 @@
 
 | Adversary | Capability assumed | Primary defense |
 |---|---|---|
-| Network observer (on-path) | Read/inject/drop packets anywhere between members, break RSA and elliptic curves classically, or record packets for a quantum computer | WireGuard (Noise IKpsk2) carrying user traffic only under a confirmed pair key from ML-KEM-768 (M15, M35); control traffic signed by ML-DSA-44, inside tunnels, or sealed under the epoch's key, which keeps outsiders out and no member (a hello's head and anchor are unsigned, residual weakness 14); enrollment SPAKE2 with ML-KEM-768 (residual weaknesses 12, 13) |
+| Network observer (on-path) | Read/inject/drop packets anywhere between members, break RSA and elliptic curves classically, or record packets for a quantum computer | WireGuard (Noise IKpsk2) carrying user traffic only under a confirmed pair key from ML-KEM-1024 and FrodoKEM-976 (M15, M35, M37); control traffic signed by ML-DSA-87, inside tunnels, or sealed under the epoch's key, which keeps outsiders out and no member (a hello's head and anchor are unsigned, residual weakness 14); enrollment SPAKE2 with ML-KEM-1024 (residual weaknesses 12, 13) |
 | Malicious rendezvous infra | Controls public DHT nodes / STUN servers we query | Trust-free construction: DHT/STUN can delay discovery (DoS), never alter membership; announcements AEAD-encrypted, topics blinded |
 | Evicted member | Was a member; retains all old keys and state | Signed revocation records + epoch bump (loses group secret → loses discovery) + WG peer removal + fail-closed freshness TTL |
 | Stolen/lost device | Full key material of one member | Same as evicted member, after detection; per-device keys mean no shared secrets to rotate |
@@ -323,10 +323,22 @@ them by number.
    A later fragment carries no port to judge it by and leaves towards any
    peer, so the rest of a datagram above the path's MTU sent towards a peer
    on the group key leaves on it though its first fragment does not.
-   A pair's own key is held by the two alone: the
-   follower encapsulates to an ML-KEM-768 key the leader draws for the
-   generation and forgets once it has the answer, so a device stolen later
-   opens no generation it no longer holds (`models/pairkey-fs.pv`). What
+   A pair's own key is held by the two alone. In a network past the
+   cut-over (schema 28) the leader seals to the follower's recipient key
+   (MLKEM1024-P384) and draws for the generation an ML-KEM-1024 and a
+   FrodoKEM-976-SHAKE key, which the follower encapsulates to and the leader
+   forgets once it has the answer; the preshared key takes all three
+   secrets, so it holds while either KEM does, against an attacker who
+   records, or who breaks one KEM but forges no signature during the
+   exchange (`models/pairkey-kems-mlkem.pv`,
+   `models/pairkey-kems-frodo.pv`), and a device stolen later opens no
+   generation it no longer holds (`models/pairkey-kems-fs.pv`). FrodoKEM is
+   juist's own implementation, checked against the reference's known
+   answers. An offer takes about
+   26 KiB and an answer 24 KiB, sent while a generation is pending. Below
+   the cut-over the follower encapsulates to an ML-KEM-768 key the leader
+   draws, with the same forward secrecy (`models/pairkey-fs.pv`) and no
+   second KEM. What
    it no longer holds is deleted, not wiped: memory is left to the garbage
    collector, and an older `pairs.secret` or `epochs.secret` is unlinked
    by the rename that replaces it, so a thief who reads freed blocks, a
@@ -348,7 +360,9 @@ them by number.
    starts a generation anew. A member in the path of the pair's log sync
    that withholds each one's newer announcement from the other keeps them
    on the older exchange as long; a network raised to schema 26 makes no
-   generation without the drawn key. A leader restarted between its offer
+   generation without the drawn key, and one past the cut-over none without
+   FrodoKEM: its leaders start a generation anew, and a follower refuses an
+   offer of an exchange below it. A leader restarted between its offer
    and the answer has lost the drawn key, never kept, and starts the
    generation again, the pair staying on the key it had. A pair moving from
    one confirmed pair key to another keeps its running WireGuard session
@@ -361,12 +375,21 @@ them by number.
    can a member handing a device that holds no newer announcement of the
    peer an older one, naming a store the peer has since replaced.
 
-13. **What still rests on RSA or elliptic curves.** Every record, announcement,
-   address key, lease, waiting change, pair-key and catch-up message and
-   admission is signed by ML-DSA-44 and verified by it; a log, genesis or
-   checkpoint below schema 18 is not read. ML-DSA signs a labelled SHA-256
-   digest of the canonical encoding, deterministically, so that one key
-   signing one record twice makes one record. Whoever breaks RSA or elliptic
+13. **What still rests on RSA or elliptic curves, or on lattices alone.**
+   Every record, announcement, address key, lease, waiting change, pair-key
+   and catch-up message and admission is signed by ML-DSA-87 in a network
+   past the cut-over (schema 28) and by ML-DSA-44 below it, and verified by
+   the key its log names; past the cut-over an ML-DSA-44 signature is
+   refused, and from schema 27 a lease, a catch-up, a pair-key message and a
+   waiting change carry both, so that a device on either side checks its
+   own. A log, genesis or checkpoint below schema 25 is not read. ML-DSA
+   signs a labelled SHA-256 digest of the canonical encoding,
+   deterministically, so that one key signing one record twice makes one
+   record. ML-DSA and ML-KEM rest on module lattices: no second signature
+   scheme stands beside ML-DSA-87, so whoever breaks it forges records; the
+   group secret and what is sealed to a recipient key take ML-KEM-1024 with
+   P-384, which a quantum computer breaks, and the pair key alone takes a
+   KEM of another foundation (weakness 12). Whoever breaks RSA or elliptic
    curves classically, or with a quantum computer, still reaches what rests
    on them:
    - **Release, package and app signing.** A release's `SHA256SUMS` is signed
@@ -390,10 +413,11 @@ them by number.
      (weakness 25), which every Linux and FreeBSD install and update trusts; and the Android APK's RSA/ECDSA certificate
      (`packaging/android-release.sha256`). Breaking any of those forges an
      update on that channel.
-   - **Enrollment's SPAKE2 over edwards25519.** Enrollment runs ML-KEM-768
-     inside SPAKE2, so a passive recording of a join opens to nobody, and its
-     four confirmation words cover every key of the new device, its ML-DSA
-     key included. An active attacker who breaks SPAKE2's ephemeral
+   - **Enrollment's SPAKE2 over edwards25519.** Enrollment runs ML-KEM-1024
+     inside SPAKE2 (protocol version 4), with no second KEM, so a passive
+     recording of a join opens to nobody who does not break ML-KEM-1024, and
+     its four confirmation words cover every key of the new device, both
+     ML-DSA keys and its recipient key included. An active attacker who breaks SPAKE2's ephemeral
      edwards25519 key during an invite opens the exchange in flight and
      substitutes its own ML-KEM key; only comparing the four words out of
      band catches it, and `juist invite --yes` compares none (weakness 6).
@@ -537,11 +561,11 @@ them by number.
     again. The log is time-free, so a quorum whose clock runs ahead, or one
     admin at quorum 1, can take an old address before its deadline; the CLI
     refuses that by its own clock, and an approval says what a record takes.
-    Mitigation: take an old address once `juist status` names no device
-    "not told yet" of the move; it names only devices this one syncs with,
-    so under a policy that keeps members apart "all told" says nothing of
-    the others. A device counts as told only by a hello the
-    tunnel delivers from its own IPv6 address, so on a device that syncs
+    Mitigation: take an old address once `juist health` names no device
+    to wait for; it names only devices this one syncs with, so under a
+    policy that keeps members apart "all heard from" says nothing of the
+    others. A device counts only by a hello the tunnel delivers from its
+    own IPv6 address since juistd started, so on a device that syncs
     without a tunnel none ever does.
 20. **A fork alarm clears only by what the chain holds (M33).** A rollback
     clears by `juist rotate group-secret`, keys removing each other by the
@@ -678,7 +702,7 @@ them by number.
 - Prefer attributable signatures (audit trail) over threshold/aggregated ones.
 - User traffic never rides the group secret: a tunnel on the group key
   carries juist's own traffic alone until both ends confirm a pair key from
-  ML-KEM-768; discovery privacy never gates data-plane security.
+  ML-KEM and FrodoKEM; discovery privacy never gates data-plane security.
 - The daemon runs with the narrowest host privilege that lets it own a TUN device:
   `CAP_NET_ADMIN` as an ambient capability on a dedicated unprivileged user, never
   as root (M3a; see `packaging/systemd/juistd.service`). That is the packaging's

@@ -38,6 +38,7 @@ func TestStateCarriesEveryField(t *testing.T) {
 		Nodes: []types.NodeRecord{{Identity: types.Identity{5}, Name: "laptop", Names: []string{"mx.example.org"},
 			Published: []types.PublishedName{{Label: "immich", Port: 443}}}},
 		EpochWraps: []types.EpochWrap{{Recipient: types.Identity{5}, Sealed: []byte{6}}},
+		EpochSuite: types.SuiteAt(types.CurrentSchema),
 		Schema:     types.CurrentSchema,
 		Vouchers:   2,
 		V4Prefix:   &prefix,
@@ -46,8 +47,7 @@ func TestStateCarriesEveryField(t *testing.T) {
 		Policy:     &types.Policy{Rules: []types.PolicyRule{{From: types.PolicyRefs{Any: true}, To: types.PolicyRefs{Any: true}}}},
 		PublicDERP: &types.PublicDERP{Tailscale: true},
 	}
-	// v1 has one suite, the zero value.
-	everyFieldSet(t, snap, "EpochSuite")
+	everyFieldSet(t, snap)
 
 	s, err := stateFromSnapshot(&snap, types.Hash{8})
 	if err != nil {

@@ -288,7 +288,17 @@ func (k *Node) NamedBy(rec *types.NodeRecord) bool {
 	return rec.WireGuard == k.Public.WireGuard &&
 		rec.X25519 == k.Public.X25519 &&
 		rec.MLKEM == k.Public.MLKEM &&
-		(rec.Signing == nil || *rec.Signing == k.Identity.SigningKey())
+		(rec.Hybrid == nil || *rec.Hybrid == k.Recipient.Hybrid()) &&
+		(rec.Signing == nil || *rec.Signing == k.Identity.SigningKey44() || *rec.Signing == k.Identity.SigningKey87())
+}
+
+// PublicAt is Public as a network at schema v records it.
+func (k *Node) PublicAt(v types.SchemaVersion) types.NodeKeys {
+	out := k.Public
+	if v >= types.SchemaMLDSA87 {
+		out.Hybrid = new(k.Recipient.Hybrid())
+	}
+	return out
 }
 
 // MaybePromote promotes whichever staged or abandoned key set the log names,

@@ -2,6 +2,7 @@ package enroll
 
 import (
 	"bytes"
+	"crypto/mlkem"
 	"errors"
 	"io"
 	"net/netip"
@@ -480,7 +481,7 @@ func TestLinksNameTheAdminAndAdmissionsBindTheGuest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l := newTestInvite(t).Link().WithAdmin(admin.Public(), new(admin.SigningKey()))
+	l := newTestInvite(t).Link().WithAdmin(admin.Public(), new(admin.SigningKey87()))
 	again, err := ParseLink(l.String())
 	if err != nil || again.Admin == nil || *again.Admin != admin.Public() || again.String() != l.String() {
 		t.Fatalf("round trip: %v, %v", again, err)
@@ -496,15 +497,15 @@ func TestLinksNameTheAdminAndAdmissionsBindTheGuest(t *testing.T) {
 	guest, _ := types.GenerateIdentity()
 	var network, head types.Hash
 	network[0], head[0] = 1, 2
-	a, err := SignAdmission(admin, network, head, guest.Public())
+	a, err := SignAdmission(admin, network, types.CurrentSchema, head, guest.Public())
 	if err != nil || a.Verify(*again.AdminSigning, nil) != nil {
 		t.Fatalf("an honest admission: %v", err)
 	}
-	if key := admin.SigningKey(); a.Verify(*again.AdminSigning, &key) != nil {
+	if key := admin.SigningKey87(); a.Verify(*again.AdminSigning, &key) != nil {
 		t.Fatal("an honest admission refused against the key the log names")
 	}
 	other, _ := types.GenerateIdentity()
-	forged, err := SignAdmission(other, network, head, guest.Public())
+	forged, err := SignAdmission(other, network, types.CurrentSchema, head, guest.Public())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -516,7 +517,7 @@ func TestLinksNameTheAdminAndAdmissionsBindTheGuest(t *testing.T) {
 		func(x *Admission) { x.Head[0] ^= 1 },
 		func(x *Admission) { x.Network[0] ^= 1 },
 		func(x *Admission) { x.Guest[0] ^= 1 },
-		func(x *Admission) { x.MLDSA[0] ^= 1 },
+		func(x *Admission) { x.MLDSA = flipped(x.MLDSA) },
 		func(x *Admission) { x.Sig[0] ^= 1 },
 	} {
 		b := *a
@@ -525,7 +526,7 @@ func TestLinksNameTheAdminAndAdmissionsBindTheGuest(t *testing.T) {
 			t.Error("a tampered admission verified")
 		}
 	}
-	if key := other.SigningKey(); a.Verify(*again.AdminSigning, &key) == nil {
+	if key := other.SigningKey87(); a.Verify(*again.AdminSigning, &key) == nil {
 		t.Error("an admission verified against another key than the log names")
 	}
 	// A link from before signing keys names the admin alone.
@@ -662,8 +663,13 @@ func TestARecordedEnrollmentStaysClosedWithItsSPAKE2Key(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Ke does not open the encapsulation key, so this test proves nothing: %v", err)
 	}
-	if _, err := attacker.send.Open(nil, counterNonce(0), toGuest[0], nil); err != nil {
+	ct, err := attacker.send.Open(nil, counterNonce(0), toGuest[0], nil)
+	if err != nil {
 		t.Fatalf("Ke does not open the ciphertext, so this test proves nothing: %v", err)
+	}
+	// ML-KEM-1024, as protocol version 4 says.
+	if len(ek) != mlkem.EncapsulationKeySize1024 || len(ct) != mlkem.CiphertextSize1024 {
+		t.Fatalf("the exchange sent a key of %d bytes and a ciphertext of %d, not ML-KEM-1024's", len(ek), len(ct))
 	}
 	for n := range uint64(3) {
 		if _, err := attacker.recv.Open(nil, counterNonce(n), toHost[1], nil); err == nil {
@@ -699,16 +705,16 @@ func TestAJoinRequestProvesItsSigningKey(t *testing.T) {
 	}
 	other, _ := types.GenerateIdentity()
 	swapped := *req
-	swapped.Signing = other.SigningKey()
+	swapped.Signing = other.SigningKey87()
 	if swapped.Verify(h.ch) == nil {
 		t.Fatal("a request naming another signing key verified")
 	}
 	damaged := *req
-	damaged.SigningProof[0] ^= 1
+	damaged.SigningProof = flipped(damaged.SigningProof)
 	if damaged.Verify(h.ch) == nil {
 		t.Fatal("a request with a damaged ML-DSA proof verified")
 	}
-	if req.NodeRecord("phone").Signing == nil || *req.NodeRecord("phone").Signing != id.SigningKey() {
+	if req.NodeRecord("phone", types.CurrentSchema).Signing == nil || *req.NodeRecord("phone", types.CurrentSchema).Signing != id.SigningKey87() {
 		t.Fatal("the membership asked for names no signing key")
 	}
 }
@@ -739,6 +745,19 @@ func TestTheWordsCoverTheSigningKey(t *testing.T) {
 	if Fingerprint(Salt{2}, Nonce{1}, req) == Fingerprint(Salt{2}, Nonce{1}, &swapped) {
 		t.Fatal("the words are the same with another signing key")
 	}
+	swapped = *req
+	swapped.Signing87, swapped.SigningProof87 = forged.Signing87, forged.SigningProof87
+	if err := swapped.Verify(h.ch); err != nil {
+		t.Fatalf("the swapped ML-DSA-87 proof: %v", err)
+	}
+	if Fingerprint(Salt{2}, Nonce{1}, req) == Fingerprint(Salt{2}, Nonce{1}, &swapped) {
+		t.Fatal("the words are the same with another ML-DSA-87 key")
+	}
+	swapped = *req
+	swapped.Keys.Hybrid = new(types.HybridKey)
+	if Fingerprint(Salt{2}, Nonce{1}, req) == Fingerprint(Salt{2}, Nonce{1}, &swapped) {
+		t.Fatal("the words are the same with another MLKEM1024-P384 key")
+	}
 }
 
 // Accept is [Invite.AcceptHello] with the hello read from rw.
@@ -748,4 +767,12 @@ func (inv *Invite) Accept(rw io.ReadWriter) (*Channel, error) {
 		return nil, err
 	}
 	return inv.AcceptHello(hello, rw)
+}
+
+// flipped is sig with its first bit flipped.
+func flipped(sig types.PQSig) types.PQSig {
+	b := sig.Bytes()
+	b[0] ^= 1
+	out, _ := types.NewPQSig(b)
+	return out
 }

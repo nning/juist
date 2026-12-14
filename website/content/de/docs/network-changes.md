@@ -161,13 +161,12 @@ beidem erbeutet, kann das Netz verwalten und auch beenden.
   übernimmt den ganzen Bereich und jede alte Adresse darin. Geräte, die vom
   Umzug noch nichts wissen, schicken ihren Verkehr weiter zum alten Inhaber,
   der ihn lesen kann, und juist warnt davor: Verschiebe ein Gerät auf eine
-  alte Adresse erst, wenn `juist status` unter `not told yet` kein Gerät mehr
-  nennt. Dort stehen nur Geräte, die dieses laut Zugriffsregeln erreichen
-  darf, denn nur von ihnen erfährt es etwas, und ein Gerät gilt erst als
-  informiert, wenn es das selbst durch den Tunnel gemeldet hat: Auf einem
-  Gerät ohne Tunnel (`juistd --tun ""`) wird die Liste nie leer. Solange `juist log upgrade` das Netz nicht auf das aktuelle
-  Record-Schema gehoben hat, bleiben stillgelegte Adressen reserviert, bis du
-  `juist network renumber --finish` ohne weitere Argumente aufrufst.
+  alte Adresse erst, wenn `juist health` keine Geräte mehr nennt, auf die
+  du warten sollst. Dort stehen nur Geräte, die dieses laut Zugriffsregeln
+  erreichen darf, denn nur von ihnen erfährt es etwas, und ein Gerät zählt
+  erst, wenn dieses seit dem Start von juistd durch den Tunnel von ihm
+  gehört hat: Auf einem Gerät ohne Tunnel (`juistd --tun ""`) wird die Liste
+  nie leer.
 - Der neue Bereich muss Platz für alle Geräte bieten. juist warnt, wenn er
   sich mit einem LAN dieses Hosts überschneidet oder mit einem anderen Netz,
   dem das Gerät angehört.

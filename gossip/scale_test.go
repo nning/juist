@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/nning/juist/internal/addrkey"
+	"github.com/nning/juist/internal/frodokem"
 	"github.com/nning/juist/internal/pairkey"
 
+	"github.com/nning/juist/trust/enroll"
 	"github.com/nning/juist/trust/secrets"
 	"github.com/nning/juist/types"
 )
@@ -20,12 +22,12 @@ import (
 func bigEpochRecord(t *testing.T, signer types.PrivateIdentity, epoch uint64) types.AUM {
 	t.Helper()
 	prev := types.Hash{byte(epoch)}
-	rec := &types.EpochRecord{Epoch: epoch, Commit: types.Hash{1}}
+	rec := &types.EpochRecord{Epoch: epoch, Commit: types.Hash{1}, Suite: types.SuiteHybridP384MLKEM1024}
 	for i := range types.MaxNodes {
 		var id types.Identity
 		id[0], id[1], id[31] = byte(i/256), byte(i%256), 1
 		rec.Wraps = append(rec.Wraps, types.EpochWrap{
-			Recipient: id, Sealed: make([]byte, types.SealedSecretSize),
+			Recipient: id, Sealed: make([]byte, types.SealedSecretSize1024),
 		})
 	}
 	aum := types.AUM{Kind: types.KindEpochBump, Prev: &prev, Epoch: rec}
@@ -175,9 +177,9 @@ func TestRecordsTheLogTakesNothingFromAreNoNews(t *testing.T) {
 	}
 }
 
-// largestEndpoint is an announcement with every field at its cap, signed by
-// both keys.
-func largestEndpoint(t *testing.T, priv types.PrivateIdentity) Endpoint {
+// largestEndpoint is an announcement with every field at its cap, signed as
+// a network at schema v signs it, with its new keys where v announces them.
+func largestEndpoint(t *testing.T, priv types.PrivateIdentity, v types.SchemaVersion) Endpoint {
 	t.Helper()
 	label := strings.Repeat("a", 63)
 	e := Endpoint{
@@ -188,27 +190,54 @@ func largestEndpoint(t *testing.T, priv types.PrivateIdentity) Endpoint {
 		Share: &Share{Port: 65535, Until: 1 << 62}, Epoch: 1 << 62, PairStore: 1 << 62, Schema: types.CurrentSchema,
 		Sealed: make([]byte, addrkey.MaxSealedSize),
 	}
-	if err := e.SignPQ(priv); err != nil {
+	if v == types.SchemaNewKeys {
+		keys, err := secrets.GenerateKeys()
+		if err != nil {
+			t.Fatal(err)
+		}
+		hybrid := keys.Hybrid()
+		cur, err := keys.Recipient(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		endorsed, err := priv.EndorseNewKeys(&hybrid, &cur)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.NewKeys = &types.MemberKeys{Identity: priv.Public(), Signing: priv.SigningKey87(), Hybrid: hybrid,
+			Endorsement: endorsed}
+	}
+	if err := e.SignPQ(priv, v); err != nil {
 		t.Fatal(err)
 	}
 	return e
 }
 
-// Every frame at its caps encodes within [MaxFrameSize]:
-// a frame over it fails to encode in every round, and wedges the pair's
-// sync for good. Exit criterion (5) for frames.
+// Every frame at its caps encodes within [MaxFrameSize], below
+// [types.SchemaNewKeys] with [types.MaxNodesBelow87] members and from it with
+// [types.MaxNodes], each signing as its network does: a frame over it fails
+// to encode in every round, and wedges the pair's sync for good.
 func TestFramesAtTheirCapsFit(t *testing.T) {
+	for _, c := range []struct {
+		members int
+		v       types.SchemaVersion
+	}{{types.MaxNodesBelow87, types.SchemaNewKeys - 1}, {types.MaxNodes, types.SchemaNewKeys}, {types.MaxNodes, types.SchemaMLDSA87}} {
+		framesAtCapsFit(t, c.members, c.v)
+	}
+}
+
+func framesAtCapsFit(t *testing.T, members int, v types.SchemaVersion) {
 	priv, err := types.GenerateIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
-	ep := largestEndpoint(t, priv)
-	eps := make([]Endpoint, MaxEndpointsPerFrame)
+	ep := largestEndpoint(t, priv, v)
+	eps := make([]Endpoint, members)
 	for i := range eps {
 		eps[i] = ep
 	}
 	lease := types.Lease{Network: types.Hash{1}, Head: types.Hash{2}, Issued: 1 << 62}
-	if err := lease.Sign(priv); err != nil {
+	if err := lease.Sign(priv, v); err != nil {
 		t.Fatal(err)
 	}
 	lb, err := lease.Encode()
@@ -222,11 +251,32 @@ func TestFramesAtTheirCapsFit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The largest a pair-key message gets: an offer past the cut-over, or
+	// below it one with a drawn key.
 	pair := &pairkey.Msg{From: priv.Public(), To: peer.Public(), Store: 1 << 62, ToStore: 1 << 62, Gen: 1 << 62,
-		Epoch: 1 << 62, Use: 1 << 62, CT: make([]byte, mlkem.CiphertextSize768), Check: make([]byte, 16),
-		FromWG: types.WGKey{1}, ToWG: types.WGKey{2}}
-	if err := pair.Sign(priv, types.Hash{1}); err != nil {
+		Epoch: 1 << 62, Use: 1 << 62, CT: make([]byte, mlkem.CiphertextSize768),
+		EK: make([]byte, mlkem.EncapsulationKeySize768), FromWG: types.WGKey{1}, ToWG: types.WGKey{2}}
+	if v >= types.SchemaMLDSA87 {
+		pair.CT, pair.EK = make([]byte, mlkem.CiphertextSize1024+97), make([]byte, mlkem.EncapsulationKeySize1024)
+		pair.FrodoEK = make([]byte, frodokem.EncapsulationKeySize)
+	}
+	if err := pair.Sign(priv, types.Hash{1}, v); err != nil {
 		t.Fatal(err)
+	}
+	if pb, err := encode(pair); err != nil || len(pb) > pairkey.MaxMsgSize {
+		t.Fatalf("a pair-key message at %v is %d bytes, over the %d limit: %v", v, len(pb), pairkey.MaxMsgSize, err)
+	}
+
+	// The largest catch-up message: a grant sealed under the suite of v.
+	id := priv.Public()
+	sealed := make([]byte, types.SuiteAt(v).SealedSize())
+	sig, pq44, pq87, err := priv.SignMsg(v, catchUpGrantBytes(types.Hash{1}, make([]byte, catchUpNonceSize), id, sealed))
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant := catchUpMsg{Step: stepGrant, Identity: &id, Sealed: sealed, Sig: &sig, MLDSA: pq44, MLDSA87: pq87}
+	if gb, err := encode(&grant); err != nil || len(gb) > maxCatchUpMsg {
+		t.Fatalf("a catch-up grant at %v is %d bytes, over the %d limit: %v", v, len(gb), maxCatchUpMsg, err)
 	}
 
 	hello := frame{Kind: kindHello, Network: types.Hash{1}, Epoch: 1 << 62, Head: types.Hash{1}, Anchor: types.Hash{1},
@@ -234,25 +284,29 @@ func TestFramesAtTheirCapsFit(t *testing.T) {
 	for i := range MaxHashesPerFrame {
 		hello.Have = append(hello.Have, types.Hash{byte(i), byte(i >> 8), 1})
 	}
-	wraps := maxKeyBytesPerFrame / addrkey.WrapSize / MaxEndpointsPerFrame
-	for i := range MaxEndpointsPerFrame {
+	wraps := maxKeyBytesPerFrame / addrkey.WrapSize / members
+	for i := range members {
 		k := AddrKey{Owner: priv.Public(), Seq: uint64(i)}
 		for range wraps {
 			k.Wraps = append(k.Wraps, make([]byte, addrkey.WrapSize))
 		}
-		if err := k.SignPQ(priv); err != nil {
+		if err := k.SignPQ(priv, v); err != nil {
 			t.Fatal(err)
 		}
 		hello.Keys = append(hello.Keys, k)
 	}
 
-	for i := range MaxEndpointsPerFrame + MaxLeasesPerFrame {
+	for i := range members + MaxLeasesPerFrame {
 		hello.Seen = append(hello.Seen, Seen{ID: types.Identity{byte(i), byte(i >> 8)}, Seq: 1 << 62, Key: 1 << 62, Lease: 1 << 62})
 	}
 
 	// At SchemaSeen the address keys travel in the records frame.
+	// Its announcements fill their budget, as [Node.newerThanSeen] fills it.
 	records := frame{Kind: kindRecords, Network: types.Hash{1}, Epoch: 1 << 62, Head: types.Hash{1},
-		Anchor: types.Hash{1}, Self: &ep, Endpoints: eps, Pair: pair, Keys: hello.Keys}
+		Anchor: types.Hash{1}, Self: &ep, Pair: pair, Keys: hello.Keys}
+	for room := maxEndpointBytesPerFrame - endpointBytes(&ep); room >= 0 && len(records.Endpoints) < members; room -= endpointBytes(&ep) {
+		records.Endpoints = append(records.Endpoints, ep)
+	}
 	for range MaxLeasesPerFrame {
 		records.Leases = append(records.Leases, lb)
 	}
@@ -263,8 +317,29 @@ func TestFramesAtTheirCapsFit(t *testing.T) {
 	for _, f := range []*frame{&hello, &records} {
 		b, err := encode(f)
 		if err != nil {
-			t.Fatalf("a %v frame at its caps: %v", f.Kind, err)
+			t.Fatalf("a %v frame at its caps, %d members at %v: %v", f.Kind, members, v, err)
 		}
-		t.Logf("a %v frame at its caps: %.2f MiB of %d", f.Kind, float64(len(b))/(1<<20), MaxFrameSize>>20)
+		t.Logf("a %v frame at its caps, %d members at %v: %.2f MiB of %d", f.Kind, members, v,
+			float64(len(b))/(1<<20), MaxFrameSize>>20)
+	}
+}
+
+// An announcement at its caps fits the one a joining device hands its host,
+// at every schema: one over it is dropped, and the host learns where the
+// device is only later.
+func TestAnAnnouncementAtItsCapsFitsAJoin(t *testing.T) {
+	priv, err := types.GenerateIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []types.SchemaVersion{types.SchemaNewKeys - 1, types.SchemaNewKeys, types.SchemaMLDSA87} {
+		ep := largestEndpoint(t, priv, v)
+		b, err := ep.Encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(b) > enroll.MaxAnnouncementLen {
+			t.Errorf("at %v an announcement takes %d bytes of %d", v, len(b), enroll.MaxAnnouncementLen)
+		}
 	}
 }

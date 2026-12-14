@@ -224,14 +224,14 @@ func TestAnAdmissionHoldsToTheLinksSigningKey(t *testing.T) {
 	admin, _ := types.GenerateIdentity()
 	other, _ := types.GenerateIdentity()
 	guest, _ := types.GenerateIdentity()
-	l := newTestInvite(t).Link().WithAdmin(admin.Public(), new(admin.SigningKey()))
+	l := newTestInvite(t).Link().WithAdmin(admin.Public(), new(admin.SigningKey87()))
 	a := &Admission{Admin: admin.Public(), Network: types.Hash{1}, Head: types.Hash{2}, Guest: guest.Public(),
-		Signing: other.SigningKey()}
+		Signing: other.SigningKey87()}
 	sig, err := admin.Sign(a.message())
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, pq, err := other.SignBoth(a.message())
+	_, _, pq, err := other.SignMsg(types.CurrentSchema, a.message())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -223,8 +223,7 @@ own, so give each device's names their own record.
 - A name of its own, outside the domain, works too:
   `juist publish photos.example.net 2342`. Point its A and AAAA records
   at the ingress at its own DNS. Members resolve it through juistd as they
-  do a name under the domain. It cannot be for members alone, and the
-  network needs schema 23 for it (`juist log upgrade`).
+  do a name under the domain. It cannot be for members alone.
 - A name with a record of its own, such as the CAA or HTTPS record juist
   prints, no longer gets an address from `*.example.org`. Give it its own A
   and AAAA records too.

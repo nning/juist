@@ -209,7 +209,7 @@ func TestAnIngressServesMembersShares(t *testing.T) {
 			t.Fatal(err)
 		}
 		e.Share = &gossip.Share{Port: 443, Until: f.d.now().Add(until).Unix()}
-		if err := e.SignPQ(f.nw.devices[1].identity); err != nil {
+		if err := e.SignPQ(f.nw.devices[1].identity, types.CurrentSchema); err != nil {
 			t.Fatal(err)
 		}
 		if err := f.d.Learn(e); err != nil {
@@ -401,7 +401,7 @@ func TestAnIngressTakesNoShareEndingFarAhead(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.Share = &gossip.Share{Port: 443, Until: f.d.now().Add(time.Hour).Unix()}
-	if err := e.SignPQ(f.nw.devices[1].identity); err != nil {
+	if err := e.SignPQ(f.nw.devices[1].identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(e); err != nil {

@@ -82,7 +82,7 @@ func (f *reconcileFixture) learnRelay(t *testing.T, dev *device, port uint16, in
 		Relay:      info,
 		Schema:     types.CurrentSchema,
 	}
-	if err := e.SignPQ(dev.identity); err != nil {
+	if err := e.SignPQ(dev.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(e); err != nil {
@@ -167,7 +167,7 @@ func TestHomeRelayNamingNothingIsDropped(t *testing.T) {
 		HomeRelay:  4242,
 		Schema:     types.CurrentSchema,
 	}
-	if err := e.SignPQ(other.identity); err != nil {
+	if err := e.SignPQ(other.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(e); err != nil {
@@ -508,7 +508,7 @@ func TestAnAnnouncementFoundInTheDHTIsActedOn(t *testing.T) {
 		Seq:        7,
 		Schema:     types.CurrentSchema,
 	}
-	if err := e.SignPQ(other.identity); err != nil {
+	if err := e.SignPQ(other.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	f.d.onFoundInDHT(e)

@@ -36,8 +36,8 @@ import (
 const catchUpEpoch = 0
 
 // maxCatchUpMsg caps a catch-up message; a grant, the largest, is about
-// 3.6 KiB.
-const maxCatchUpMsg = 8 << 10
+// 8.9 KiB from [types.SchemaNewKeys] on.
+const maxCatchUpMsg = 12 << 10
 
 const catchUpNonceSize = 32
 
@@ -91,14 +91,15 @@ type catchUpMsg struct {
 	Sealed   []byte          `cbor:"5,keyasint,omitempty"`
 	Epoch    uint64          `cbor:"6,keyasint,omitempty"`
 	MLDSA    *types.PQSig    `cbor:"7,keyasint,omitempty"`
+	MLDSA87  *types.PQSig    `cbor:"8,keyasint,omitempty"`
 }
 
 func (m *catchUpMsg) validate() error {
 	nonce, sealed, epoch := m.Nonce != nil, m.Sealed != nil, m.Epoch != 0
 	signed := m.Identity != nil && m.Sig != nil
-	unsigned := m.Identity == nil && m.Sig == nil && m.MLDSA == nil
-	if m.MLDSA != nil && m.MLDSA.IsZero() {
-		return errors.New("gossip: a catch-up message carries a zero ML-DSA signature")
+	unsigned := m.Identity == nil && m.Sig == nil && m.MLDSA == nil && m.MLDSA87 == nil
+	if err := types.ValidateMsgSigs(m.MLDSA, m.MLDSA87); err != nil {
+		return fmt.Errorf("gossip: a catch-up message %w", err)
 	}
 	switch m.Step {
 	case stepAsk:
@@ -114,7 +115,7 @@ func (m *catchUpMsg) validate() error {
 			return errors.New("gossip: a catch-up proof must carry an identity and a signature and nothing else")
 		}
 	case stepGrant:
-		if len(m.Sealed) != types.SealedSecretSize || !signed || nonce || epoch {
+		if len(m.Sealed) != types.SealedSecretSize && len(m.Sealed) != types.SealedSecretSize1024 || !signed || nonce || epoch {
 			return errors.New("gossip: a catch-up grant must carry a sealed key and a signature and nothing else")
 		}
 	case stepRefused:
@@ -221,11 +222,11 @@ func (n *Node) askCatchUp(c net.Conn, view *View) (*[secrets.CatchUpKeySize]byte
 		return nil, types.Identity{}, fmt.Errorf("gossip: expected a catch-up challenge, got a %v", ch.Step)
 	}
 	self := n.opts.Self
-	sig, pq, err := keys.Identity.SignBoth(catchUpProofBytes(network, ch.Nonce, self))
+	sig, pq, pq87, err := keys.Identity.SignMsg(view.Schema, catchUpProofBytes(network, ch.Nonce, self))
 	if err != nil {
 		return nil, types.Identity{}, err
 	}
-	if err := writeCatchUp(c, &catchUpMsg{Step: stepProof, Identity: &self, Sig: &sig, MLDSA: pq}); err != nil {
+	if err := writeCatchUp(c, &catchUpMsg{Step: stepProof, Identity: &self, Sig: &sig, MLDSA: pq, MLDSA87: pq87}); err != nil {
 		return nil, types.Identity{}, err
 	}
 	ans, err := readCatchUp(c)
@@ -242,7 +243,7 @@ func (n *Node) askCatchUp(c net.Conn, view *View) (*[secrets.CatchUpKeySize]byte
 	from := *ans.Identity
 	key := n.opts.Log.SigningKey(from)
 	signedBy := func(msg []byte) bool {
-		return from.Verify(msg, *ans.Sig) && (key == nil || key.Verify(msg, ans.MLDSA))
+		return from.Verify(msg, *ans.Sig) && (key == nil || types.VerifyMsg(key, msg, ans.MLDSA, ans.MLDSA87))
 	}
 	switch {
 	case ans.Step == stepRefused:
@@ -319,32 +320,32 @@ func (n *Node) grantCatchUp(c net.Conn, ask []byte, view *View) (*[secrets.Catch
 	}
 	self := n.opts.Self
 	if !listed {
-		if !n.onceListed(id, msg, proof.MLDSA) {
+		if !n.onceListed(id, msg, &proof) {
 			return nil, id, fmt.Errorf("gossip: not answering the catch-up of %v, which the log has not listed", id.ShortString())
 		}
-		sig, mldsa, err := keys.Identity.SignBoth(catchUpRefusalBytes(network, nonce, id, view.Epoch))
+		sig, mldsa, mldsa87, err := keys.Identity.SignMsg(view.Schema, catchUpRefusalBytes(network, nonce, id, view.Epoch))
 		if err != nil {
 			return nil, id, err
 		}
 		if err := writeCatchUp(c, &catchUpMsg{Step: stepRefused, Identity: &self, Sig: &sig, Epoch: view.Epoch,
-			MLDSA: mldsa}); err != nil {
+			MLDSA: mldsa, MLDSA87: mldsa87}); err != nil {
 			return nil, id, err
 		}
 		return nil, id, fmt.Errorf("gossip: refused the catch-up of %v, which the log does not list", id.ShortString())
 	}
-	if rec.Signing == nil || !rec.Signing.Verify(msg, proof.MLDSA) {
+	if !types.VerifyMsg(rec.Signing, msg, proof.MLDSA, proof.MLDSA87) {
 		return nil, id, fmt.Errorf("gossip: a catch-up proof for %v carries no valid ML-DSA signature", id.ShortString())
 	}
 	key, sealed, err := secrets.SealCatchUp(network, &rec, nonce)
 	if err != nil {
 		return nil, id, fmt.Errorf("gossip: %w", err)
 	}
-	sig, mldsa, err := keys.Identity.SignBoth(catchUpGrantBytes(network, nonce, id, sealed))
+	sig, mldsa, mldsa87, err := keys.Identity.SignMsg(view.Schema, catchUpGrantBytes(network, nonce, id, sealed))
 	if err != nil {
 		return nil, id, err
 	}
 	if err := writeCatchUp(c, &catchUpMsg{Step: stepGrant, Sealed: sealed, Identity: &self, Sig: &sig,
-		MLDSA: mldsa}); err != nil {
+		MLDSA: mldsa, MLDSA87: mldsa87}); err != nil {
 		return nil, id, err
 	}
 	n.logf("gossip: granted %v a catch-up", id.ShortString())
@@ -354,9 +355,8 @@ func (n *Node) grantCatchUp(c net.Conn, ask []byte, view *View) (*[secrets.Catch
 // onceListed reports whether id, which the log does not list as a member now,
 // is owed a refusal: one its chain once named, whose proof verifies under the
 // signing key it had then. Anyone else is not told who this node is.
-func (n *Node) onceListed(id types.Identity, proof []byte, pq *types.PQSig) bool {
-	key := n.opts.Log.ListedSigningKey(id)
-	return key != nil && key.Verify(proof, pq)
+func (n *Node) onceListed(id types.Identity, proof []byte, m *catchUpMsg) bool {
+	return types.VerifyMsg(n.opts.Log.ListedSigningKey(id), proof, m.MLDSA, m.MLDSA87)
 }
 
 // stillMember reports whether the counterpart of a catch-up session is a

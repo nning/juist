@@ -32,7 +32,7 @@ import (
 // ProtocolVersion is the enrollment protocol a hello speaks. Bump it with any
 // message an older peer could not decode, so a mismatch is refused at the hello
 // with an actionable reason instead of failing on an unknown field.
-const ProtocolVersion = 3
+const ProtocolVersion = 4
 
 // Frame size limits. A handshake frame is a few dozen bytes; a channel frame
 // carries at most one log record and its envelope.
@@ -483,7 +483,7 @@ func directionKey(secret, salt []byte, label string) (cipher.AEAD, error) {
 // decapsulate is the guest's half of the ML-KEM exchange: it sends a fresh
 // encapsulation key and takes the ciphertext the host returns.
 func (c *Channel) decapsulate() error {
-	dk, err := mlkem.GenerateKey768()
+	dk, err := mlkem.GenerateKey1024()
 	if err != nil {
 		return fmt.Errorf("enroll: drawing an ML-KEM key: %w", err)
 	}
@@ -491,7 +491,7 @@ func (c *Channel) decapsulate() error {
 	if err := c.sendRaw(ek); err != nil {
 		return err
 	}
-	ct, err := c.receiveRaw(mlkem.CiphertextSize768)
+	ct, err := c.receiveRaw(mlkem.CiphertextSize1024)
 	if err != nil {
 		return err
 	}
@@ -504,11 +504,11 @@ func (c *Channel) decapsulate() error {
 
 // encapsulate is the host's half of the ML-KEM exchange.
 func (c *Channel) encapsulate() error {
-	b, err := c.receiveRaw(mlkem.EncapsulationKeySize768)
+	b, err := c.receiveRaw(mlkem.EncapsulationKeySize1024)
 	if err != nil {
 		return err
 	}
-	ek, err := mlkem.NewEncapsulationKey768(b)
+	ek, err := mlkem.NewEncapsulationKey1024(b)
 	if err != nil {
 		return fmt.Errorf("enroll: the guest's ML-KEM key: %w", err)
 	}
@@ -536,7 +536,7 @@ func (c *Channel) agreed(ss, ek, ct []byte) error {
 	return nil
 }
 
-// sendRaw sends b, a fixed-size ML-KEM value, as one channel frame.
+// sendRaw seals b and sends it as one channel frame.
 func (c *Channel) sendRaw(b []byte) error {
 	nonce := counterNonce(c.sent)
 	c.sent++
@@ -545,15 +545,9 @@ func (c *Channel) sendRaw(b []byte) error {
 
 // receiveRaw reads one channel frame of exactly size bytes.
 func (c *Channel) receiveRaw(size int) ([]byte, error) {
-	b, err := readFrame(c.rw, size+c.recv.Overhead())
+	pt, err := c.receive(size + c.recv.Overhead())
 	if err != nil {
 		return nil, err
-	}
-	nonce := counterNonce(c.rcvd)
-	c.rcvd++
-	pt, err := c.recv.Open(nil, nonce, b, nil)
-	if err != nil {
-		return nil, errors.New("enroll: a message failed authentication")
 	}
 	if len(pt) != size {
 		return nil, fmt.Errorf("enroll: an ML-KEM value of %d bytes, want %d", len(pt), size)
@@ -575,24 +569,31 @@ func (c *Channel) Send(m *Message) error {
 	if err != nil {
 		return fmt.Errorf("enroll: encoding a message: %w", err)
 	}
-	nonce := counterNonce(c.sent)
-	c.sent++
-	return writeFrame(c.rw, c.send.Seal(nil, nonce, b, nil))
+	return c.sendRaw(b)
 }
 
 // Receive reads and decrypts one message.
 func (c *Channel) Receive() (Message, error) {
-	b, err := readFrame(c.rw, maxChannelFrame)
+	pt, err := c.receive(maxChannelFrame)
 	if err != nil {
 		return Message{}, err
+	}
+	return DecodeMessage(pt)
+}
+
+// receive reads one channel frame of at most limit bytes and opens it.
+func (c *Channel) receive(limit int) ([]byte, error) {
+	b, err := readFrame(c.rw, limit)
+	if err != nil {
+		return nil, err
 	}
 	nonce := counterNonce(c.rcvd)
 	c.rcvd++
 	pt, err := c.recv.Open(nil, nonce, b, nil)
 	if err != nil {
-		return Message{}, errors.New("enroll: a message failed authentication")
+		return nil, errors.New("enroll: a message failed authentication")
 	}
-	return DecodeMessage(pt)
+	return pt, nil
 }
 
 func counterNonce(n uint64) []byte {

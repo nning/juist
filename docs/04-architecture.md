@@ -61,11 +61,11 @@ of the audit, and the Audit column is its placement.
 
 | Package | Responsibility | Reuses | Audit |
 |---|---|---|---|
-| `types` | Identities (Ed25519 identity, ML-DSA-44 signing key), record schemas, deterministic CBOR, addressing | — | core |
+| `types` | Identities (Ed25519 identity, ML-DSA-87 signing key from schema 28, ML-DSA-44 below), record schemas, deterministic CBOR, addressing | — | core |
 | `trust/log` | Membership log: chain, quorum, checkpoints and compaction, fork choice, alarms, validation | TKA's *design*, not its code — see [08-trust-layer-notes.md](08-trust-layer-notes.md) | core |
 | `trust/secrets` | Epoch group secret: hybrid HPKE fan-out, derivations (discovery keys, the seed of the group's preshared keys) | stdlib `crypto/hpke`, `crypto/mlkem` | core |
 | `trust/store` | Persisted log, epoch floor, key material | — | core |
-| `trust/enroll` | Invites: full-entropy link and typed code, SPAKE2 (RFC 9382) with ML-KEM-768; join → `AddNode`; see [11-enrollment-and-freshness-notes.md](11-enrollment-and-freshness-notes.md) | `filippo.io/edwards25519` | core |
+| `trust/enroll` | Invites: full-entropy link and typed code, SPAKE2 (RFC 9382) with ML-KEM-1024; join → `AddNode`; see [11-enrollment-and-freshness-notes.md](11-enrollment-and-freshness-notes.md) | `filippo.io/edwards25519` | core |
 | `gossip` | Anti-entropy sync of records, announcements, leases and waiting changes; log-head beacons; catch-up | — | in |
 | `discovery/dht` | BEP 44 publish/lookup under blinded keys, sealed items | `anacrolix/dht` | out (trust-free) |
 | `discovery/mdns` | Blinded LAN beacons | `x/net/dns/dnsmessage` | out (trust-free) |
@@ -143,7 +143,7 @@ below the epoch floor is held under a rollback alarm. Implemented in `trust/log`
   `MaxHashesPerFrame` the ones nothing hangs from first, and from such a cut-short
   list a peer is taken to hold the ancestors of what it lists. Each side answers from the *peer's* anchor, so
   sync converges whatever the log's size and across compaction
-  ([09-mesh-layer-notes.md](09-mesh-layer-notes.md)). From schema 21 a hello
+  ([09-mesh-layer-notes.md](09-mesh-layer-notes.md)). A hello
   says what its sender holds of each node's announcement, address key and
   lease, and the answer carries what is newer.
 - **Transports:** records are self-certifying, so they may arrive over any
@@ -262,10 +262,13 @@ are the same lesson: **the local API is the most-exploited surface.** Rules:
   public-endpoint nodes.
 - Per-pair PSK (M15, `internal/pairkey`): first a group key from the group
   secret of the lower of the pair's two epochs, then a key of the pair's own,
-  HKDF over an ML-KEM-768 encapsulation each way, to the follower's
-  log-recorded key and to one the leader draws per generation and forgets
-  (to its log-recorded key with a build before schema 26), salted with the
-  group key — the harvest-now-decrypt-later hedge. Renewed at
+  salted with the group key — the harvest-now-decrypt-later hedge. Past the
+  cut-over it is HKDF over three secrets: the leader's HPKE seal to the
+  follower's log-recorded MLKEM1024-P384 key, and the follower's
+  encapsulations to an ML-KEM-1024 and a FrodoKEM-976-SHAKE key the leader
+  draws per generation and forgets. Below it, an ML-KEM-768 encapsulation
+  each way, to the follower's log-recorded key and to one the leader draws
+  (to its log-recorded key with a build before schema 26). Renewed at
   every rise of the pair's epoch through log sync; the next handshake picks it up
   and tunnels stay up. The exchange's rules and the engine's PSK path are in
   [07-embedding-notes.md](07-embedding-notes.md).

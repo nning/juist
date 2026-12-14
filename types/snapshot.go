@@ -67,27 +67,6 @@ type Snapshot struct {
 	PublicDERP *PublicDERP `cbor:"17,keyasint,omitempty"`
 }
 
-// V4Ranges returns the ranges the network's overlay IPv4 addresses may lie in.
-func (s *Snapshot) V4Ranges() []netip.Prefix {
-	out := V4Ranges(s.V4Prefix)
-	if s.V4Retiring != nil {
-		out = append(out, s.V4Retiring.Prefixes...)
-	}
-	return out
-}
-
-// ValidDisablement reports whether secret is a preimage of one of the
-// network's break-glass commitments.
-func (s *Snapshot) ValidDisablement(secret []byte) bool {
-	if len(secret) != DisablementSecretSize {
-		return false
-	}
-	want := DisablementCommit(secret)
-	// Variable-time is fine: the commitments are public and the secret is
-	// compared only through its digest.
-	return slices.Contains(s.Disablement, want)
-}
-
 func (s *Snapshot) Node(id Identity) (*NodeRecord, bool) {
 	i := slices.IndexFunc(s.Nodes, func(n NodeRecord) bool { return n.Identity == id })
 	if i < 0 {
@@ -108,26 +87,11 @@ func (s *Snapshot) Admin(id Identity) (*AdminKey, bool) {
 // keeps it from overflowing.
 func (s *Snapshot) TotalVotes() uint32 { return AchievableVotes(s.Admins) }
 
-// ULA returns the network's overlay IPv6 prefix, or the zero prefix inside an
-// unapplied genesis.
-func (s *Snapshot) ULA() netip.Prefix {
-	if s.GenesisHash == nil {
-		return netip.Prefix{}
-	}
-	return ULA(*s.GenesisHash)
-}
-
 // Clone returns a deep copy.
 func (s *Snapshot) Clone() *Snapshot {
 	out := *s
-	if s.GenesisHash != nil {
-		h := *s.GenesisHash
-		out.GenesisHash = &h
-	}
-	if s.V4Prefix != nil {
-		p := *s.V4Prefix
-		out.V4Prefix = &p
-	}
+	out.GenesisHash = clonePtr(s.GenesisHash)
+	out.V4Prefix = clonePtr(s.V4Prefix)
 	if s.V4Retiring != nil {
 		r := RetiringRanges{Prefixes: slices.Clone(s.V4Retiring.Prefixes), Until: s.V4Retiring.Until}
 		out.V4Retiring = &r
@@ -135,10 +99,7 @@ func (s *Snapshot) Clone() *Snapshot {
 	if s.Policy != nil {
 		out.Policy = s.Policy.Clone()
 	}
-	if s.PublicDERP != nil {
-		p := *s.PublicDERP
-		out.PublicDERP = &p
-	}
+	out.PublicDERP = clonePtr(s.PublicDERP)
 	out.Disablement = slices.Clone(s.Disablement)
 	out.Admins = make([]AdminKey, len(s.Admins))
 	for i := range s.Admins {
@@ -166,8 +127,6 @@ func (s *Snapshot) StaticValidate(genesis bool) error {
 	switch {
 	case s.Schema < MinSchema:
 		return fmt.Errorf("the state is at %v; this juist reads %v and later", s.Schema, MinSchema)
-	case s.PublicDERP != nil && s.Schema < SchemaPublicDERP:
-		return fmt.Errorf("a public DERP setting needs %v; the state is at %v", SchemaPublicDERP, s.Schema)
 	case s.PublicDERP != nil && *s.PublicDERP == (PublicDERP{}):
 		return errors.New("a public DERP setting naming none is written as none")
 	case genesis && s.GenesisHash != nil:
@@ -264,8 +223,8 @@ func (s *Snapshot) StaticValidate(genesis bool) error {
 			s.Quorum, total)
 	}
 
-	if len(s.Nodes) > MaxNodes {
-		return fmt.Errorf("%d nodes, over the %d limit", len(s.Nodes), MaxNodes)
+	if limit := MaxNodesAt(s.Schema); len(s.Nodes) > limit {
+		return fmt.Errorf("%d nodes, over the %d limit", len(s.Nodes), limit)
 	}
 	for i := range s.Nodes {
 		if err := s.Nodes[i].StaticValidate(); err != nil {
@@ -310,9 +269,9 @@ func (s *Snapshot) StaticValidate(genesis bool) error {
 	}
 	for i := range s.EpochWraps {
 		w := &s.EpochWraps[i]
-		if len(w.Sealed) != SealedSecretSize {
+		if len(w.Sealed) != s.EpochSuite.SealedSize() {
 			return fmt.Errorf("epoch wrap for %v is %d bytes, want %d",
-				w.Recipient.ShortString(), len(w.Sealed), SealedSecretSize)
+				w.Recipient.ShortString(), len(w.Sealed), s.EpochSuite.SealedSize())
 		}
 		// Both sorted and equal in size, so pairwise equality means every
 		// member has a wrap and no non-member does.
@@ -325,16 +284,19 @@ func (s *Snapshot) StaticValidate(genesis bool) error {
 }
 
 // validateSigning checks that every admin key and member names a signing key,
-// no two alike.
+// no two alike, and the keys the schema names.
 func (s *Snapshot) validateSigning() error {
+	if s.EpochSuite != SuiteAt(s.Schema) {
+		return fmt.Errorf("the epoch secret is sealed under %v at %v", s.EpochSuite, s.Schema)
+	}
 	for i := range s.Admins {
-		if k := &s.Admins[i]; k.Signing == nil {
-			return fmt.Errorf("admin key %v has no signing key", k.Public.ShortString())
+		if err := s.Admins[i].ValidateKeysAt(s.Schema); err != nil {
+			return err
 		}
 	}
 	for i := range s.Nodes {
-		if n := &s.Nodes[i]; n.Signing == nil {
-			return fmt.Errorf("node %v has no signing key", n.Identity.ShortString())
+		if err := s.Nodes[i].ValidateKeysAt(s.Schema); err != nil {
+			return err
 		}
 	}
 	return ValidateSigningKeys(s.Admins, s.Nodes)

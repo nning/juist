@@ -18,6 +18,12 @@ const (
 		32 + // X25519 encapsulated key
 		GroupSecretSize +
 		16 // Poly1305 tag
+
+	// SealedSecretSize1024 is it under [SuiteHybridP384MLKEM1024].
+	SealedSecretSize1024 = 1568 + // ML-KEM-1024 ciphertext
+		97 + // P-384 encapsulated key
+		GroupSecretSize +
+		16
 )
 
 // An EpochSuite names the HPKE ciphersuite epoch wraps are sealed under, so a
@@ -25,21 +31,48 @@ const (
 // rejects the record rather than open a wrap with the wrong algorithm.
 type EpochSuite uint64
 
-// SuiteHybridX25519MLKEM768 is HPKE base mode with X-Wing (KEM ID 0x647a),
-// HKDF-SHA256 and ChaCha20-Poly1305. Zero, so absent from the encoding.
-const SuiteHybridX25519MLKEM768 EpochSuite = 0
+const (
+	// SuiteHybridX25519MLKEM768 is HPKE base mode with X-Wing (KEM ID
+	// 0x647a), HKDF-SHA256 and ChaCha20-Poly1305. Zero, so absent from the
+	// encoding; the suite below [SchemaMLDSA87].
+	SuiteHybridX25519MLKEM768 EpochSuite = 0
+
+	// SuiteHybridP384MLKEM1024 is HPKE base mode with MLKEM1024-P384 (KEM ID
+	// 0x0051), HKDF-SHA256 and ChaCha20-Poly1305, sealing to
+	// [NodeRecord.Hybrid]: the suite from [SchemaMLDSA87] on.
+	SuiteHybridP384MLKEM1024 EpochSuite = 1
+)
+
+// SuiteAt is the suite a network at schema v seals epochs under.
+func SuiteAt(v SchemaVersion) EpochSuite {
+	if v >= SchemaMLDSA87 {
+		return SuiteHybridP384MLKEM1024
+	}
+	return SuiteHybridX25519MLKEM768
+}
 
 func (s EpochSuite) String() string {
-	if s == SuiteHybridX25519MLKEM768 {
+	switch s {
+	case SuiteHybridX25519MLKEM768:
 		return "MLKEM768-X25519/HKDF-SHA256/ChaCha20-Poly1305"
+	case SuiteHybridP384MLKEM1024:
+		return "MLKEM1024-P384/HKDF-SHA256/ChaCha20-Poly1305"
 	}
 	return fmt.Sprintf("suite?<%d>", uint64(s))
+}
+
+// SealedSize is the exact length of a wrap sealed under s.
+func (s EpochSuite) SealedSize() int {
+	if s == SuiteHybridP384MLKEM1024 {
+		return SealedSecretSize1024
+	}
+	return SealedSecretSize
 }
 
 // validateSuite rejects every suite this build does not implement, since the
 // sealed length is pinned per suite.
 func validateSuite(s EpochSuite) error {
-	if s != SuiteHybridX25519MLKEM768 {
+	if s != SuiteHybridX25519MLKEM768 && s != SuiteHybridP384MLKEM1024 {
 		return fmt.Errorf("epoch secret is sealed under %v, which this version does not implement", s)
 	}
 	return nil
@@ -104,8 +137,8 @@ func (e *EpochRecord) StaticValidate() error {
 	if err := validateSuite(e.Suite); err != nil {
 		return err
 	}
-	if len(e.Wraps) > MaxNodes {
-		return fmt.Errorf("epoch record has %d wraps, over the %d limit", len(e.Wraps), MaxNodes)
+	if len(e.Wraps) > MaxNodesBelow87 {
+		return fmt.Errorf("epoch record has %d wraps, over the %d limit", len(e.Wraps), MaxNodesBelow87)
 	}
 	for i := range e.Wraps {
 		w := &e.Wraps[i]
@@ -113,9 +146,9 @@ func (e *EpochRecord) StaticValidate() error {
 		if w.Recipient.IsZero() {
 			return fmt.Errorf("epoch wrap %d has a zero recipient", i)
 		}
-		if len(w.Sealed) != SealedSecretSize {
+		if len(w.Sealed) != e.Suite.SealedSize() {
 			return fmt.Errorf("epoch wrap for %v is %d bytes, want %d",
-				w.Recipient.ShortString(), len(w.Sealed), SealedSecretSize)
+				w.Recipient.ShortString(), len(w.Sealed), e.Suite.SealedSize())
 		}
 		if i > 0 && e.Wraps[i-1].Recipient.Compare(w.Recipient) >= 0 {
 			return fmt.Errorf("epoch wraps are not sorted and unique at %v", w.Recipient.ShortString())

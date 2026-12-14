@@ -21,7 +21,7 @@ func TestTheStatusNamesAPhoneByItsAnnouncement(t *testing.T) {
 	e := gossip.Endpoint{Identity: phone.record.Identity, Disco: gossip.DiscoKey(disco),
 		Addrs: []netip.AddrPort{netip.MustParseAddrPort("192.0.2.11:4001")}, GossipPort: 4001, Seq: 1,
 		Epoch: f.auth.State().Epoch(), PairStore: 1, Schema: types.CurrentSchema, Rests: true}
-	if err := e.SignPQ(phone.identity); err != nil {
+	if err := e.SignPQ(phone.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(e); err != nil {

@@ -33,7 +33,7 @@ func TestRecordSizeAtMaxNodes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encoding the checkpoint: %v", err)
 	}
-	epoch, err := h.sealer()(2, members)
+	epoch, err := h.sealer()(2, types.SuiteAt(h.auth.State().Schema()), members)
 	if err != nil {
 		t.Fatalf("sealing an epoch: %v", err)
 	}

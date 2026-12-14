@@ -87,7 +87,9 @@ func TestRejectsTamperedSignatureBits(t *testing.T) {
 		t.Fatalf("AddNode: %v", err)
 	}
 	h.signQuorum(&aum)
-	aum.Signatures[0].PQ[0] ^= 0x01
+	b := aum.Signatures[0].PQ.Bytes()
+	b[0] ^= 0x01
+	*aum.Signatures[0].PQ, _ = types.NewPQSig(b)
 	h.mustReject("AddNode with a corrupted signature", RuleUnauthorized, aum)
 }
 
@@ -189,7 +191,7 @@ func TestRemoveAdminKey(t *testing.T) {
 	// And the removed key cannot re-add itself: restoring it would need
 	// quorum of the set that no longer contains it.
 	restore, err := h.auth.Builder().AddAdminKey(types.AdminKey{
-		Public: h.admins[2].Public(), Votes: 1, Signing: new(h.admins[2].SigningKey()), Endorsement: h.admins[2].Endorsement(),
+		Public: h.admins[2].Public(), Votes: 1, Signing: new(h.admins[2].SigningKey87()), Endorsement: h.admins[2].Endorsement(types.CurrentSchema),
 	})
 	if err != nil {
 		t.Fatalf("AddAdminKey: %v", err)
@@ -440,8 +442,8 @@ func TestRejectsNonSequentialEpoch(t *testing.T) {
 	h := newHarness(t, 1, 1)
 	// An epoch that skips ahead would let a quorum jump the counter past a
 	// floor another node is holding, or toward exhaustion.
-	skipper := func(_ uint64, members []types.NodeRecord) (*types.EpochRecord, error) {
-		_, rec, err := secrets.NewEpoch(99, members)
+	skipper := func(_ uint64, suite types.EpochSuite, members []types.NodeRecord) (*types.EpochRecord, error) {
+		_, rec, err := secrets.NewEpoch(99, suite, members)
 		return rec, err
 	}
 	if _, err := h.auth.Builder().AddNode(h.newNode("alpha"), skipper); err == nil {
@@ -469,14 +471,14 @@ func TestRejectsEpochExcludingAMember(t *testing.T) {
 	victim := h.addNode("victim")
 	newcomer := h.newNode("newcomer")
 
-	excluding := func(epoch uint64, members []types.NodeRecord) (*types.EpochRecord, error) {
+	excluding := func(epoch uint64, suite types.EpochSuite, members []types.NodeRecord) (*types.EpochRecord, error) {
 		kept := make([]types.NodeRecord, 0, len(members))
 		for _, m := range members {
 			if m.Identity != victim.Identity {
 				kept = append(kept, m)
 			}
 		}
-		_, rec, err := secrets.NewEpoch(epoch, kept)
+		_, rec, err := secrets.NewEpoch(epoch, suite, kept)
 		return rec, err
 	}
 	if _, err := h.auth.Builder().AddNode(newcomer, excluding); err == nil {
@@ -491,8 +493,8 @@ func TestRejectsEpochIncludingANonMember(t *testing.T) {
 	h.addNode("alpha")
 	outsider := h.newNode("outsider")
 
-	including := func(epoch uint64, members []types.NodeRecord) (*types.EpochRecord, error) {
-		_, rec, err := secrets.NewEpoch(epoch, append(members, outsider))
+	including := func(epoch uint64, suite types.EpochSuite, members []types.NodeRecord) (*types.EpochRecord, error) {
+		_, rec, err := secrets.NewEpoch(epoch, suite, append(members, outsider))
 		return rec, err
 	}
 	if _, err := h.auth.Builder().EpochBump(including); err == nil {
@@ -527,7 +529,7 @@ func TestARemovalsEpochLeavesTheRemovedOut(t *testing.T) {
 		}
 		if wrapFor == nil {
 			aum.Epoch = nil
-		} else if _, aum.Epoch, err = secrets.NewEpoch(aum.Epoch.Epoch, wrapFor); err != nil {
+		} else if _, aum.Epoch, err = secrets.NewEpoch(aum.Epoch.Epoch, aum.Epoch.Suite, wrapFor); err != nil {
 			t.Fatal(err)
 		}
 		aum.Signatures = nil
@@ -990,7 +992,7 @@ func TestConflictingConcurrentRecordsAlarm(t *testing.T) {
 	// Branch two rotates the victim's keys — which cannot be reissued on a
 	// chain where the victim is gone.
 	rotate, err := b.RotateNodeKey(victim.Identity, types.NodeKeys{
-		WireGuard: types.WGKey{9}, X25519: victim.X25519, MLKEM: victim.MLKEM,
+		WireGuard: types.WGKey{9}, X25519: victim.X25519, MLKEM: victim.MLKEM, Hybrid: victim.Hybrid,
 	}, h.sealer())
 	if err != nil {
 		t.Fatalf("RotateNodeKey: %v", err)
@@ -1162,7 +1164,7 @@ func TestCheckpointMustMatchDerivedState(t *testing.T) {
 	forged.State.Nodes = append(forged.State.Nodes, intruder)
 	forged.State.EpochWraps = append(forged.State.EpochWraps, types.EpochWrap{
 		Recipient: intruder.Identity,
-		Sealed:    make([]byte, types.SealedSecretSize),
+		Sealed:    make([]byte, forged.State.EpochSuite.SealedSize()),
 	})
 	sortSnapshot(forged.State)
 	forged.Signatures = nil
@@ -1309,7 +1311,7 @@ func TestCompactedAnchorRejectsPreCheckpointFork(t *testing.T) {
 func TestRotateNodeKeyRequiresNodeSignature(t *testing.T) {
 	h := newHarness(t, 1, 1)
 	n := h.addNode("alpha")
-	keys := types.NodeKeys{WireGuard: types.WGKey{7}, X25519: n.X25519, MLKEM: n.MLKEM}
+	keys := types.NodeKeys{WireGuard: types.WGKey{7}, X25519: n.X25519, MLKEM: n.MLKEM, Hybrid: n.Hybrid}
 	aum, err := h.auth.Builder().RotateNodeKey(n.Identity, keys, h.sealer())
 	if err != nil {
 		t.Fatalf("RotateNodeKey: %v", err)
@@ -1336,7 +1338,7 @@ func TestRotateIdentityRequiresNewKeySignature(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generating identity: %v", err)
 	}
-	aum, err := h.auth.Builder().RotateIdentity(n.Identity, fresh.Public(), fresh.SigningKey(), h.sealer())
+	aum, err := h.auth.Builder().RotateIdentity(n.Identity, fresh.Public(), fresh.SigningKey87(), h.sealer())
 	if err != nil {
 		t.Fatalf("RotateIdentity: %v", err)
 	}
@@ -1388,7 +1390,7 @@ func TestARotationOntoAnAdminCastsNoVote(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generating identity: %v", err)
 	}
-	aum, err := h.auth.Builder().RotateIdentity(n.Identity, forger.Public(), forger.SigningKey(), h.sealer())
+	aum, err := h.auth.Builder().RotateIdentity(n.Identity, forger.Public(), forger.SigningKey87(), h.sealer())
 	if err != nil {
 		t.Fatalf("RotateIdentity: %v", err)
 	}

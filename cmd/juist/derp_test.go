@@ -3,12 +3,10 @@ package main
 import (
 	"strings"
 	"testing"
-
-	"github.com/nning/juist/types"
 )
 
 // juist network derp on and off turn Tailscale's public DERP servers on and off, and
-// juist network shows which; a network below schema 24 says how to raise it.
+// juist network shows which.
 func TestNetworkDERPSetsThePublicServers(t *testing.T) {
 	t.Parallel()
 	c := newCLI(t)
@@ -30,12 +28,5 @@ func TestNetworkDERPSetsThePublicServers(t *testing.T) {
 	}
 	if _, err := c.run("network", "derp", "derp.example.org"); err == nil {
 		t.Error("a server by name was taken")
-	}
-
-	old := newCLI(t)
-	old.genesisSchema = types.SchemaPublicDERP - 1
-	old.mustRun("create", "home")
-	if _, err := old.run("network", "derp", "on"); err == nil || !strings.Contains(err.Error(), "juist log upgrade") {
-		t.Errorf("below schema 24: %v", err)
 	}
 }

@@ -244,7 +244,7 @@ func TestAMemberRelayIsAskedBeforeTheDHT(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.Seq = 7
-	if err := e.SignPQ(sought.identity); err != nil {
+	if err := e.SignPQ(sought.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	sealed, err := dht.SealAnnouncement(secret, epoch, e)
@@ -291,7 +291,7 @@ func TestARestingDeviceJoinsTheDHTAloneOnly(t *testing.T) {
 	resting, awake := f.nw.devices[1], f.nw.devices[2]
 	e := f.learn(t, resting, 4001)
 	e.Rests, e.Seq = true, e.Seq+1
-	if err := e.SignPQ(resting.identity); err != nil {
+	if err := e.SignPQ(resting.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(e); err != nil {

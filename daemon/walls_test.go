@@ -38,7 +38,7 @@ func TestAPeerWalledIsKeptAtItsHome(t *testing.T) {
 			e := f.signedBy(t, dev, at)
 			e.HomeRelay = region
 			c.change(&e)
-			if err := e.SignPQ(dev.identity); err != nil {
+			if err := e.SignPQ(dev.identity, types.CurrentSchema); err != nil {
 				t.Fatal(err)
 			}
 			if err := f.d.Learn(e); err != nil {
@@ -214,7 +214,7 @@ func TestAWalledDeviceSaysWhereItMeetsAPeer(t *testing.T) {
 	far := relayRegion(f.auth.State().GenesisHash(), relayDev.record.Identity)
 	e := f.signedBy(t, dev, time.Now())
 	e.HomeRelay = uint16(far)
-	if err := e.SignPQ(dev.identity); err != nil {
+	if err := e.SignPQ(dev.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(e); err != nil {

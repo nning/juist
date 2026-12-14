@@ -12,8 +12,8 @@ import (
 const MaxPublishedPerNode = 16
 
 // A PublishedName is a service published through the ingresses as
-// LABEL.DOMAIN, DOMAIN for the empty label, or Label itself if a host name
-// ([SchemaOwnNames]), reached on the member's Port. Proxy adds a PROXY v2
+// LABEL.DOMAIN, DOMAIN for the empty label, or Label itself if a host name,
+// reached on the member's Port. Proxy adds a PROXY v2
 // header; Public has every ingress pass TCP on that port, else TLS on 443.
 type PublishedName struct {
 	Label  string `cbor:"1,keyasint"`

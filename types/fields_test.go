@@ -8,15 +8,15 @@ import (
 )
 
 // The rules below are kept in step with AUM's fields by hand: presentFields,
-// fieldNames, kindFields, Clone and ValidateUnsigned. These tests fail when a
+// aumFields, kindFields, Clone and ValidateUnsigned. These tests fail when a
 // field is added to one and not the others.
 
-// payloadFields are AUM's fields other than Kind, Prev and Signatures.
+// payloadFields are AUM's fields other than Kind, Prev, Signatures and Written.
 func payloadFields() []reflect.StructField {
 	var out []reflect.StructField
 	for _, f := range reflect.VisibleFields(reflect.TypeFor[AUM]()) {
 		switch f.Name {
-		case "Kind", "Prev", "Signatures":
+		case "Kind", "Prev", "Signatures", "Written":
 		default:
 			out = append(out, f)
 		}
@@ -43,7 +43,7 @@ func TestEveryPayloadFieldIsTracked(t *testing.T) {
 			continue
 		}
 		if bit.String() != f.Name {
-			t.Errorf("%s is named %q in fieldNames", f.Name, bit.String())
+			t.Errorf("%s is named %q in aumFields", f.Name, bit.String())
 		}
 		if seen&bit != 0 {
 			t.Errorf("%s shares its field bit with another field", f.Name)
@@ -53,8 +53,8 @@ func TestEveryPayloadFieldIsTracked(t *testing.T) {
 			t.Errorf("no kind in kindFields carries %s", f.Name)
 		}
 	}
-	if len(fieldNames) != len(payloadFields()) {
-		t.Errorf("fieldNames has %d entries for %d payload fields", len(fieldNames), len(payloadFields()))
+	if len(aumFields) != len(payloadFields()) {
+		t.Errorf("aumFields has %d entries for %d payload fields", len(aumFields), len(payloadFields()))
 	}
 }
 
@@ -68,6 +68,16 @@ func fill(v reflect.Value, n *uint64) {
 		return
 	case reflect.TypeFor[netip.Prefix]():
 		v.Set(reflect.ValueOf(netip.PrefixFrom(netip.AddrFrom4([4]byte{10, byte(*n), 0, 0}), 16)))
+		return
+	case reflect.TypeFor[SigningKey]():
+		b := make([]byte, SigningKeySize87)
+		b[0] = byte(*n)
+		v.Set(reflect.ValueOf(SigningKey{string(b)}))
+		return
+	case reflect.TypeFor[PQSig]():
+		b := make([]byte, PQSigSize87)
+		b[0] = byte(*n)
+		v.Set(reflect.ValueOf(PQSig{string(b)}))
 		return
 	}
 	switch v.Kind() {
@@ -150,11 +160,11 @@ func TestCloneCopiesEveryField(t *testing.T) {
 // TestEveryPayloadIsValidated: a payload at its zero value is refused, so a
 // field that reaches the record without a rule in ValidateUnsigned shows.
 // An empty route, name or publish grant, an empty domain and an empty
-// policy, which withdraw everything, and no signing keys, for a network
-// without devices, are the zero payloads with a meaning.
+// policy, which withdraw everything, and no signing keys or new keys, for a
+// network without devices, are the zero payloads with a meaning.
 func TestEveryPayloadIsValidated(t *testing.T) {
 	meaningful := map[string]bool{"Grant": true, "Names": true, "Domain": true, "Publish": true, "Policy": true,
-		"Signing": true, "PublicDERP": true}
+		"Signing": true, "PublicDERP": true, "CutOver": true}
 	checked := map[string]bool{}
 	for i, seed := range corpusSeeds(t) {
 		a, err := DecodeAUM(seed)

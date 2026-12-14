@@ -39,14 +39,23 @@ is a member.
 
 ## Signatures
 
-Every signature that changes or carries state is ML-DSA-44, so a quantum
-computer forges no change to the network; what it still forges is weakness 13
-in [02-threat-model.md](02-threat-model.md).
+Every signature that changes or carries state is ML-DSA-87 past the
+cut-over (schema 28) and ML-DSA-44 below it, so a quantum computer forges no
+change to the network; what it still forges is weakness 13 in
+[02-threat-model.md](02-threat-model.md).
 
-- **ML-DSA-44 from `crypto/mldsa`,** pure, never HashML-DSA, signing
+- **ML-DSA from `crypto/mldsa`,** pure, never HashML-DSA, signing
   deterministically what Ed25519 signs; keys kept as 32-byte seeds, derived
-  by HKDF from the Ed25519 seed, so `node.keys`, admin key files and M12's
-  backups cover them. No composite with Ed25519.
+  by HKDF from the Ed25519 seed under a label of each parameter set, so
+  `node.keys`, admin key files and M12's backups cover both. No composite
+  with Ed25519.
+- **The cut-over.** Schema 27 is a plain upgrade, at which members announce
+  their ML-DSA-87 and MLKEM1024-P384 keys, endorsed by their ML-DSA-44 key.
+  Schema 28 is reached by one record alone, `KindCutOver`, which carries
+  every member's new keys and endorsements, is signed by every admin key by
+  its new key, carrying that key's own, and bumps the epoch under the new
+  suite. A branch that holds it beats every branch that does not, before
+  every other rule of fork choice. `MaxNodes` is 256 from schema 27.
 - **One key, one identity.** No ML-DSA key is named by two identities, so a
   signature by one key never counts as another's. `types.Identity`, the
   Ed25519 public key, still names a member, derives its IPv6 address and keys
@@ -58,17 +67,21 @@ in [02-threat-model.md](02-threat-model.md).
   one sign.
 - **Messages carry both.** Announcements, address keys, leases, waiting
   changes, pair-key and catch-up messages and admissions carry an Ed25519 and
-  an ML-DSA signature, and the ML-DSA one is required. Discovery (the DHT, a
+  an ML-DSA signature, and the ML-DSA one is required. From schema 27 a
+  lease, a catch-up, a pair-key message and a waiting change carry ML-DSA-87
+  beside ML-DSA-44, for devices on either side of the cut-over; an
+  announcement and an address key carry the one their author's log names. Discovery (the DHT, a
   relay's rendezvous, mDNS) carries announcements without it, sealed under
   the epoch's key, as hints that say where to dial and nothing else.
-- **Enrollment** adds an ML-KEM-768 exchange inside the SPAKE2 channel, which
-  the session's binding covers (protocol version 3, no fallback).
+- **Enrollment** adds an ML-KEM-1024 exchange inside the SPAKE2 channel,
+  which the session's binding covers (protocol version 4, no fallback).
 - **TLS 1.3 with X25519MLKEM768 alone** between juist's own ends: the relay,
   the HTTPS-only client and `relay/forward`. ACME's challenge, the terminator
   and the TLS to an HTTPS proxy keep 1.2.
 - **Sizes.** `MaxRecordSize` (4 MiB) and `MaxFrameSize` (8 MiB); a records
-  frame keeps 2 MiB beside its records, a lease takes up to 4 KiB, a catch-up
-  message 8 KiB. A member's public names and published labels take at most
+  frame keeps 2 MiB beside its records, its announcements filling a budget
+  of bytes and the rest following in the next round; a lease takes up to
+  8 KiB, a catch-up message 12 KiB. A member's public names and published labels take at most
   2048 bytes between them, so a checkpoint at `MaxNodes` fits. Before it is
   decoded, an input may hold one array element per 16 bytes of its limit and
   one null element per 1024, so that one-byte elements cannot each decode
@@ -155,6 +168,11 @@ the network none that fails it with nothing held. Logs hold such names from
 builds before M34, so the CLI prints every name from a record through
 `printable`. Look-alike letters still pass.
 
+**A record's time decides nothing.** `Written`, which a record may carry from
+schema 28, is its author's word and in its SigHash like any content; no rule
+that applies a record, chooses a fork, compacts or alarms reads it, nor the
+time a device took a record in, which is its store file's.
+
 ## Fork choice, and what it refuses to decide
 
 Of two siblings, `(1)` a revocation beats a non-revocation, `(2)` otherwise the
@@ -218,12 +236,11 @@ authority the chain past it stood on wins where devices did not compact.
 
 **Copies of one record are that record.** Siblings with one `SigHash` and other
 signature sets are copies, not a fork, and fork choice must not depend on which
-copies a node holds. From schema 19 it reads what they say and the union of
-their signatures: copies tie on the lower `SigHash`, and the rule above asks
+copies a node holds. It reads what they say and the union of their
+signatures: copies tie on the lower `SigHash`, and the rule above asks
 whether a record keeps the signatures it requires and its quorum without the
 keys the other branch removes, taken together, so that a signature added to
-what others authorized does not make the record its signer's. At schema 18 any
-signature counts and the lower hash wins. The lowest hash stands for the copies, and what
+what others authorized does not make the record its signer's. The lowest hash stands for the copies, and what
 hangs from any of them hangs from it. A store keeps a copy while it is one of
 the two lowest, carries a signature no other does, or something hangs from it;
 of a checkpoint it keeps up to eight, so a peer anchored at any is served. The
@@ -302,13 +319,15 @@ limit [02-threat-model.md](02-threat-model.md) accepts.
 
 ## Group secret: hybrid HPKE, and its size
 
-HPKE (RFC 9180) base mode, `DHKEM(X25519)+ML-KEM-768`, HKDF-SHA256,
-ChaCha20-Poly1305: the harvest-now-decrypt-later hedge.
-`TestCiphersuiteIsTheIntendedOne` pins the KEM.
+HPKE (RFC 9180) base mode, HKDF-SHA256, ChaCha20-Poly1305: the
+harvest-now-decrypt-later hedge. Past the cut-over the KEM is
+`MLKEM1024-P384`, sealing to a node record's `Hybrid` key
+(`SuiteHybridP384MLKEM1024`); below it `DHKEM(X25519)+ML-KEM-768`.
+`TestCiphersuiteIsTheIntendedOne` pins both.
 
-Cost: **1168 bytes per member per epoch**, so an epoch bump or checkpoint on a
-100-member network is ~120 KB. It is why `MaxNodes` is 512; see "The freeze"
-below.
+Cost: **1713 bytes per member per epoch** past the cut-over (1168 below), so
+an epoch bump or checkpoint on a 100-member network is ~170 KB. It is why
+`MaxNodes` is 256 from schema 27; see "The freeze" below.
 
 A node's recipient key is **two fields** (`X25519`, `MLKEM`), each validated as
 the key it is where a record is written (`RecipientKey.Sealable`); the log
@@ -357,7 +376,7 @@ alone means absence).
 
 The state every genesis and checkpoint states carries a `Schema` version, and
 `KindSchemaUpgrade` raises it under the usual quorum. A build implements
-`types.CurrentSchema` (20) and reads from `types.MinSchema` (18) up; raising
+`types.CurrentSchema` (28) and reads from `types.MinSchema` (25) up; raising
 `MinSchema` drops the rules below it, so a network below has to move up with an
 older build first. Schema numbers are unrelated to release versions.
 
@@ -397,21 +416,22 @@ or stops an admin authoring one too early.
 
 The wrap set is inline in every epoch record and checkpoint.
 `TestRecordSizeAtMaxNodes` and `TestRecordsBatchIsBoundedByBytes` measure it at
-`MaxNodes` = 512:
+`MaxNodes` = 256, at schema 28:
 
 | | bytes | per member per change | network-wide per change |
 |---|---|---|---|
-| epoch bump | 621 039 | 606 KiB | 303 MiB |
-| checkpoint | 1 961 910 | 1916 KiB | — |
+| epoch bump | 453 520 | 443 KiB | 110 MiB |
+| checkpoint | 1 880 919 | 1837 KiB | — |
 
 Processing either costs milliseconds, so **the fan-out costs bandwidth, not
-CPU, and only above the target scale** (120 KiB per member at 100 devices).
+CPU, and only above the target scale** (about 170 KB per member at 100 devices).
 What each decision binds:
 
 - **A Merkle root over the wrap set: declined.** It would need a second
   transport for the one record a member cannot do without. It becomes necessary
   around 2000 members (a megabyte per member per change), which is why
-  `MaxNodes` stays at 512 in the schema.
+  `MaxNodes` stays at 256 from schema 27 (512 below it): at 512, a
+  checkpoint past the cut-over would outgrow `MaxRecordSize`.
 - **Batched membership changes: declined.** Overlapping batches multiply fork
   choice's cases. One device per `KindAddNode` / `KindRemoveNode`.
 - **An addition that does not bump the epoch: impossible.** Its author would
@@ -420,10 +440,10 @@ What each decision binds:
 - **Reserved space for logarithmic rekey: declined.** TreeKEM costs the
   auditable one-wrap-one-recipient property; it is a v2 design.
 - **A ciphersuite identifier: taken.** `EpochRecord.Suite` /
-  `Snapshot.EpochSuite`, zero (`SuiteHybridX25519MLKEM768`) and omitted today.
-  An unknown suite is rejected, since `SealedSecretSize` is per suite. It exists
-  for another hybrid (M37 plans `MLKEM1024P384`); dropping the hybrid is not
-  on the table.
+  `Snapshot.EpochSuite`: zero (`SuiteHybridX25519MLKEM768`, omitted) below the
+  cut-over, one (`SuiteHybridP384MLKEM1024`) past it, each schema taking its
+  one. An unknown suite is rejected, since the sealed size is per suite;
+  dropping the hybrid is not on the table.
 
 **The size constraint that outlives the freeze.** A records frame is bounded by
 bytes, not only by count: `MaxRecordsPerFrame` epoch records exceed
@@ -468,8 +488,7 @@ otherwise read as corruption after an ordinary power loss.
 - **`EpochBump`**, rotating the group secret without a membership change: the
   answer to a suspected group-secret leak.
 - **`RotateIdentity`** requires quorum plus signatures by the old identity and
-  the new, and from schema 19 names the new signing key in what is signed; at
-  schema 18 identities do not rotate. It keeps a member's roles, routes, v4
+  the new, and names the new signing key in what is signed. It keeps a member's roles, routes, v4
   address and name.
 
 ## Renumbering
@@ -482,9 +501,9 @@ v4 addresses move after admission. The rules a later change has to keep:
   stays bound to its member's key until a record takes it.
 - **A retiring address is held until a record takes it.** No admission gets
   it, and a range a network renumbering leaves with such addresses rejects
-  admissions. From schema 25 a move may take another member's retiring
-  address, and a subnet route a retiring range, ending the retirement of what
-  it takes in the same record; below, nothing may. A route over part of a
+  admissions. A move may take another member's retiring address, and a
+  subnet route a retiring range, ending the retirement of what it takes in
+  the same record. A route over part of a
   retiring range takes all of it, and every old address in it: only a
   retiring address may lie in a retiring range. Whether the deadline has
   passed is the CLI's to judge, which refuses before it, and an approval

@@ -210,7 +210,7 @@ func TestRenumberNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.signQuorum(&rot)
-	if err := SignAsDevice(&rot, h.nodeIDs[a.Identity], h.nodeIDs[rotated.Identity]); err != nil {
+	if err := SignAsDevice(&rot, types.CurrentSchema, h.nodeIDs[a.Identity], h.nodeIDs[rotated.Identity]); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.auth.Inform(rot); err != nil {
@@ -369,16 +369,12 @@ func TestRenumberNodeAtOnce(t *testing.T) {
 	}
 }
 
-// From schema 25 a move may take another member's retiring address, which
-// ends that member's retirement of it; below, the address stays held.
-func TestAMoveTakesARetiringAddressFromSchema25(t *testing.T) {
-	h := newHarnessWith(t, 1, 1, func(s *types.Snapshot) { s.Schema = 24 })
+// A move may take another member's retiring address, which ends that
+// member's retirement of it.
+func TestAMoveTakesARetiringAddress(t *testing.T) {
+	h := newHarness(t, 1, 1)
 	a, b := h.admitAt("a", "198.18.0.1"), h.admitAt("b", "198.18.0.2")
 	h.apply(h.auth.Builder().RenumberNode(a.Identity, netip.MustParseAddr("198.18.0.9"), types.RetireAtOnce))
-	if _, err := h.auth.Builder().RenumberNode(b.Identity, netip.MustParseAddr("198.18.0.1"), 50); err == nil {
-		t.Fatal("at schema 24, b was moved to a's retired address")
-	}
-	h.apply(h.auth.Builder().SchemaUpgrade(25))
 	h.apply(h.auth.Builder().RenumberNode(b.Identity, netip.MustParseAddr("198.18.0.1"), 50))
 	st := h.auth.State()
 	if n, _ := st.Node(a.Identity); n.Retiring != nil {
@@ -395,20 +391,15 @@ func TestAMoveTakesARetiringAddressFromSchema25(t *testing.T) {
 		Subject: &a.Identity, Renumber: &types.Renumbering{Until: 50, V4: new(netip.MustParseAddr("198.18.0.1"))}}))
 }
 
-// From schema 25 a subnet route over a range the network is renumbering
-// away from ends that range's retirement and its addresses'; below, the
-// range stays held.
-func TestARouteTakesARetiringRangeFromSchema25(t *testing.T) {
+// A subnet route over a range the network is renumbering away from ends that
+// range's retirement and its addresses'.
+func TestARouteTakesARetiringRange(t *testing.T) {
 	old := netip.MustParsePrefix("10.7.0.0/24")
-	h := newHarnessWith(t, 1, 1, func(s *types.Snapshot) { s.V4Prefix = &old; s.Schema = 24 })
+	h := newHarnessWith(t, 1, 1, func(s *types.Snapshot) { s.V4Prefix = &old })
 	a, b := h.admitAt("a", "10.7.0.1"), h.admitAt("b", "10.7.0.2")
 	to := netip.MustParsePrefix("10.9.0.0/22")
 	h.apply(h.auth.Builder().RenumberNetwork(to, moves(a, "10.9.0.1", b, "10.9.0.2"), 9))
 	lan := netip.MustParsePrefix("10.7.0.0/25")
-	if _, err := h.auth.Builder().SetNodeRoutes(a.Identity, nil, []netip.Prefix{lan}); err == nil {
-		t.Fatal("at schema 24, a route over the old range was granted")
-	}
-	h.apply(h.auth.Builder().SchemaUpgrade(25))
 	h.apply(h.auth.Builder().SetNodeRoutes(b.Identity, nil, []netip.Prefix{netip.MustParsePrefix("192.168.5.0/24")}))
 	if _, ok := h.auth.State().V4Retiring(); !ok {
 		t.Fatal("a route elsewhere ended the old range's retirement")

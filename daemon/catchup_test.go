@@ -150,7 +150,7 @@ func TestAMemberThatSleptThroughManyChangesCatchesUp(t *testing.T) {
 	}
 	rotated.identity, rotated.record.Identity = fresh, fresh.Public()
 	m.apply(t, admin, func(b *log.Builder) (types.AUM, error) {
-		return b.RotateIdentity(m.nw.devices[0].record.Identity, fresh.Public(), fresh.SigningKey(), m.nw.sealer())
+		return b.RotateIdentity(m.nw.devices[0].record.Identity, fresh.Public(), fresh.SigningKey87(), m.nw.sealer())
 	}, m.nw.devices[0].identity, fresh)
 	admin.halt()
 	admin = m.startKept(t, 0, &rotated, kept[0], clock)

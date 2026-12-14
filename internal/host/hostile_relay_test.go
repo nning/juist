@@ -94,7 +94,7 @@ func TestAHostileRelayCannotStarveTheInvite(t *testing.T) {
 	served := make(chan error, 1)
 	go func() {
 		served <- h.Serve(ctx, admitting{func(req *enroll.JoinRequest) *enroll.Admission {
-			a, _ := enroll.SignAdmission(admin, records[0].Hash(), records[1].Hash(), req.Identity)
+			a, _ := enroll.SignAdmission(admin, records[0].Hash(), types.CurrentSchema, records[1].Hash(), req.Identity)
 			return a
 		}}, func() ([]types.AUM, [][]byte, [][]byte, error) { return records, nil, nil, nil }, nil)
 	}()
@@ -102,7 +102,7 @@ func TestAHostileRelayCannotStarveTheInvite(t *testing.T) {
 	if n := joins.Load(); n > 20 {
 		t.Errorf("a relay joined %d fake guests to the host in 2s; its connections are not held to one at a time", n)
 	}
-	link := h.Invite().Link().WithRelays(nil, nil).WithAdmin(admin.Public(), new(admin.SigningKey()))
+	link := h.Invite().Link().WithRelays(nil, nil).WithAdmin(admin.Public(), new(admin.SigningKey87()))
 	_, joinErr := guest.Join(ctx, guest.Options{Invite: link.String(), Name: "phone", Keys: g,
 		Adopt: func([]types.AUM, bool) error { return nil }})
 	t.Logf("a direct guest's join: %v", joinErr)

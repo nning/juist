@@ -103,7 +103,7 @@ func TestAPeerHomedAtTailscaleIsSaidSo(t *testing.T) {
 	live := f.nw.devices[1]
 	e := f.signedBy(t, live, t0)
 	e.HomeRelay = uint16(region)
-	if err := e.SignPQ(live.identity); err != nil {
+	if err := e.SignPQ(live.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(e); err != nil {
@@ -132,7 +132,7 @@ func TestAPeerHomedAtTailscaleIsSaidSo(t *testing.T) {
 	e = f.signedBy(t, live, t0.Add(relayUnreachedAfter+time.Second))
 	e.HomeRelay = uint16(region)
 	e.Addrs, e.Sealed = nil, nil
-	if err := e.SignPQ(live.identity); err != nil {
+	if err := e.SignPQ(live.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(e); err != nil {

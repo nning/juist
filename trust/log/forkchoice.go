@@ -8,10 +8,6 @@ import (
 	"github.com/nning/juist/types"
 )
 
-// byContent reports whether fork choice among the records after s goes by
-// what they say alone, not by which copies are held.
-func byContent(s *State) bool { return s.Schema() >= types.SchemaContentForkChoice }
-
 // copiesOf returns the stored records with a's parent and [types.AUM.SigHash],
 // in hash order: a's copies, a among them if it is stored.
 func copiesOf(r reader, a *types.AUM) ([]types.Hash, error) {
@@ -86,6 +82,9 @@ func copyGroups(r reader, hashes []types.Hash) ([][]types.Hash, error) {
 }
 
 // pickPrimary applies fork choice to valid siblings of parent, in order:
+//  0. a branch holding a [types.KindCutOver] beats every branch that does
+//     not, so that members behind follow those past it; one it beats that
+//     withdraws authority the winner stands by is not settled;
 //  1. a branch loses to a sibling whose branch withdraws the authority a
 //     record on it stands by (removes its admin keys, raises the quorum past
 //     its votes, or gives a holder fewer votes), so that no authority undoes
@@ -95,8 +94,7 @@ func copyGroups(r reader, hashes []types.Hash) ([][]types.Hash, error) {
 //     does not: devices may have compacted past the fork, and refuse the
 //     other;
 //  3. a revocation beats anything else;
-//  4. the lower hash wins, from [types.SchemaContentForkChoice] on the lower
-//     [types.AUM.SigHash].
+//  4. the lower [types.AUM.SigHash] wins.
 //
 // Signature weight is deliberately not a rule: it would let one quorum outbid
 // another by collecting extras. mutual are the siblings the log cannot settle
@@ -139,10 +137,7 @@ func pickPrimary(r reader, candidates []candidate, parent *State) (_ candidate, 
 			return s.undoneBy(&keys[j])
 		})
 	}
-	lower := func(c, b *candidate) bool { return c.hash.Compare(b.hash) < 0 }
-	if byContent(parent) {
-		lower = func(c, b *candidate) bool { return c.sigHash.Compare(b.sigHash) < 0 }
-	}
+	lower := func(c, b *candidate) bool { return c.sigHash.Compare(b.sigHash) < 0 }
 	ranks := func(i, j int) bool {
 		if keys[i].compacted != keys[j].compacted {
 			return keys[i].compacted
@@ -151,24 +146,32 @@ func pickPrimary(r reader, candidates []candidate, parent *State) (_ candidate, 
 		rev, bRev := parent.Revokes(&c.aum), parent.Revokes(&b.aum)
 		return rev && !bRev || rev == bRev && lower(c, b)
 	}
+	cutOver := slices.ContainsFunc(keys, func(k branchKeys) bool { return k.cutOver })
+	eligible := func(i int) bool { return !cutOver || keys[i].cutOver }
 	// Rule 1 rules a branch out wherever it loses so; where it rules out
 	// every branch, the rest choose and the caller alarms.
 	out, cycle := make([]bool, len(candidates)), true
 	for i := range candidates {
+		if !eligible(i) {
+			continue
+		}
 		for j := range candidates {
-			out[i] = out[i] || j != i && undone(i, j) && !undone(j, i)
+			out[i] = out[i] || j != i && eligible(j) && undone(i, j) && !undone(j, i)
 		}
 		cycle = cycle && out[i]
 	}
 	best := -1
 	for i := range candidates {
-		if (!out[i] || cycle) && (best < 0 || ranks(i, best)) {
+		if eligible(i) && (!out[i] || cycle) && (best < 0 || ranks(i, best)) {
 			best = i
 		}
 	}
 	mutual = map[types.Hash]*branchKeys{}
 	for i := range candidates {
-		if i != best && (cycle || undone(i, best) && undone(best, i)) {
+		if i == best {
+			continue
+		}
+		if eligible(i) && (cycle || undone(i, best) && undone(best, i)) || !eligible(i) && undone(best, i) {
 			mutual[candidates[i].hash] = &keys[i]
 		}
 	}
@@ -196,6 +199,9 @@ type branchKeys struct {
 	// after it.
 	compacted bool
 
+	// cutOver is set where the branch holds a [types.KindCutOver].
+	cutOver bool
+
 	signed []signedRecord
 }
 
@@ -204,8 +210,7 @@ func (k *branchKeys) withdraws() bool {
 }
 
 // A signedRecord is a record's signatures, any copy's, and the state it
-// applies to: nil where any signature counts, as below
-// [types.SchemaContentForkChoice].
+// applies to: nil where any signature counts.
 type signedRecord struct {
 	aum    *types.AUM
 	signed map[types.Identity]bool
@@ -255,7 +260,6 @@ func (k *branchKeys) withdrawn(at *State, a *types.AUM) {
 // withSigners) over every stored record from root on, within budget.
 func keysOfBranch(r reader, root candidate, parent *State, withSigners bool, budget *int) (branchKeys, error) {
 	k := branchKeys{removed: map[types.Identity]bool{}}
-	needed := withSigners && byContent(parent)
 	type group struct {
 		copies []types.Hash
 		// parent is the state the record applies to, nil below one that
@@ -304,6 +308,7 @@ func keysOfBranch(r reader, root candidate, parent *State, withSigners bool, bud
 			checkpoints = min(checkpoints+1, 2)
 			k.compacted = k.compacted || checkpoints == 2
 		}
+		k.cutOver = k.cutOver || aum.Kind == types.KindCutOver
 		switch aum.Kind {
 		case types.KindRemoveAdminKey:
 			k.removed[*aum.Subject] = true
@@ -314,7 +319,7 @@ func keysOfBranch(r reader, root candidate, parent *State, withSigners bool, bud
 		var next *State
 		switch {
 		case !withSigners:
-		case !needed || g.parent == nil:
+		case g.parent == nil:
 			k.signed = append(k.signed, signedRecord{&aum, signed, nil})
 		default:
 			at := g.parent.at(*aum.Prev)

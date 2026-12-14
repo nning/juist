@@ -192,5 +192,6 @@ func Unsettled(st *ipc.Status, auth *log.Authority) error {
 // to join with.
 func SameKeys(n types.NodeRecord, req *enroll.JoinRequest) bool {
 	return n.WireGuard == req.Keys.WireGuard && n.X25519 == req.Keys.X25519 && n.MLKEM == req.Keys.MLKEM &&
-		n.Signing != nil && *n.Signing == req.Signing
+		n.Signing != nil && (*n.Signing == req.Signing || *n.Signing == req.Signing87 && n.Hybrid != nil &&
+		req.Keys.Hybrid != nil && *n.Hybrid == *req.Keys.Hybrid)
 }

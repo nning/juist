@@ -75,6 +75,9 @@ func TestAPhoneFoundsANetworkOfItsOwn(t *testing.T) {
 	if !state.PublicDERP().Tailscale {
 		t.Error("a network of phones names no public DERP servers")
 	}
+	if chain, err := n.history(); err != nil || chain[0].Written == 0 {
+		t.Errorf("the founding says not when it was written: %v", err)
+	}
 	if r := state.V4Range(); !slices.Contains(govern.V4DrawCandidates(), r) {
 		t.Errorf("range %v is not drawn", r)
 	}
@@ -148,7 +151,8 @@ func TestThePhonesAdminKeyChangesTheNetwork(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := types.NodeRecord{Identity: g.Identity.Public(), Name: "laptop", WireGuard: g.Public.WireGuard,
-		X25519: g.Public.X25519, MLKEM: g.Public.MLKEM, Signing: new(g.Identity.SigningKey()), V4: &v4}
+		X25519: g.Public.X25519, MLKEM: g.Public.MLKEM, Signing: new(g.Identity.SigningKey87()),
+		Hybrid: new(g.Recipient.Hybrid()), V4: &v4}
 	add, err := auth.Builder().AddNode(rec, govern.Sealer())
 	if err != nil {
 		t.Fatal(err)
@@ -297,6 +301,10 @@ func TestThePhoneInvitesWithItsAdminKey(t *testing.T) {
 	if m, err := memberIn(auth, "laptop"); err != nil || m.V4 == nil {
 		t.Errorf("the device admitted: %+v, %v", m, err)
 	}
+	chain, err := n.history()
+	if i := slices.IndexFunc(chain, func(a types.AUM) bool { return a.Kind == types.KindAddNode }); err != nil || i < 0 || chain[i].Written == 0 {
+		t.Errorf("the admission says not when it was written: %v", err)
+	}
 }
 
 // sign signs and applies a record the builder made, with key.
@@ -334,7 +342,8 @@ func admitByHand(t *testing.T, n *network, key types.PrivateIdentity, name strin
 		t.Fatal(err)
 	}
 	rec := types.NodeRecord{Identity: g.Identity.Public(), Name: name, WireGuard: g.Public.WireGuard,
-		X25519: g.Public.X25519, MLKEM: g.Public.MLKEM, Signing: new(g.Identity.SigningKey()), V4: &v4}
+		X25519: g.Public.X25519, MLKEM: g.Public.MLKEM, Signing: new(g.Identity.SigningKey87()),
+		Hybrid: new(g.Recipient.Hybrid()), V4: &v4}
 	sign(t, n, key, func(b *log.Builder) (types.AUM, error) { return b.AddNode(rec, govern.Sealer()) })
 	return rec
 }
@@ -480,10 +489,10 @@ func TestAChangeTheKeyAloneDoesNotAuthorizeWaits(t *testing.T) {
 func quorumOfTwo(t *testing.T, n *network, key types.PrivateIdentity) {
 	t.Helper()
 	other, _ := types.GenerateIdentity()
-	recipient, _ := govern.AdminRecipient(other)
+	recipient, _ := govern.AdminRecipient(other, types.CurrentSchema)
 	sign(t, n, key, func(b *log.Builder) (types.AUM, error) {
 		return b.AddAdminKey(types.AdminKey{Public: other.Public(), Votes: 1, Name: "laptop",
-			Signing: new(other.SigningKey()), Endorsement: other.Endorsement()})
+			Signing: new(other.SigningKey87()), Endorsement: other.Endorsement(types.CurrentSchema)})
 	})
 	sign(t, n, key, func(b *log.Builder) (types.AUM, error) { return b.SetAdminRecipient(other.Public(), recipient) }, other)
 	sign(t, n, key, func(b *log.Builder) (types.AUM, error) { return b.SetQuorum(2) })
@@ -555,7 +564,8 @@ func forkAlarm(t *testing.T, n *network, key types.PrivateIdentity) {
 		t.Fatal(err)
 	}
 	rec := types.NodeRecord{Identity: g.Identity.Public(), Name: "victim", WireGuard: g.Public.WireGuard,
-		X25519: g.Public.X25519, MLKEM: g.Public.MLKEM, Signing: new(g.Identity.SigningKey()), V4: &v4}
+		X25519: g.Public.X25519, MLKEM: g.Public.MLKEM, Signing: new(g.Identity.SigningKey87()),
+		Hybrid: new(g.Recipient.Hybrid()), V4: &v4}
 	sign(t, n, key, func(b *log.Builder) (types.AUM, error) { return b.AddNode(rec, govern.Sealer()) })
 	auth, _ = n.log()
 	removal, err := auth.Builder().RemoveNode(rec.Identity, govern.Sealer())
@@ -563,7 +573,7 @@ func forkAlarm(t *testing.T, n *network, key types.PrivateIdentity) {
 		t.Fatal(err)
 	}
 	rotation, err := auth.Builder().RotateNodeKey(rec.Identity, types.NodeKeys{WireGuard: types.WGKey{9},
-		X25519: rec.X25519, MLKEM: rec.MLKEM}, govern.Sealer())
+		X25519: rec.X25519, MLKEM: rec.MLKEM, Hybrid: rec.Hybrid}, govern.Sealer())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -601,8 +611,8 @@ func TestNoAdmissionUnderAnAlarm(t *testing.T) {
 		t.Fatal(err)
 	}
 	nonce := enroll.Nonce{7}
-	req := &enroll.JoinRequest{Name: "guest", Identity: g.Identity.Public(), Keys: g.Public,
-		Signing: g.Identity.SigningKey(), Commit: enroll.CommitNonce(nonce)}
+	req := &enroll.JoinRequest{Name: "guest", Identity: g.Identity.Public(), Keys: g.PublicAt(types.CurrentSchema),
+		Signing: g.Identity.SigningKey44(), Signing87: g.Identity.SigningKey87(), Commit: enroll.CommitNonce(nonce)}
 	l := &endingListener{cancel: func() {}, c: c, seed: seed}
 	_, adm, err := c.admit(context.Background(), n, req, func(uint32, uint32) error { return nil },
 		func(enroll.Salt) (enroll.Nonce, error) { return nonce, nil }, l, key.Public())
@@ -632,8 +642,8 @@ func TestNoAdmissionOnceTheInviteEnded(t *testing.T) {
 		}
 		var nonce enroll.Nonce
 		nonce[0] = byte(i + 1)
-		req := &enroll.JoinRequest{Name: "late", Identity: g.Identity.Public(), Keys: g.Public,
-			Signing: g.Identity.SigningKey(), Commit: enroll.CommitNonce(nonce)}
+		req := &enroll.JoinRequest{Name: "late", Identity: g.Identity.Public(), Keys: g.PublicAt(types.CurrentSchema),
+			Signing: g.Identity.SigningKey44(), Signing87: g.Identity.SigningKey87(), Commit: enroll.CommitNonce(nonce)}
 		ctx, cancel := context.WithCancel(context.Background())
 		l := &endingListener{cancel: cancel, c: c, seed: seed}
 		_, _, err = c.admit(ctx, n, req, func(uint32, uint32) error { return nil },
@@ -677,10 +687,10 @@ func TestAnAdmissionWaitsNoLongerThanItsInvite(t *testing.T) {
 	n, _ := c.on(f.Slot)
 	key, _ := types.NewPrivateIdentity(seed)
 	other, _ := types.GenerateIdentity()
-	recipient, _ := govern.AdminRecipient(other)
+	recipient, _ := govern.AdminRecipient(other, types.CurrentSchema)
 	sign(t, n, key, func(b *log.Builder) (types.AUM, error) {
 		return b.AddAdminKey(types.AdminKey{Public: other.Public(), Votes: 1, Name: "laptop",
-			Signing: new(other.SigningKey()), Endorsement: other.Endorsement()})
+			Signing: new(other.SigningKey87()), Endorsement: other.Endorsement(types.CurrentSchema)})
 	})
 	sign(t, n, key, func(b *log.Builder) (types.AUM, error) { return b.SetAdminRecipient(other.Public(), recipient) }, other)
 	sign(t, n, key, func(b *log.Builder) (types.AUM, error) { return b.SetQuorum(2) })

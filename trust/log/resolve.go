@@ -361,14 +361,15 @@ func childrenOf(r reader, parents []types.Hash, state *State, res *resolution) (
 		index[sh] = len(out)
 		out = append(out, candidate{hash: ch, sigHash: sh, aum: child, copies: []types.Hash{ch}})
 	}
-	if byContent(state) {
-		slices.SortFunc(out, func(x, y candidate) int { return x.sigHash.Compare(y.sigHash) })
-	}
+	slices.SortFunc(out, func(x, y candidate) int { return x.sigHash.Compare(y.sigHash) })
 	return out, nil
 }
 
 // stateFromCheckpoint builds state from a checkpoint used as a bootstrap
 // anchor.
 func stateFromCheckpoint(a *types.AUM, hash types.Hash) (*State, error) {
+	if err := checkWritten(a, a.State.Schema); err != nil {
+		return nil, err
+	}
 	return adoptSnapshot(a.State, hash, "checkpoint")
 }

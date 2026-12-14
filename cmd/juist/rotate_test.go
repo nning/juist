@@ -29,6 +29,7 @@ func TestRotateOnAnAdminDevice(t *testing.T) {
 		t.Fatal("the log names keys this device does not hold")
 	}
 	mustContain(t, c.mustRun("log", "verify"), "group secret: ok")
+	mustContain(t, c.mustRun("log", "show", "-1"), "written ")
 }
 
 func TestRotateIdentity(t *testing.T) {
@@ -233,6 +234,7 @@ func TestAMemberRotatesThroughItsDaemon(t *testing.T) {
 		t.Fatal("the daemon did not switch to the rotated keys")
 	}
 	mustContain(t, phone.mustRun("log", "verify"), "group secret: ok")
+	mustContain(t, phone.mustRun("log", "show", "-1"), "rotation", "written ")
 
 	// Abandoning a rotation leaves the device as it was.
 	phone.mustRun("rotate")
@@ -279,7 +281,7 @@ func TestRotationRecordsFromTheDaemonAreChecked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	good, err := auth.Builder().RotateNodeKey(self, fresh.Public, sealer())
+	good, err := auth.Builder().RotateNodeKey(self, fresh.PublicAt(types.CurrentSchema), sealer())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +306,8 @@ func TestRotationRecordsFromTheDaemonAreChecked(t *testing.T) {
 		t.Fatal(err)
 	}
 	admit, err := auth.Builder().AddNode(types.NodeRecord{Identity: other.Public(), Name: "intruder",
-		WireGuard: fresh.Public.WireGuard, X25519: fresh.Public.X25519, MLKEM: fresh.Public.MLKEM, Signing: new(other.SigningKey())}, sealer())
+		WireGuard: fresh.Public.WireGuard, X25519: fresh.Public.X25519, MLKEM: fresh.Public.MLKEM, Signing: new(other.SigningKey87()),
+		Hybrid: new(fresh.Recipient.Hybrid())}, sealer())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +315,7 @@ func TestRotationRecordsFromTheDaemonAreChecked(t *testing.T) {
 	if check(false, signed(admit, me)) == nil {
 		t.Error("an admission passed as a rotation")
 	}
-	k := fresh.Public
+	k := fresh.PublicAt(types.CurrentSchema)
 	k.WireGuard[0] ^= 1
 	tampered := good
 	tampered.Keys = &k
@@ -330,7 +333,7 @@ func TestRotationRecordsFromTheDaemonAreChecked(t *testing.T) {
 
 	// Which device this is, is the daemon's word: only the proof by the key
 	// it claims ties a rotation signed by both keys to this device.
-	taken, err := auth.Builder().RotateIdentity(self, other.Public(), other.SigningKey(), sealer())
+	taken, err := auth.Builder().RotateIdentity(self, other.Public(), other.SigningKey87(), sealer())
 	if err != nil {
 		t.Fatal(err)
 	}

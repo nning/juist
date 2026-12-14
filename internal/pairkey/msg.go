@@ -8,6 +8,7 @@ import (
 
 	"github.com/fxamacker/cbor/v2"
 
+	"github.com/nning/juist/internal/frodokem"
 	"github.com/nning/juist/types"
 )
 
@@ -48,14 +49,25 @@ type Msg struct {
 	// [types.SchemaPairFS], whose strict decoder refuses it.
 	EK []byte `cbor:"12,keyasint,omitempty"`
 
-	// MLDSA is the sender's ML-DSA signature.
-	MLDSA *types.PQSig `cbor:"22,keyasint,omitempty"`
-	Sig   types.Sig    `cbor:"23,keyasint"`
+	// Past the cut-over, a leader's offer carries in CT its seal to the
+	// follower's recipient key and in EK an ML-KEM-1024 key, with FrodoEK,
+	// a FrodoKEM-976 key, beside it; the follower's answer carries its
+	// ciphertexts to the two in CT and FrodoCT.
+	FrodoEK []byte `cbor:"13,keyasint,omitempty"`
+	FrodoCT []byte `cbor:"14,keyasint,omitempty"`
+
+	// MLDSA and MLDSA87 are the sender's ML-DSA signatures
+	// ([types.PrivateIdentity.SignMsg]).
+	MLDSA   *types.PQSig `cbor:"22,keyasint,omitempty"`
+	MLDSA87 *types.PQSig `cbor:"21,keyasint,omitempty"`
+	Sig     types.Sig    `cbor:"23,keyasint"`
 }
 
-// MaxMsgSize bounds an encoded message.
-const MaxMsgSize = 2*types.IdentitySize + 2*types.WGKeySize + 5*9 + mlkem.CiphertextSize768 +
-	mlkem.EncapsulationKeySize768 + checkSize + types.SigSize + types.PQSigSize + 44
+// MaxMsgSize bounds an encoded message: a leader's offer past the cut-over
+// is the largest.
+const MaxMsgSize = 2*types.IdentitySize + 2*types.WGKeySize + 5*9 + hybridEncSize +
+	mlkem.EncapsulationKeySize1024 + frodokem.EncapsulationKeySize + checkSize + types.SigSize + types.PQSigSize44 +
+	types.PQSigSize87 + 64
 
 var encMode = func() cbor.EncMode {
 	m, err := cbor.CTAP2EncOptions().EncMode()
@@ -67,7 +79,7 @@ var encMode = func() cbor.EncMode {
 
 func (m *Msg) signingBytes(network types.Hash) ([]byte, error) {
 	unsigned := *m
-	unsigned.Sig, unsigned.MLDSA = types.Sig{}, nil
+	unsigned.Sig, unsigned.MLDSA, unsigned.MLDSA87 = types.Sig{}, nil, nil
 	body, err := encMode.Marshal(&unsigned)
 	if err != nil {
 		return nil, fmt.Errorf("pairkey: encoding: %w", err)
@@ -80,9 +92,9 @@ func (m *Msg) signingBytes(network types.Hash) ([]byte, error) {
 	return h.Sum(nil), nil
 }
 
-// Sign fills in the signatures, by the sender's identity key, for network,
-// by Ed25519 and ML-DSA.
-func (m *Msg) Sign(priv types.PrivateIdentity, network types.Hash) error {
+// Sign fills in the signatures, by the sender's identity key, for network at
+// schema v.
+func (m *Msg) Sign(priv types.PrivateIdentity, network types.Hash, v types.SchemaVersion) error {
 	if priv.Public() != m.From {
 		return fmt.Errorf("pairkey: a message from %v would be signed by %v", m.From.ShortString(), priv.Public().ShortString())
 	}
@@ -93,7 +105,7 @@ func (m *Msg) Sign(priv types.PrivateIdentity, network types.Hash) error {
 	if err != nil {
 		return err
 	}
-	m.Sig, m.MLDSA, err = priv.SignBoth(msg)
+	m.Sig, m.MLDSA, m.MLDSA87, err = priv.SignMsg(v, msg)
 	return err
 }
 
@@ -107,7 +119,7 @@ func (m *Msg) Verify(network types.Hash, key *types.SigningKey) error {
 	if err != nil {
 		return err
 	}
-	if !m.From.Verify(msg, m.Sig) || key == nil || !key.Verify(msg, m.MLDSA) {
+	if !m.From.Verify(msg, m.Sig) || !types.VerifyMsg(key, msg, m.MLDSA, m.MLDSA87) {
 		return fmt.Errorf("pairkey: a message from %v is not signed by it", m.From.ShortString())
 	}
 	return nil
@@ -128,9 +140,15 @@ func (m *Msg) StaticValidate() error {
 		return errors.New("pairkey: a message names no store")
 	case m.FromWG == m.ToWG:
 		return errors.New("pairkey: a message between one WireGuard key")
-	case m.CT != nil && len(m.CT) != mlkem.CiphertextSize768:
+	case m.FrodoEK != nil && (len(m.FrodoEK) != frodokem.EncapsulationKeySize || m.FrodoCT != nil ||
+		len(m.EK) != mlkem.EncapsulationKeySize1024 || len(m.CT) != hybridEncSize):
+		return errors.New("pairkey: a malformed offer")
+	case m.FrodoCT != nil && (len(m.FrodoCT) != frodokem.CiphertextSize || m.EK != nil ||
+		len(m.CT) != mlkem.CiphertextSize1024):
+		return errors.New("pairkey: a malformed answer")
+	case m.FrodoEK == nil && m.FrodoCT == nil && m.CT != nil && len(m.CT) != mlkem.CiphertextSize768:
 		return fmt.Errorf("pairkey: a ciphertext of %d bytes", len(m.CT))
-	case m.EK != nil && (len(m.EK) != mlkem.EncapsulationKeySize768 || m.CT == nil):
+	case m.FrodoEK == nil && m.EK != nil && (len(m.EK) != mlkem.EncapsulationKeySize768 || m.CT == nil):
 		return fmt.Errorf("pairkey: an ML-KEM key of %d bytes", len(m.EK))
 	case m.Check != nil && len(m.Check) != checkSize:
 		return fmt.Errorf("pairkey: a confirmation of %d bytes", len(m.Check))
@@ -138,6 +156,9 @@ func (m *Msg) StaticValidate() error {
 		return errors.New("pairkey: a ciphertext for no generation")
 	case m.Use > m.Gen:
 		return fmt.Errorf("pairkey: generation %d in use, past the newest, %d", m.Use, m.Gen)
+	}
+	if err := types.ValidateMsgSigs(m.MLDSA, m.MLDSA87); err != nil {
+		return fmt.Errorf("pairkey: a message %w", err)
 	}
 	return nil
 }

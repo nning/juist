@@ -2,7 +2,6 @@ package types
 
 import (
 	"net/netip"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -87,9 +86,6 @@ func TestRetiringAddressesInState(t *testing.T) {
 	s := renumbered()
 	if err := s.ValidateInNetwork(); err != nil {
 		t.Fatalf("a renumbered state refused in its network: %v", err)
-	}
-	if got := s.V4Ranges(); !slices.Equal(got, []netip.Prefix{own, CGNAT}) {
-		t.Errorf("ranges %v, want the prefix and the one it retires", got)
 	}
 	for _, tc := range []struct {
 		name   string

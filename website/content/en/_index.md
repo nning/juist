@@ -49,7 +49,7 @@ nas joined
 
 ## Features {#features}
 
-Made for networks of up to about 100 devices with a few admins. A network holds at most 512 devices.
+Made for networks of up to about 100 devices with a few admins. A network holds at most 256 devices.
 
 {{< features >}}
 
@@ -125,7 +125,7 @@ What happens
 : Two devices agree their own key one log sync after their tunnel comes up. Until both confirm it, the tunnel carries log sync alone, and your traffic waits.
 
 Why accepted
-: The first handshake uses a key derived from the group secret, which every member of that epoch holds. Waiting for the pair's own ML-KEM-768 key keeps other members and removed devices out even if elliptic curves are broken.
+: The first handshake uses a key derived from the group secret, which every member of that epoch holds. Waiting for the pair's own key, from ML-KEM-1024 and FrodoKEM-976, keeps other members and removed devices out even if elliptic curves are broken.
 
 What you can do
 : Nothing; it takes one log sync between the two, and `juist health` warns if a tunnel stays without one.

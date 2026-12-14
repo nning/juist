@@ -161,7 +161,12 @@ on a release's own commit, whose version it would take.
 
 ## Gates
 
-`make check` gates every push; it must pass before pushing. `make cross` builds
+`make check` gates every push; it must pass before pushing. The core's
+budget (`TCB_BUDGET`, `make tcb`) is raised only when the user says so: an
+agent whose change goes past it shrinks the core or asks, with what grew.
+Shrinking never costs readability: no packing several statements or
+entries onto one line, no positional tricks, no inlining that obscures.
+`make cross` builds
 every v1 target platform; run it whenever a build-tagged file changes, which
 `make check` does not compile for other platforms. CI is `make ci-vm`: the
 privileged tests and `make check` in a KVM VM it sets up itself, the lab

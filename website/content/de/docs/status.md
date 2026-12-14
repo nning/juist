@@ -110,7 +110,7 @@ In der ersten Zeile steht einer dieser Zustände:
 - `Ports`: die Ports, auf denen juistd lauscht. `udp/41643` ist der für die Tunnel.
 - `Schema`: die Version des Formats, in dem das Log des Netzes steht. Kennt
   diese Version von juist eine neuere, folgt sie gelb in Klammern, etwa
-  `19 (20)`; auf einem Gerät mit Admin-Schlüssel sagt `juist health` dann,
+  `27 (28)`; auf einem Gerät mit Admin-Schlüssel sagt `juist health` dann,
   wie du es anhebst (siehe [juist aktualisieren]({{< relref "docs/updating" >}})).
 - `Updated`: wann juistd zuletzt einen neuen Stand des Netzes übernommen hat.
 
@@ -211,13 +211,13 @@ das Gerät, dessen Relay den Verkehr dorthin trägt:
 ```console
 $ juist log
    0  network creation                             K2JS2DNGYZWZ
-      approved by alice
+      approved by alice, written 2026-12-01 09:12, taken in 09:12
    1  device admission: nas                        EU7V5XCUUOSO
-      approved by alice
+      approved by alice, written 2026-12-01 09:20, taken in 09:20
    2  device admission: vps                        QH4T7MWD2LXA
-      approved by alice
+      approved by alice, written 2026-12-01 09:31, taken in 09:31
    3  change of a device's roles or subnets: vps   MMOPGHJRKJ7D
-      approved by alice
+      approved by alice, written 2026-12-02 18:05, taken in 18:06
 4 changes
 ```
 
@@ -234,13 +234,21 @@ $ juist log show 3
    3  change of a device's roles or subnets: vps
       gives vps (nid:QH4T7MWD…) the role relay
       approved by alice, with nid:Kc3vR8dE…
+      written 2026-12-02 18:05:41 by the author's clock
+      taken in 2026-12-02 18:06:03
       hash MMOPGHJRKJ7DTZ2QWLQ6N5LXGZ4VQ3RJ4M2B7ZPXS2YQFG6C5WDA
 ```
 
 Jede Änderung wird gegenüber dem Netz beschrieben, wie es direkt davor war.
-Eine Änderung der Zugriffsregeln erscheint deshalb als Diff. Uhrzeiten
-enthält das Log nicht, denn keine Änderung trägt ein signiertes Datum.
-`juist log verify` prüft das gesamte Log noch einmal.
+Eine Änderung der Zugriffsregeln erscheint deshalb als Diff. Ein Checkpoint
+und die Änderung, die das Netz angelegt hat, nennen auch sein Schema.
+
+Neben jeder Änderung stehen zwei Zeiten. *written* ist, wann juist beim Autor
+sie signiert hat, nach dessen Uhr, ab Schema 28; *taken in* ist, wann dieses
+Gerät sie gespeichert hat, nach seiner eigenen Uhr. Beide sind nur zum Lesen
+da: Keine Zeit entscheidet, was das Log sagt, eine falsche Uhr oder ein
+falsches Datum ändert also nichts am Netz. `juist log verify` prüft das
+gesamte Log noch einmal.
 
 ## Das Log des Daemons
 

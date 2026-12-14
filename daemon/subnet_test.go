@@ -389,7 +389,7 @@ func TestAnUnpairedRouterCarriesNothingElse(t *testing.T) {
 		t.Fatal(err)
 	}
 	epExit.Exit, epExit.Epoch, epExit.PairStore = true, 1, 1
-	if err := epExit.SignPQ(exit.identity); err != nil {
+	if err := epExit.SignPQ(exit.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(epExit); err != nil {
@@ -400,7 +400,7 @@ func TestAnUnpairedRouterCarriesNothingElse(t *testing.T) {
 		t.Fatal(err)
 	}
 	epRouter.Subnets, epRouter.Epoch, epRouter.PairStore = true, 1, 2
-	if err := epRouter.SignPQ(router.identity); err != nil {
+	if err := epRouter.SignPQ(router.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(epRouter); err != nil {

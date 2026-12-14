@@ -137,8 +137,6 @@ in ein Paket passt, nicht durch. Die Regel lässt auch die Antworten durch,
 die ein Ziel direkt auf ein Gruppen-Datagramm zurückschickt, wie SSDP es tut. Die lokale
 Unicast-Kopie automatisch kopierter oder ausgewählter IPv4-Gruppen braucht zusätzlich gewöhnlichen
 UDP-Zugriff auf ihren Port.
-Regeln mit Multicast brauchen Schema 22 des Netzes, das
-[juist log upgrade]({{< relref "docs/updating" >}}) anhebt.
 
 Ein Test beginnt mit `test pass` oder `test block`. Er prüft eine Verbindung
 von einem Gerät zu einem Ziel: einem Gerät, `internet via` einem Exit-Node,

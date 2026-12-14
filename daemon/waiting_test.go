@@ -59,8 +59,8 @@ func sealedAUM(t *testing.T, auth *log.Authority, aum types.AUM, signer types.Pr
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, _ := reader.Recipient()
-	c, err := waiting.Seal(auth.State().GenesisHash(), &aum, []types.AdminKey{{Public: signer.Public(), Votes: 1,
+	r, _ := reader.Recipient(types.CurrentSchema)
+	c, err := waiting.Seal(auth.State().GenesisHash(), types.CurrentSchema, &aum, []types.AdminKey{{Public: signer.Public(), Votes: 1,
 		Recipient: &r, Signing: auth.State().SigningKey(signer.Public())}}, auth.State().SigningKey, signer, types.Identity{}, now, time.Hour)
 	if err != nil {
 		t.Fatal(err)
@@ -183,7 +183,7 @@ func TestOneSignerCannotFillTheRoom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	add, err := auth.Builder().AddAdminKey(types.AdminKey{Public: other.Public(), Signing: new(other.SigningKey()), Endorsement: other.Endorsement(), Votes: 1, Name: "other"})
+	add, err := auth.Builder().AddAdminKey(types.AdminKey{Public: other.Public(), Signing: new(other.SigningKey87()), Endorsement: other.Endorsement(types.CurrentSchema), Votes: 1, Name: "other"})
 	if err != nil {
 		t.Fatal(err)
 	}

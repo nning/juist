@@ -53,7 +53,7 @@ func TestEachNetworkHasAnAdminKeyOfItsOwn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	aum, err := workLog.Builder().AddAdminKey(types.AdminKey{Public: intruder.Public(), Signing: new(intruder.SigningKey()), Endorsement: intruder.Endorsement(), Votes: 1, Name: "x"})
+	aum, err := workLog.Builder().AddAdminKey(types.AdminKey{Public: intruder.Public(), Signing: new(intruder.SigningKey87()), Endorsement: intruder.Endorsement(types.CurrentSchema), Votes: 1, Name: "x"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ func TestAnEncryptionKeysChangeReads(t *testing.T) {
 	auth := openLog(t, c)
 	k := auth.State().Admins()[0]
 	aum, err := auth.Builder().SetAdminRecipient(k.Public, types.RecipientKey{X25519: types.X25519Key{9},
-		MLKEM: k.Recipient.MLKEM})
+		MLKEM: k.Recipient.MLKEM, Hybrid: k.Recipient.Hybrid})
 	if err != nil {
 		t.Fatal(err)
 	}

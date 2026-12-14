@@ -20,8 +20,8 @@ import (
 
 // Sealer draws each epoch's group secret, sealed to the members.
 func Sealer() log.Sealer {
-	return func(epoch uint64, members []types.NodeRecord) (*types.EpochRecord, error) {
-		_, rec, err := secrets.NewEpoch(epoch, members)
+	return func(epoch uint64, suite types.EpochSuite, members []types.NodeRecord) (*types.EpochRecord, error) {
+		_, rec, err := secrets.NewEpoch(epoch, suite, members)
 		return rec, err
 	}
 }
@@ -118,7 +118,7 @@ func NextV4(state *log.State, history []types.AUM) (netip.Addr, error) {
 		taken[v4] = true
 	}
 	v4, err := FirstFreeV4(state.V4Range(), taken)
-	if err != nil && len(state.Nodes()) < types.MaxNodes {
+	if err != nil && len(state.Nodes()) < types.MaxNodesAt(state.Schema()) {
 		// Full by history rather than by members: every address has been
 		// given out once. A range of its own is 1022 addresses for good.
 		return netip.Addr{}, fmt.Errorf("%w: every address in it went to a device once, and none is "+

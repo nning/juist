@@ -70,7 +70,7 @@ func (k MessageKind) String() string {
 // Limits on what a message may carry, before anything in it is verified.
 const (
 	// maxWelcomeItems bounds a welcome's announcements and leases.
-	maxWelcomeItems = types.MaxNodes
+	maxWelcomeItems = types.MaxNodesBelow87
 
 	// MaxReasonLen bounds a refusal's text.
 	MaxReasonLen = 512
@@ -101,7 +101,7 @@ type Message struct {
 }
 
 // MaxAnnouncementLen bounds a guest's announcement.
-const MaxAnnouncementLen = 4096
+const MaxAnnouncementLen = 16 << 10
 
 // A Salt is what the inviting admin draws once it has seen a join request,
 // for the words both screens show.
@@ -133,10 +133,14 @@ type JoinRequest struct {
 	// the admin's salt.
 	Commit [32]byte `cbor:"5,keyasint"`
 
-	// Signing is the guest's ML-DSA key, and SigningProof its signature over
-	// what Proof covers: the guest holds it, in this session.
-	Signing      types.SigningKey `cbor:"6,keyasint"`
-	SigningProof types.PQSig      `cbor:"7,keyasint"`
+	// Signing is the guest's ML-DSA-44 key, and SigningProof its signature
+	// over what Proof covers: the guest holds it, in this session. Signing87
+	// and SigningProof87 are the same for its ML-DSA-87 key, which a
+	// network at [types.SchemaMLDSA87] takes, with Keys.Hybrid.
+	Signing        types.SigningKey `cbor:"6,keyasint"`
+	SigningProof   types.PQSig      `cbor:"7,keyasint"`
+	Signing87      types.SigningKey `cbor:"8,keyasint"`
+	SigningProof87 types.PQSig      `cbor:"9,keyasint"`
 }
 
 // Waiting reports an admission that needs more approvals than the host holds.
@@ -183,14 +187,20 @@ type Admission struct {
 	Signing types.SigningKey `cbor:"7,keyasint"`
 }
 
-// SignAdmission states that guest is a member of network as of head.
-func SignAdmission(admin types.PrivateIdentity, network, head types.Hash, guest types.Identity) (*Admission, error) {
-	a := &Admission{Admin: admin.Public(), Network: network, Head: head, Guest: guest, Signing: admin.SigningKey()}
-	sig, pq, err := admin.SignBoth(a.message())
+// SignAdmission states that guest is a member of network, at schema v, as
+// of head.
+func SignAdmission(admin types.PrivateIdentity, network types.Hash, v types.SchemaVersion, head types.Hash,
+	guest types.Identity) (*Admission, error) {
+	a := &Admission{Admin: admin.Public(), Network: network, Head: head, Guest: guest, Signing: admin.SigningKeyAt(v)}
+	sig, err := admin.Sign(a.message())
 	if err != nil {
 		return nil, err
 	}
-	a.Sig, a.MLDSA = sig, *pq
+	pq, err := admin.SignPQAt(v, a.message())
+	if err != nil {
+		return nil, err
+	}
+	a.Sig, a.MLDSA = sig, pq
 	return a, nil
 }
 
@@ -213,7 +223,7 @@ func (a *Admission) message() []byte {
 	b = append(b, a.Network[:]...)
 	b = append(b, a.Head[:]...)
 	b = append(b, a.Guest[:]...)
-	b = append(b, a.Signing[:]...)
+	b = append(b, a.Signing.Bytes()...)
 	sum := sha256.Sum256(b)
 	return sum[:]
 }
@@ -312,18 +322,19 @@ func DecodeMessage(b []byte) (_ Message, err error) {
 func NewJoinRequest(c *Channel, name string, id types.PrivateIdentity, keys types.NodeKeys,
 	nonce Nonce) (*JoinRequest, error) {
 	msg := proofMessage(c.Binding())
-	proof, pq, err := id.SignBoth(msg)
+	proof, pq, pq87, err := id.SignMsg(types.SchemaMLDSA87, msg)
 	if err != nil {
 		return nil, err
 	}
 	return &JoinRequest{Name: name, Identity: id.Public(), Keys: keys, Proof: proof, Commit: CommitNonce(nonce),
-		Signing: id.SigningKey(), SigningProof: *pq}, nil
+		Signing: id.SigningKey44(), SigningProof: *pq, Signing87: id.SigningKey87(), SigningProof87: *pq87}, nil
 }
 
 // Verify checks a join request's proofs of possession against this session.
 func (r *JoinRequest) Verify(c *Channel) error {
 	msg := proofMessage(c.Binding())
-	if !r.Identity.Verify(msg, r.Proof) || !r.Signing.Verify(msg, &r.SigningProof) {
+	if !r.Identity.Verify(msg, r.Proof) || r.Signing.Is87() || !r.Signing.Verify(msg, &r.SigningProof) ||
+		!r.Signing87.Is87() || !r.Signing87.Verify(msg, &r.SigningProof87) {
 		return errors.New("enroll: the join request's proof of key possession does not verify")
 	}
 	return nil
@@ -334,17 +345,24 @@ func proofMessage(binding [32]byte) []byte {
 	return sum[:]
 }
 
-// NodeRecord is the membership the request asks for, under the given name.
-func (r *JoinRequest) NodeRecord(name string) types.NodeRecord {
-	key := r.Signing
-	return types.NodeRecord{
+// NodeRecord is the membership the request asks for, under the given name,
+// in a network at schema v.
+func (r *JoinRequest) NodeRecord(name string, v types.SchemaVersion) types.NodeRecord {
+	rec := types.NodeRecord{
 		Identity:  r.Identity,
 		Name:      name,
 		WireGuard: r.Keys.WireGuard,
 		X25519:    r.Keys.X25519,
 		MLKEM:     r.Keys.MLKEM,
-		Signing:   &key,
+		Signing:   new(r.Signing),
 	}
+	if v >= types.SchemaMLDSA87 {
+		rec.Signing = new(r.Signing87)
+		if r.Keys.Hybrid != nil {
+			rec.Hybrid = new(*r.Keys.Hybrid)
+		}
+	}
+	return rec
 }
 
 // ReasonText renders an error as a refusal's reason: one line, within

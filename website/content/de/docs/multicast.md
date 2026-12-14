@@ -51,8 +51,7 @@ pass multicast from <spieler> to <spieler> port 4445
 
 Die erste Regel, ohne Port, lässt auch Pings durch. Die zweite lässt nur
 UDP-Port 4445 durch, die eigene Gruppe eines Spiels. Jede Regel lässt auch die Antworten durch, die ein Gerät direkt
-zurückschickt. Solche Regeln brauchen Schema 22 des Netzes, siehe
-[Aktualisieren]({{< relref "docs/updating" >}}).
+zurückschickt.
 
 ## Programme auf dem Standard-Interface
 

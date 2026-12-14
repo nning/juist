@@ -226,7 +226,7 @@ func TestAJoinAnchorsTheAdmittedNetwork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	admitted, err := enroll.SignAdmission(admin, auth.State().GenesisHash(), auth.Head(), guest.Public())
+	admitted, err := enroll.SignAdmission(admin, auth.State().GenesisHash(), types.CurrentSchema, auth.Head(), guest.Public())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func TestAJoinAnchorsTheAdmittedNetwork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	forged, err := enroll.SignAdmission(stranger, oauth.State().GenesisHash(), oauth.Head(), guest.Public())
+	forged, err := enroll.SignAdmission(stranger, oauth.State().GenesisHash(), types.CurrentSchema, oauth.Head(), guest.Public())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +244,7 @@ func TestAJoinAnchorsTheAdmittedNetwork(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if keystore.expectAdmitted(sock, enroll.Link{}.WithAdmin(admin.Public(), new(admin.SigningKey())), a, guest.Public(), noOrphans) == nil {
+		if keystore.expectAdmitted(sock, enroll.Link{}.WithAdmin(admin.Public(), new(admin.SigningKey87())), a, guest.Public(), noOrphans) == nil {
 			t.Errorf("an admission %v not by the link's admin was taken", a)
 		}
 	}
@@ -254,10 +254,10 @@ func TestAJoinAnchorsTheAdmittedNetwork(t *testing.T) {
 		t.Fatal(err)
 	}
 	stranger2, _ := types.GenerateIdentity()
-	if keystore.expectAdmitted(sock, enroll.Link{}.WithAdmin(admin.Public(), new(admin.SigningKey())), admitted, stranger2.Public(), noOrphans) == nil {
+	if keystore.expectAdmitted(sock, enroll.Link{}.WithAdmin(admin.Public(), new(admin.SigningKey87())), admitted, stranger2.Public(), noOrphans) == nil {
 		t.Fatal("another device's admission anchored this keystore")
 	}
-	if err := keystore.expectAdmitted(sock, enroll.Link{}.WithAdmin(admin.Public(), new(admin.SigningKey())), admitted, guest.Public(), noOrphans); err != nil {
+	if err := keystore.expectAdmitted(sock, enroll.Link{}.WithAdmin(admin.Public(), new(admin.SigningKey87())), admitted, guest.Public(), noOrphans); err != nil {
 		t.Fatal(err)
 	}
 	if err := keystore.checkPin(sock, oauth, orecs, noOrphans); err == nil {
@@ -332,12 +332,12 @@ func TestACopyOfThePinnedHeadContinuesTheLog(t *testing.T) {
 		}
 		admins = append(admins, priv)
 		adminKeys = append(adminKeys, types.AdminKey{Public: priv.Public(), Votes: 1, Name: string(rune('a' + i)),
-			Signing: new(priv.SigningKey()), Endorsement: priv.Endorsement()})
+			Signing: new(priv.SigningKey87()), Endorsement: priv.Endorsement(types.CurrentSchema)})
 	}
 	secret := make([]byte, types.DisablementSecretSize)
 	rand.Read(secret)
-	sealer := func(epoch uint64, members []types.NodeRecord) (*types.EpochRecord, error) {
-		_, rec, err := secrets.NewEpoch(epoch, members)
+	sealer := func(epoch uint64, suite types.EpochSuite, members []types.NodeRecord) (*types.EpochRecord, error) {
+		_, rec, err := secrets.NewEpoch(epoch, suite, members)
 		return rec, err
 	}
 	genesis, err := log.Genesis("net", 2, adminKeys, []types.Hash{types.DisablementCommit(secret)}, nil, sealer)
@@ -419,14 +419,14 @@ func twoAdminNetwork(t *testing.T) (genesis types.AUM, admins []types.PrivateIde
 		}
 		admins = append(admins, priv)
 		adminKeys = append(adminKeys, types.AdminKey{Public: priv.Public(), Votes: 1, Name: string(rune('a' + i)),
-			Signing: new(priv.SigningKey()), Endorsement: priv.Endorsement()})
+			Signing: new(priv.SigningKey87()), Endorsement: priv.Endorsement(types.CurrentSchema)})
 	}
 	secret := make([]byte, types.DisablementSecretSize)
 	if _, err := rand.Read(secret); err != nil {
 		t.Fatal(err)
 	}
-	sealer := func(epoch uint64, members []types.NodeRecord) (*types.EpochRecord, error) {
-		_, rec, err := secrets.NewEpoch(epoch, members)
+	sealer := func(epoch uint64, suite types.EpochSuite, members []types.NodeRecord) (*types.EpochRecord, error) {
+		_, rec, err := secrets.NewEpoch(epoch, suite, members)
 		return rec, err
 	}
 	genesis, err := log.Genesis("net", 1, adminKeys, []types.Hash{types.DisablementCommit(secret)}, nil, sealer)
@@ -523,7 +523,7 @@ func TestAnAdmissionPinsTheAdmittedHeadsContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := enroll.SignAdmission(admins[0], genesis.Hash(), admitted.Hash(), guest.Public())
+	a, err := enroll.SignAdmission(admins[0], genesis.Hash(), types.CurrentSchema, admitted.Hash(), guest.Public())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -532,7 +532,7 @@ func TestAnAdmissionPinsTheAdmittedHeadsContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	sock := "/run/juist/juistd.sock"
-	link := enroll.Link{}.WithAdmin(admins[0].Public(), new(admins[0].SigningKey()))
+	link := enroll.Link{}.WithAdmin(admins[0].Public(), new(admins[0].SigningKey87()))
 	held := func() ([]types.AUM, error) { return []types.AUM{genesis, admitted}, nil }
 	if err := keystore.expectAdmitted(sock, link, a, guest.Public(), held); err != nil {
 		t.Fatal(err)

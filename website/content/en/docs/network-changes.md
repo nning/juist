@@ -155,13 +155,11 @@ both can both govern the network and end it.
   subnet over part of it takes the whole range, and every old address in
   it. Devices that have not yet heard of the move still send its traffic to
   the old holder, which can read it, and juist warns about this: move a
-  device to an old address once `juist status` names no device under
-  `not told yet`. It names only devices the access policy lets this one
-  reach, as no other can tell it, and a device is told once it has said
-  so itself through the tunnel: on a device running without one
-  (`juistd --tun ""`), the list never empties. Until `juist log upgrade` has
-  raised the network to the current record schema, retired addresses stay
-  reserved until `juist network renumber --finish` without further arguments.
+  device to an old address once `juist health` no longer names devices to
+  wait for. It names only devices the access policy lets this one reach,
+  as no other can tell it, and a device counts once this one has heard
+  from it through the tunnel since juistd started: on a device running
+  without one (`juistd --tun ""`), the list never empties.
 - The new range must have room for every device. juist warns when it
   overlaps a LAN of this host, or another network the device is in.
 - Configuration outside juist that names old addresses is not moved: update

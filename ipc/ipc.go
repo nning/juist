@@ -148,6 +148,10 @@ const (
 	// [Request.Proxy], [Request.RelayName], [Request.DNS], [Request.Multicast]
 	// and [Request.Groups], whichever it carries.
 	CmdSettings Command = 25
+
+	// CmdNewKeys asks, at [types.SchemaNewKeys], for the members' new keys
+	// their announcements endorse, answered in [Response.NewKeys].
+	CmdNewKeys Command = 26
 )
 
 func (c Command) String() string {
@@ -590,6 +594,14 @@ type Response struct {
 
 	// Ping answers [CmdPing].
 	Ping *Ping `cbor:"14,keyasint,omitempty"`
+
+	// NewKeys answers [CmdNewKeys], one entry for each member whose keys
+	// are known, endorsed by the signing key the log names.
+	NewKeys []types.MemberKeys `cbor:"15,keyasint,omitempty"`
+
+	// TakenIn answers [CmdLog] beside Records: when this device took each
+	// in, in Unix seconds, 0 where it cannot tell.
+	TakenIn []int64 `cbor:"16,keyasint,omitempty"`
 }
 
 // A Ping is an echo's round trip in microseconds, or why none came back.
@@ -625,8 +637,11 @@ type Self struct {
 	// Name is the member name this device proposes.
 	Name string `cbor:"3,keyasint,omitempty"`
 
-	// Signing is the device's signing key, which the network names it by.
-	Signing *types.SigningKey `cbor:"4,keyasint,omitempty"`
+	// Signing and Signing87 are the device's signing keys, which a network
+	// below [types.SchemaMLDSA87] and one at it name it by; Keys.Hybrid is
+	// set.
+	Signing   *types.SigningKey `cbor:"4,keyasint,omitempty"`
+	Signing87 *types.SigningKey `cbor:"5,keyasint,omitempty"`
 }
 
 // An Event reports progress of a [CmdJoin] or a [CmdInvite].
@@ -733,6 +748,7 @@ var requestShapes = map[Command]requestShape{
 	CmdStatus:  {name: "status"},
 	CmdLog:     {name: "log", takes: fOrphans},
 	CmdSelf:    {name: "self"},
+	CmdNewKeys: {name: "new-keys"},
 	CmdUnstage: {name: "unstage"},
 	CmdRotate:  {name: "rotate", takes: fIdentity},
 	CmdReset:   {name: "reset", takes: fForce},
@@ -895,7 +911,7 @@ func decMode(maxArray int) cbor.DecMode {
 }
 
 var (
-	requestDec  = decMode(types.MaxNodes)
+	requestDec  = decMode(types.MaxNodesBelow87)
 	responseDec = decMode(1 << 16)
 )
 

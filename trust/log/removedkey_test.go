@@ -58,7 +58,7 @@ func TestARemovedKeyCannotTakeTheChainBack(t *testing.T) {
 				t.Fatal(err)
 			}
 			step(mallory, func(b *Builder) (types.AUM, error) {
-				return b.AddAdminKey(types.AdminKey{Public: m2.Public(), Votes: 1, Name: "m2", Signing: new(m2.SigningKey()), Endorsement: m2.Endorsement()})
+				return b.AddAdminKey(types.AdminKey{Public: m2.Public(), Votes: 1, Name: "m2", Signing: new(m2.SigningKey87()), Endorsement: m2.Endorsement(types.CurrentSchema)})
 			})
 			remover := m2
 			if own {
@@ -103,7 +103,7 @@ func TestARemovedKeysChangeRaisesNoAlarm(t *testing.T) {
 	h.addNode("later")
 	n := h.newNode("x")
 	beside := h.signedBy(at, []types.PrivateIdentity{mallory}, func(b *Builder) (types.AUM, error) {
-		return b.SetAdminRecipient(mallory.Public(), types.RecipientKey{X25519: n.X25519, MLKEM: n.MLKEM})
+		return b.SetAdminRecipient(mallory.Public(), types.RecipientKey{X25519: n.X25519, MLKEM: n.MLKEM, Hybrid: n.Hybrid})
 	})
 	if err := h.auth.Inform(beside); err != nil {
 		t.Fatal(err)

@@ -97,7 +97,7 @@ func ParseCode(s string) (Code, error) {
 	}
 	c := Code{Nameplate: uint16(n)}
 	for i, w := range fields[1:] {
-		b, ok := wordIndex(i, w)
+		b, ok := wordIndexes[i%2][w]
 		if !ok {
 			return Code{}, unknownWord(i, w)
 		}
@@ -129,7 +129,11 @@ func Fingerprint(salt Salt, nonce Nonce, req *JoinRequest) string {
 	h.Write(req.Keys.WireGuard[:])
 	h.Write(req.Keys.X25519[:])
 	h.Write(req.Keys.MLKEM[:])
-	h.Write(req.Signing[:])
+	h.Write(req.Signing.Bytes())
+	h.Write(req.Signing87.Bytes())
+	if req.Keys.Hybrid != nil {
+		h.Write(req.Keys.Hybrid[:])
+	}
 	sum := h.Sum(nil)
 	words := make([]string, 4)
 	for i := range words {
@@ -166,11 +170,6 @@ var wordIndexes = func() [2]map[string]byte {
 	}
 	return m
 }()
-
-func wordIndex(i int, w string) (byte, bool) {
-	b, ok := wordIndexes[i%2][w]
-	return b, ok
-}
 
 func unknownWord(i int, w string) error {
 	if _, other := wordIndexes[(i+1)%2][w]; other {
@@ -253,7 +252,7 @@ const fingerprintLen = 16
 // SigningFingerprint names a signing key in a link: long enough that no
 // other key is found to match it, short enough to copy.
 func SigningFingerprint(k *types.SigningKey) [fingerprintLen]byte {
-	sum := sha256.Sum256(append([]byte(types.LabelLinkSigningKey+"\x00"), k[:]...))
+	sum := sha256.Sum256(append([]byte(types.LabelLinkSigningKey+"\x00"), k.Bytes()...))
 	return [fingerprintLen]byte(sum[:fingerprintLen])
 }
 

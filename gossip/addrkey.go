@@ -20,8 +20,9 @@ type AddrKey struct {
 	Wraps [][]byte `cbor:"4,keyasint,omitempty"`
 
 	// MLDSA is the owner's ML-DSA signature, which members require.
-	MLDSA *types.PQSig `cbor:"22,keyasint,omitempty"`
-	Sig   types.Sig    `cbor:"23,keyasint"`
+	MLDSA   *types.PQSig `cbor:"22,keyasint,omitempty"`
+	MLDSA87 *types.PQSig `cbor:"21,keyasint,omitempty"`
+	Sig     types.Sig    `cbor:"23,keyasint"`
 }
 
 func (k *AddrKey) author() types.Identity { return k.Owner }
@@ -29,16 +30,21 @@ func (k *AddrKey) label() string          { return types.LabelAddrKey }
 func (k *AddrKey) describe() string       { return "address key of " + k.Owner.ShortString() }
 func (k *AddrKey) unsigned() any {
 	u := *k
-	u.Sig, u.MLDSA = types.Sig{}, nil
+	u.Sig, u.MLDSA, u.MLDSA87 = types.Sig{}, nil, nil
 	return &u
 }
-func (k *AddrKey) sigs() (*types.Sig, **types.PQSig) { return &k.Sig, &k.MLDSA }
+func (k *AddrKey) sigs() (*types.Sig, **types.PQSig, **types.PQSig) {
+	return &k.Sig, &k.MLDSA, &k.MLDSA87
+}
 
 // Sign fills in the signature, by the owner's identity key.
 func (k *AddrKey) Sign(priv types.PrivateIdentity) error { return sign(k, priv) }
 
-// SignPQ is [AddrKey.Sign], adding the ML-DSA signature members require.
-func (k *AddrKey) SignPQ(priv types.PrivateIdentity) error { return signPQ(k, priv) }
+// SignPQ is [AddrKey.Sign], adding the ML-DSA signatures members of a network
+// at schema v require.
+func (k *AddrKey) SignPQ(priv types.PrivateIdentity, v types.SchemaVersion) error {
+	return signPQ(k, priv, v)
+}
 
 // VerifyPQ checks the record's ML-DSA signature against key, the signing
 // key the log names for its owner.
@@ -52,17 +58,17 @@ func (k *AddrKey) StaticValidate() error {
 	if err := k.Owner.Validate(); err != nil {
 		return fmt.Errorf("gossip: address key: %w", err)
 	}
-	if len(k.Wraps) > types.MaxNodes {
+	if len(k.Wraps) > types.MaxNodesBelow87 {
 		return fmt.Errorf("gossip: address key of %v has %d wraps, over the %d limit",
-			k.Owner.ShortString(), len(k.Wraps), types.MaxNodes)
+			k.Owner.ShortString(), len(k.Wraps), types.MaxNodesBelow87)
 	}
 	for _, w := range k.Wraps {
 		if len(w) != addrkey.WrapSize {
 			return fmt.Errorf("gossip: address key of %v has a wrap of %d bytes", k.Owner.ShortString(), len(w))
 		}
 	}
-	if k.MLDSA != nil && k.MLDSA.IsZero() {
-		return fmt.Errorf("gossip: address key of %v carries a zero ML-DSA signature", k.Owner.ShortString())
+	if err := types.ValidateMsgSigs(k.MLDSA, k.MLDSA87); err != nil {
+		return fmt.Errorf("gossip: address key of %v %w", k.Owner.ShortString(), err)
 	}
 	return nil
 }

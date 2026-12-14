@@ -131,9 +131,7 @@ since only UDP crosses; without a `port`, pings to IPv6 groups do too, as
 does not pass. The rule also passes the answers a destination
 sends straight back to a group datagram, as SSDP sends them. The local
 unicast copy for automatically copied or selected IPv4 groups needs ordinary UDP access to its
-port as well. Rules that
-pass multicast need the network's schema 22, which
-[juist log upgrade]({{< relref "docs/updating" >}}) raises.
+port as well.
 
 A test starts with `test pass` or `test block`. It checks a connection from
 one device to one destination: a device, `internet via` one exit node, an

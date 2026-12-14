@@ -38,7 +38,7 @@ func newNetwork(t *testing.T) *network {
 	n.admin = admin
 	secret := sha256.Sum256([]byte("disablement"))
 	genesis, err := log.Genesis("store-net", 1,
-		[]types.AdminKey{{Public: admin.Public(), Signing: new(admin.SigningKey()), Endorsement: admin.Endorsement(), Votes: 1}},
+		[]types.AdminKey{{Public: admin.Public(), Signing: new(admin.SigningKey87()), Endorsement: admin.Endorsement(types.CurrentSchema), Votes: 1}},
 		[]types.Hash{types.DisablementCommit(secret[:])}, nil, n.sealer())
 	if err != nil {
 		t.Fatalf("building genesis: %v", err)
@@ -56,8 +56,8 @@ func newNetwork(t *testing.T) *network {
 }
 
 func (n *network) sealer() log.Sealer {
-	return func(epoch uint64, members []types.NodeRecord) (*types.EpochRecord, error) {
-		_, rec, err := secrets.NewEpoch(epoch, members)
+	return func(epoch uint64, suite types.EpochSuite, members []types.NodeRecord) (*types.EpochRecord, error) {
+		_, rec, err := secrets.NewEpoch(epoch, suite, members)
 		return rec, err
 	}
 }
@@ -86,8 +86,8 @@ func (n *network) addNode(name string) types.NodeRecord {
 		n.t.Fatalf("public keys: %v", err)
 	}
 	wg := sha256.Sum256([]byte(name))
-	key := id.SigningKey()
-	rec := types.NodeRecord{Identity: id.Public(), Name: name, X25519: x, MLKEM: m, Signing: &key}
+	key := id.SigningKey87()
+	rec := types.NodeRecord{Identity: id.Public(), Name: name, X25519: x, MLKEM: m, Signing: &key, Hybrid: new(keys.Hybrid())}
 	copy(rec.WireGuard[:], wg[:])
 
 	aum, err := n.auth.Builder().AddNode(rec, n.sealer())
@@ -537,8 +537,8 @@ func TestStagingFollowsNoLink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := id.SigningKey()
-	rec := types.NodeRecord{Identity: id.Public(), Name: "alpha", X25519: x, MLKEM: m, Signing: &key}
+	key := id.SigningKey87()
+	rec := types.NodeRecord{Identity: id.Public(), Name: "alpha", X25519: x, MLKEM: m, Signing: &key, Hybrid: new(keys.Hybrid())}
 	rec.WireGuard[0] = 1
 	aum, err := n.auth.Builder().AddNode(rec, n.sealer())
 	if err != nil {

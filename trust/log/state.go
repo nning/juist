@@ -19,13 +19,13 @@ type State struct {
 	epoch       uint64
 	epochCommit types.Hash
 	schema      types.SchemaVersion
-	vouchers    uint32 // zero reads as one
-	v4Prefix    *netip.Prefix
-	v4Retiring  *types.RetiringRanges
+	vouchers    uint32                // zero reads as one
+	v4Prefix    *netip.Prefix         // replaced, never mutated
+	v4Retiring  *types.RetiringRanges // replaced, never mutated
 	domain      string
 	publicDERP  types.PublicDERP
 	policy      *types.Policy // replaced, never mutated
-	disablement []types.Hash
+	disablement []types.Hash  // never mutated after genesis
 	admins      map[types.Identity]types.AdminKey
 	nodes       map[types.Identity]*types.NodeRecord
 	wraps       map[types.Identity][]byte
@@ -46,9 +46,6 @@ func (s *State) Quorum() uint32 { return s.quorum }
 
 // Epoch returns the current group-secret epoch.
 func (s *State) Epoch() uint64 { return s.epoch }
-
-// EpochCommit returns the commitment to the current epoch's group secret.
-func (s *State) EpochCommit() types.Hash { return s.epochCommit }
 
 // Domain returns the network's public domain, or "" for none.
 func (s *State) Domain() string { return s.domain }
@@ -283,6 +280,7 @@ func (s *State) EpochRecord() *types.EpochRecord {
 		Epoch:  s.epoch,
 		Commit: s.epochCommit,
 		Wraps:  make([]types.EpochWrap, 0, len(s.wraps)),
+		Suite:  types.SuiteAt(s.schema),
 	}
 	for _, id := range sortedIdentities(s.wraps) {
 		rec.Wraps = append(rec.Wraps, types.EpochWrap{
@@ -306,17 +304,16 @@ func (s *State) Snapshot() *types.Snapshot {
 		Admins:      s.Admins(),
 		Nodes:       s.Nodes(),
 		EpochWraps:  s.EpochRecord().Wraps,
+		EpochSuite:  types.SuiteAt(s.schema),
 		Schema:      s.schema,
 		Vouchers:    s.vouchers,
 		Domain:      s.domain,
 	}
 	if s.publicDERP != (types.PublicDERP{}) {
-		p := s.publicDERP
-		snap.PublicDERP = &p
+		snap.PublicDERP = new(s.publicDERP)
 	}
 	if s.v4Prefix != nil {
-		p := *s.v4Prefix
-		snap.V4Prefix = &p
+		snap.V4Prefix = new(*s.v4Prefix)
 	}
 	if s.v4Retiring != nil {
 		r := types.RetiringRanges{Prefixes: slices.Clone(s.v4Retiring.Prefixes), Until: s.v4Retiring.Until}
@@ -351,8 +348,7 @@ func stateFromSnapshot(snap *types.Snapshot, head types.Hash) (*State, error) {
 		wraps:       make(map[types.Identity][]byte, len(snap.EpochWraps)),
 	}
 	if snap.V4Prefix != nil {
-		p := *snap.V4Prefix
-		s.v4Prefix = &p
+		s.v4Prefix = new(*snap.V4Prefix)
 	}
 	if snap.V4Retiring != nil {
 		r := types.RetiringRanges{Prefixes: slices.Clone(snap.V4Retiring.Prefixes), Until: snap.V4Retiring.Until}

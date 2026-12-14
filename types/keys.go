@@ -5,10 +5,10 @@ import (
 	"crypto/ed25519"
 	"crypto/mldsa"
 	"crypto/rand"
-	"crypto/subtle"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"filippo.io/edwards25519"
@@ -62,6 +62,15 @@ type Signature struct {
 	// PQ is the ML-DSA signature. Keys 2 and 4 are retired (pre-schema-18
 	// Ed25519 signature, schema-18 signing key).
 	PQ *PQSig `cbor:"3,keyasint"`
+
+	// Key, Hybrid and Endorsement are, on a [KindCutOver] alone, the
+	// signer's new keys, PQ being by Key: an admin key's [MemberKeys].
+	// KeyEndorsement is its identity's endorsement of Key, which
+	// [AdminKey.Endorsement] then holds.
+	Key            *SigningKey `cbor:"5,keyasint,omitempty"`
+	Hybrid         *HybridKey  `cbor:"6,keyasint,omitempty"`
+	Endorsement    *PQSig      `cbor:"7,keyasint,omitempty"`
+	KeyEndorsement *Sig        `cbor:"8,keyasint,omitempty"`
 }
 
 func (s *Signature) validate() error {
@@ -70,16 +79,32 @@ func (s *Signature) validate() error {
 		return errors.New("carries no signature")
 	case s.PQ.IsZero():
 		return errors.New("is zero")
+	case (s.Key == nil) != (s.Hybrid == nil) || (s.Key == nil) != (s.Endorsement == nil) ||
+		(s.Key == nil) != (s.KeyEndorsement == nil):
+		return errors.New("carries part of its new keys")
+	}
+	if k := s.NewKeys(); k != nil {
+		return k.Validate()
 	}
 	return nil
 }
 
+// NewKeys returns the signer's new keys a cut-over's signature carries, or
+// nil.
+func (s *Signature) NewKeys() *MemberKeys {
+	if s.Key == nil || s.Hybrid == nil || s.Endorsement == nil {
+		return nil
+	}
+	return &MemberKeys{Identity: s.KeyID, Signing: *s.Key, Hybrid: *s.Hybrid, Endorsement: *s.Endorsement}
+}
+
 func (s *Signature) clone() *Signature {
 	out := *s
-	if s.PQ != nil {
-		pq := *s.PQ
-		out.PQ = &pq
-	}
+	out.PQ = clonePtr(s.PQ)
+	out.Key = clonePtr(s.Key)
+	out.Hybrid = clonePtr(s.Hybrid)
+	out.Endorsement = clonePtr(s.Endorsement)
+	out.KeyEndorsement = clonePtr(s.KeyEndorsement)
 	return &out
 }
 
@@ -190,7 +215,8 @@ func (s *Sig) UnmarshalBinary(b []byte) error {
 // reach the daemon; hold one only for a signing operation.
 type PrivateIdentity struct {
 	priv ed25519.PrivateKey
-	pq   *mldsa.PrivateKey // derived from priv's seed
+	pq   *mldsa.PrivateKey // ML-DSA-44, derived from priv's seed
+	pq87 *mldsa.PrivateKey // ML-DSA-87, likewise
 }
 
 func GenerateIdentity() (PrivateIdentity, error) {
@@ -206,11 +232,15 @@ func NewPrivateIdentity(seed []byte) (PrivateIdentity, error) {
 	if len(seed) != SeedSize {
 		return PrivateIdentity{}, fmt.Errorf("types: identity seed is %d bytes, want %d", len(seed), SeedSize)
 	}
-	pq, err := signingKeyFromSeed(seed)
+	pq, err := signingKeyFromSeed(seed, LabelSigningSeed, mldsa.MLDSA44())
 	if err != nil {
 		return PrivateIdentity{}, fmt.Errorf("types: deriving the signing key: %w", err)
 	}
-	return PrivateIdentity{priv: ed25519.NewKeyFromSeed(seed), pq: pq}, nil
+	pq87, err := signingKeyFromSeed(seed, LabelSigningSeed87, mldsa.MLDSA87())
+	if err != nil {
+		return PrivateIdentity{}, fmt.Errorf("types: deriving the signing key: %w", err)
+	}
+	return PrivateIdentity{priv: ed25519.NewKeyFromSeed(seed), pq: pq, pq87: pq87}, nil
 }
 
 func (p PrivateIdentity) IsZero() bool { return p.priv == nil }
@@ -241,18 +271,14 @@ func (p PrivateIdentity) Sign(msg []byte) (Sig, error) {
 	return out, nil
 }
 
-// Equal reports whether p and other hold the same key, in constant time.
-func (p PrivateIdentity) Equal(other PrivateIdentity) bool {
-	if p.priv == nil || other.priv == nil {
-		return p.priv == nil && other.priv == nil
-	}
-	return subtle.ConstantTimeCompare(p.priv, other.priv) == 1
-}
+func cloneArray(b []byte) ([]byte, error) { return slices.Clone(b), nil }
 
-func cloneArray(b []byte) ([]byte, error) {
-	out := make([]byte, len(b))
-	copy(out, b)
-	return out, nil
+// clonePtr returns a pointer to a copy of *p, or nil for nil.
+func clonePtr[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	return new(*p)
 }
 
 // unmarshalKeyText decodes prefix + unpadded base64url into exactly dst.

@@ -78,7 +78,7 @@ func TestARecordsFrameCarriesWhatIsNewerThanSeen(t *testing.T) {
 		t.Fatal(err)
 	}
 	lease := types.Lease{Network: types.Hash{1}, Head: types.Hash{2}, Issued: 100}
-	if err := lease.Sign(signer); err != nil {
+	if err := lease.Sign(signer, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := lease.Encode()

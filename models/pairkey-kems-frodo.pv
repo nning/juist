@@ -1,0 +1,18 @@
+(* Past the cut-over, an attacker that breaks FrodoKEM: ML-KEM's secrets keep the key. Run with -lib pairkey; the
+   rest of the attacker is in pairkey.pvl. It forges no signature during the
+   exchange; one that also did would learn the key. *)
+
+reduc forall e: bitstring, r: bitstring; breakFrodo(frodoCT(e, r)) = frodoSS(e, r).
+
+free network: bitstring.
+free seed: bitstring.
+free wgL: bitstring.
+free wgF: bitstring.
+
+query g: bitstring, e: bitstring, k: bitstring; event(LeaderTakesUp(wgL, wgF, g, e, k)) && attacker(k).
+
+process
+  new skL: bitstring; new dkL: bitstring; new skF: bitstring; new dkF: bitstring;
+  out(c, (pk(skL), ek(dkL), pk(skF), ek(dkF)));
+  (!KEMsLeader(network, seed, skL, wgL, dkL, pk(skF), wgF, ek(dkF)))
+  | (!KEMsFollower(network, seed, skF, wgF, dkF, pk(skL), wgL, ek(dkL)))

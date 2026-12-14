@@ -158,8 +158,8 @@ the admin: **Relay**, **Voucher** and **Exit node**, and **Remove from the
 network**. A phone, this one or another, is offered only **Voucher**, and
 only where a computer is in the network: phones alone rest too often to
 vouch for anything, and none relays or carries the internet for others.
-juist knows another phone by what it announces, once the network runs
-schema 20 or later; a device it has not heard from yet counts as a computer. A change that needs other
+juist knows another phone by what it announces; a device it has not heard
+from yet counts as a computer. A change that needs other
 admins' votes is signed and waits for them, and the app says so. Taking
 the network's last voucher, which leaves freshness unchecked, asks first.
 

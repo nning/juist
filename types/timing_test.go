@@ -20,7 +20,6 @@ var secretCompares = []struct{ file, fn, expr string }{
 	{"trust/enroll/session.go", "Join", "keys.confirmHost"},
 	{"internal/pairkey/pair.go", "takeAsLeader", "check(k, roleFollower)"},
 	{"internal/pairkey/pair.go", "takeAsFollower", "check(o.Key, roleLeader)"},
-	{"types/keys.go", "Equal", "p.priv"},
 	{"trust/secrets/secrets.go", "Equal", "s[:]"},
 }
 

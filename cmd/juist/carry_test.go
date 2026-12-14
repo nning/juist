@@ -118,7 +118,7 @@ func TestCopiesFromTwoKeysAreOneChange(t *testing.T) {
 		if err := aum.Sign(signer); err != nil {
 			t.Fatal(err)
 		}
-		w, err := waiting.Seal(state.GenesisHash(), &aum, state.Admins(), state.SigningKey, signer, b.Public(),
+		w, err := waiting.Seal(state.GenesisHash(), types.CurrentSchema, &aum, state.Admins(), state.SigningKey, signer, b.Public(),
 			time.Now(), time.Hour)
 		if err != nil {
 			t.Fatal(err)
@@ -243,7 +243,7 @@ func TestAnAdminGivesItsEncryptionKeyOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	genesis, err := log.Genesis("home", 1, []types.AdminKey{{Public: alice.Public(), Signing: new(alice.SigningKey()), Endorsement: alice.Endorsement(), Votes: 1, Holder: "alice"}},
+	genesis, err := log.Genesis("home", 1, []types.AdminKey{{Public: alice.Public(), Signing: new(alice.SigningKey87()), Endorsement: alice.Endorsement(types.CurrentSchema), Votes: 1, Holder: "alice"}},
 		[]types.Hash{{1}}, nil, sealer())
 	if err != nil {
 		t.Fatal(err)

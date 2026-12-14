@@ -2039,39 +2039,169 @@ and attacks only improve. The Cryptography Incident Review Group
 (cirg.org, statement 1) asks for the highest level each application can
 support, and for hybrids of different mathematical foundations.
 
-- **Signatures at ML-DSA-87**, by a one-time cut-over as M17's. Keys stay
-  32-byte seeds derived from the Ed25519 seed, under a new label. Public
-  keys grow from 1312 to 2592 bytes and signatures from 2420 to 4627, so a
-  lease's 4 KiB, a catch-up message's 8 KiB and a checkpoint at `MaxNodes`
-  are worked out again. Open: whether the sizes stop at ML-DSA-65.
-- **KEMs at ML-KEM-1024:** pair keys, enrollment, and the group secret as a
-  new `EpochSuite`, `MLKEM1024P384` from `crypto/hpke`, which keeps a
-  hybrid. A member's wrap per epoch grows from 1168 to about 1700 bytes;
-  `MaxNodes` is checked against the record and frame limits.
-- **A second KEM in the pair key.** The preshared key is derived from
-  ML-KEM-1024 and a KEM of another foundation, so that it holds while either
-  does (Jason A. Donenfeld on the WireGuard list, 2026-12-02: several
-  exchanges combined into the preshared key). Candidates: FrodoKEM-976
-  (unstructured lattices, which BSI and ANSSI prefer; keys and ciphertexts
-  about 15.6 KB each) or HQC (code-based, chosen by NIST in 2025 beside
-  ML-KEM); Classic
-  McEliece's public keys of 255 KiB and more do not fit a message. Neither
-  is in Go's standard library, so the choice brings a dependency into the
-  audit scope. The pair key's models in `models/` gain an attacker who
-  breaks one of the two. Open: which KEM, the message limit
-  (`pairkey.MaxMsgSize`), and whether enrollment takes it too.
+Planned in full on 2026-12-09. The rules it follows: ML-DSA-87 and
+ML-KEM-1024 from the standard library, the group secret's hybrid kept,
+and a second KEM of another foundation beside ML-KEM in the pair key.
+The cut-over is M17's: ML-DSA-44, still sound, introduces the new keys,
+then stops counting.
+
+- **Decided:**
+  - **ML-DSA-87, not 65.** CIRG asks for the highest level, and 65 does
+    not keep a checkpoint at 512 members within `MaxRecordSize` either.
+    Public keys grow from 1312 to 2592 bytes, signatures from 2420 to
+    4627.
+  - **Two schemas, one cut-over.** Schema 27 is a plain
+    `KindSchemaUpgrade`: its members announce their new keys. Schema 28 is
+    reached by one record alone, a new kind, which takes every member's
+    and every admin key's new keys and bumps the epoch under the new
+    suite. Past it every record and message is signed by ML-DSA-87 alone
+    and an ML-DSA-44 signature is refused; below it the reverse. A new
+    network starts at 28. `juist log upgrade` raises 26 to 27 as today,
+    and 27 to 28 once every member has announced its keys and every admin
+    key signs; it names who is missing.
+  - **The new keys, derived from the seeds already held.** A device's and
+    an admin's ML-DSA-87 seed is HKDF of its Ed25519 seed under a new
+    label; a device's and an admin's recipient key, an `MLKEM1024P384`
+    HPKE key, is HKDF of its current recipient seed, so `node.keys`, admin
+    key files and M12's backups cover them with no new copy.
+  - **Where a key enters.** A member's new keys come in its announcement,
+    endorsed by its ML-DSA-44 key, which the log names and which is sound
+    when the record is written; the cut-over record carries keys and
+    endorsements. An admin key's come in its own signature on the record,
+    by the new key and endorsed the same way, so every admin key signs it,
+    not a quorum alone. An admin key that has a recipient key takes the
+    new one from its signature. Past the cut-over a key enters as today:
+    in its holder's own signature, or a join request signed by it; a join
+    request names both signing keys and the recipient key, and the words
+    compared at enrollment cover them.
+  - **History below the cut-over stays ML-DSA-44.** A device that has
+    adopted the cut-over takes no record that does not descend from it,
+    and for those still behind, a branch that reaches it beats one that
+    does not, before every other rule of fork choice, as at M17's; a
+    branch it beats that withdraws authority the winner stands by raises
+    the fork alarm, as rule 1 would.
+  - **Recipient keys and the group secret.** Past the cut-over, epoch
+    wraps, catch-up messages and what is sealed to an admin or a peer use
+    `MLKEM1024P384` from `crypto/hpke` (`EpochSuite`
+    `SuiteHybridP384MLKEM1024`), sealing to the node record's new
+    `Hybrid` key; its X25519 key stays for the address keys, and its
+    ML-KEM-768 key beside it. A wrap grows from 1168 to 1713 bytes.
+  - **Signatures across the cut-over.** From schema 27 a catch-up, a
+    lease, a pair-key message and a waiting change carry an ML-DSA-87
+    signature beside the ML-DSA-44 one, so that a device on either side of
+    the cut-over checks the one its log names. An announcement and an
+    address key carry the one their author's log names alone; one from
+    across the cut-over is a hint until the receiver crosses. A records
+    frame's announcements fill a budget of bytes, the rest following in
+    the next round.
+  - **The pair key, from three secrets.** The leader seals to the
+    follower's recipient key (an HPKE exporter secret, so P-384 and
+    ML-KEM-1024), and draws for the generation an ML-KEM-1024 key and a
+    FrodoKEM-976-SHAKE key, both forgotten, to which the follower
+    encapsulates. The preshared key is HKDF over the three secrets with
+    the group key as salt and the transcript in its info, under a new
+    label, so it holds while ML-KEM or FrodoKEM does. A pair moves to the
+    new exchange once the network is past the cut-over; a generation of
+    the older one is replaced as one without an ephemeral key is today.
+    An offer takes about 26 KiB, an answer 24 KiB, both signatures
+    included, sent only while a generation is pending.
+  - **FrodoKEM-976-SHAKE, the standard variant** (with salt, ISO's draft
+    and the FrodoKEM team's reference), written in juist from the
+    specification, checked against the reference's KATs and fuzzed;
+    constant-time where it handles secrets. AES's variant would be faster with AES-NI, SHAKE's needs only
+    `crypto/sha3`. It enters the audit scope.
+  - **Enrollment** takes ML-KEM-1024 inside the SPAKE2 channel and no
+    second KEM, so whoever breaks ML-KEM-1024 reads a recorded enrollment,
+    which weakness 13 says. Its protocol version rises to 4, without a
+    fallback to 3.
+  - **Sizes.** From schema 27 `MaxNodes` is 256, and the upgrade to it is
+    refused while a network has more members, naming the count: at 512 a
+    checkpoint at the caps would take about 4.8 MiB of 4, and a frame of
+    doubly signed announcements more than 8. `MaxRecordSize`
+    and `MaxFrameSize` stay; a lease may take 8 KiB, a catch-up message
+    12 KiB, a pair-key message `pairkey.MaxMsgSize`, and a test encodes
+    each at its caps, a records frame among them.
+  - **Models.** The pair key's ProVerif models gain an attacker who breaks
+    ML-KEM and one who breaks FrodoKEM, each keeping the key secret, and
+    one who breaks both, who must learn it; `models/expected` holds them.
+    The exchange's states do not change, so its TLA+ model and traces
+    stay. The log's TLA+ model (`models/log/Log.tla`) gains the cut-over
+    and fork choice's rule 0, with traces the code replays, and a ProVerif
+    model shows that only keys their holders endorsed enter at the
+    cut-over, a member's in its announcement and an admin key's in its
+    signature.
+  - **Schemas 25 on, in place** (decided on 2026-12-10). `MinSchema`
+    rises to 25: a network at 25 (the public 0.32) or 26 moves to 28 in
+    place, one below 25 is created anew. The branches for schemas below
+    25 go.
+  - **The core's budget is 9 200 lines during M37** (decided on
+    2026-12-10): the transition holds two key generations side by side,
+    and shrinking the core without losing readability pays for about 370
+    of the 550 lines it grew. Removing the schemas below 25 and that
+    shrinking come in M37, and the budget is then lowered to what the
+    core measures: 8 867 lines.
+  - **When a change was written** (decided on 2026-12-11, as `juist log`
+    shows no times). From schema 28 a record may carry the time its
+    author's CLI wrote it, signed with it, and juistd keeps, unsigned and
+    its own, the time it took each record in; `juist log` and `juist log
+    show` print both, the first as the author's word. Not from 27: every
+    build that reads 27 has a strict decoder without the field. Dev builds
+    of 28 from before it cannot read it either; none was released, and a
+    network on them updates every device before its cut-over. The log stays time-free: nothing that
+    applies a record, chooses a fork, compacts or alarms reads either, so
+    a wrong clock or a lying author changes no state. The field is in the
+    SigHash, so an author can choose among hashes by the time, as by other
+    content already. It comes after the schemas below 25 go and the core
+    shrinks, within the budget.
+- **Not changed:** juist's own TLS keeps X25519MLKEM768, since a relay is
+  trusted for liveness alone and what it carries is WireGuard under the
+  pair key; enrollment's SPAKE2; the DHT's item key, WireGuard's static
+  keys and the APK, as weakness 13 says.
+- **Open:** whether the schemas below 28 go in a milestone of their own
+  before the audit, as M18 followed M17.
 - **Exit criteria:** (1) the schema raised, and in `make interop` a network
   on the previous release cut over with no member left behind; tests pin
   ML-DSA-87, ML-KEM-1024 and the group secret's suite as
-  `TestCiphersuiteIsTheIntendedOne` does today; (2) a test shows the
-  preshared key changes with each KEM's shared secret alone, and the pair
-  key's models hold against an attacker who breaks either KEM, in
-  `models/expected`; (3) a checkpoint at `MaxNodes`, a lease and a catch-up
-  message at their largest encode within their limits; (4) weaknesses 11 to
-  13, the trust
-  layer notes and the handbook's post-quantum page, English and German, say
-  the levels and the second KEM, and the Android app for the new schema is
-  released.
+  `TestCiphersuiteIsTheIntendedOne` does today; (2) FrodoKEM-976 passes
+  the reference's KATs, a test shows the preshared key changes with each
+  KEM's shared secret alone, and the pair key's models hold against an
+  attacker who breaks either KEM, in `models/expected`, as do the log
+  model with the cut-over and the model of how the new keys enter; (3) a checkpoint at `MaxNodes`, a lease, a catch-up
+  and a pair-key message and a records frame at their largest encode
+  within their limits; (4) weaknesses 11 to 13, the trust layer notes and
+  the handbook's post-quantum page, English and German, say the levels and
+  the second KEM, and the Android app for the new schema is released;
+  (5) `juist log` shows when a change was written and taken in, and a test
+  shows that neither time changes the state a log resolves to.
+
+**Done on 2026-12-14.** A network moves from 26 to 28 in place: `juist log
+upgrade` raises it to 27, where its members announce ML-DSA-87 keys and a
+hybrid recipient key of ML-KEM-1024 and P-384, endorsed by their old keys,
+then cuts over once every member has and every admin key signed with its
+own; `juist health` names the devices it still waits for. Past the cut-over
+every signature is ML-DSA-87's, the group secret MLKEM1024-P384's, and a
+pair key takes three secrets, ML-KEM-1024's and FrodoKEM-976's beside the
+seal to the follower's recipient key; enrollment takes ML-KEM-1024 at
+protocol 4. `MaxNodes` is 256 from 27 on. `MinSchema` is 25 and every
+branch below it gone; the core shrank readably to 8 867 lines, now its
+budget, the audit scope measuring 31 252. A record may carry the time its
+author wrote it from 28 on, and `juist log` shows it and the time this
+device took it in; no rule reads either. The pair key's ProVerif models
+hold against an attacker breaking either KEM, the log's TLA+ model has the
+cut-over and rule 0 with traces the code replays, and `models/newkeys.pv`
+shows how the new keys enter. In the lab a network on the previous release
+upgrades and cuts over, lx and fb approving it between them. Reviewed in
+two rounds, each followed by a follow-up that confirmed nothing: the first
+3 high (rule 0 letting a removed admin key that was a quorum alone cut
+over alone; a second admin key unable to approve a cut-over; an approval
+without the log signing at 28) and 4 medium, the closing one over the
+whole milestone 1 medium (FreeBSD's local_unbound taken for juistd's own
+upstream on a host without DHCP). Validated by `make ci-vm` at M37,
+every stage passing, Go 1.27.5 among them for GO-2026-7052. The limits
+said: a network whose admin keys stay off its devices cannot cut over;
+on FreeBSD with local_unbound and no DHCP the earlier resolvers must be
+written into `/etc/resolv.conf.bak`; dev builds of 28 from before the
+time of writing cannot read a record carrying one.
 
 ## M38 — An audit by a second model → v1
 

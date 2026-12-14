@@ -1,6 +1,7 @@
 package types
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -57,7 +58,7 @@ type PolicyRule struct {
 	To       PolicyRefs  `cbor:"2,keyasint"`
 	Ports    []PortRange `cbor:"3,keyasint,omitempty"`
 	Services []string    `cbor:"4,keyasint,omitempty"`
-	// Multicast passes group datagrams alone, by UDP Ports; [SchemaMulticast].
+	// Multicast passes group datagrams alone, by UDP Ports.
 	Multicast bool `cbor:"5,keyasint,omitempty"`
 }
 
@@ -289,17 +290,6 @@ func (r *PolicyRefs) Empty() bool {
 	return !r.Any && len(r.Nodes) == 0 && len(r.Tables) == 0 && !r.Internet && len(r.Prefixes) == 0 && len(r.Names) == 0
 }
 
-// PassesMulticast reports whether a rule of p passes multicast.
-func (p *Policy) PassesMulticast() bool {
-	return slices.ContainsFunc(p.Rules, func(r PolicyRule) bool { return r.Multicast })
-}
-
-// NamesNames reports whether a rule or a test of p names a published name.
-func (p *Policy) NamesNames() bool {
-	return slices.ContainsFunc(p.Rules, func(r PolicyRule) bool { return len(r.To.Names) > 0 }) ||
-		slices.ContainsFunc(p.Tests, func(t PolicyTest) bool { return len(t.To.Names) > 0 })
-}
-
 func (t *PolicyTest) validate() error {
 	to := t.To
 	switch {
@@ -355,13 +345,7 @@ func validatePorts(ports []PortRange) error {
 
 // ComparePorts orders port ranges by protocol, then first and last port.
 func ComparePorts(a, b PortRange) int {
-	if a.Proto != b.Proto {
-		return int(a.Proto) - int(b.Proto)
-	}
-	if a.First != b.First {
-		return int(a.First) - int(b.First)
-	}
-	return int(a.Last) - int(b.Last)
+	return cmp.Or(cmp.Compare(a.Proto, b.Proto), cmp.Compare(a.First, b.First), cmp.Compare(a.Last, b.Last))
 }
 
 // ValidatePolicyName checks the name of a table or service.
@@ -382,8 +366,8 @@ func ValidatePolicyName(s string) error {
 }
 
 func validateIdentitySet(ids []Identity) error {
-	if len(ids) > MaxNodes {
-		return fmt.Errorf("%d members, over the %d limit", len(ids), MaxNodes)
+	if len(ids) > MaxNodesBelow87 {
+		return fmt.Errorf("%d members, over the %d limit", len(ids), MaxNodesBelow87)
 	}
 	for i := range ids {
 		if i > 0 && ids[i-1].Compare(ids[i]) >= 0 {

@@ -103,9 +103,6 @@ it parses and passes its tests.`}
 		return err
 	}
 	state := auth.State()
-	if err := needsPolicySchema(state); err != nil {
-		return err
-	}
 	was := ""
 	if cur := state.Policy(); cur != nil {
 		was = policy.Format(cur, policy.Names(state))
@@ -388,15 +385,9 @@ const maxPolicyText = 4 << 20
 
 // parsePolicy reads src, called name, naming devices as state does.
 func parsePolicy(state *log.State, src, name string) (*types.Policy, error) {
-	if err := needsPolicySchema(state); err != nil {
-		return nil, err
-	}
 	p, err := policy.Parse(src, policy.Members(state))
 	if err != nil {
 		return nil, lineError(name, err)
-	}
-	if err := multicastSchema(p, state.Schema()); err != nil {
-		return nil, err
 	}
 	if p.Empty() {
 		return nil, fmt.Errorf("%s holds no policy\nhint: to withdraw the policy: juist policy off", name)
@@ -430,19 +421,6 @@ func (a *app) readPolicy(state *log.State, src, name string) (*types.Policy, err
 		return nil, fmt.Errorf("%s fails %s", name, count(len(failed), "test"))
 	}
 	return p, nil
-}
-
-// multicastSchema refuses a policy passing multicast where the network's
-// schema predates it, saying how to raise it.
-func multicastSchema(p *types.Policy, at types.SchemaVersion) error {
-	if p.PassesMulticast() && at < types.SchemaMulticast {
-		return needsUpgrade("pass multicast")
-	}
-	return nil
-}
-
-func needsPolicySchema(state *log.State) error {
-	return nil
 }
 
 // lineError says err as FILE:LINE: where it is about a line.

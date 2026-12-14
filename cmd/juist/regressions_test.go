@@ -37,7 +37,8 @@ func testNode(t *testing.T, name string) types.NodeRecord {
 	if _, err := rand.Read(wg[:]); err != nil {
 		t.Fatal(err)
 	}
-	return types.NodeRecord{Identity: id.Public(), Name: name, WireGuard: wg, X25519: x, MLKEM: m, Signing: new(id.SigningKey())}
+	return types.NodeRecord{Identity: id.Public(), Name: name, WireGuard: wg, X25519: x, MLKEM: m, Signing: new(id.SigningKey87()),
+		Hybrid: new(priv.Hybrid())}
 }
 
 // Whatever sequence of admissions, removals, moves and renumberings a network
@@ -55,7 +56,7 @@ func TestAllocationsTheLogAccepts(t *testing.T) {
 			first := testNode(t, "n0")
 			v4 := netip.MustParseAddr("198.18.0.1")
 			first.V4 = &v4
-			g, err := log.Genesis("net", 1, []types.AdminKey{{Public: admin.Public(), Signing: new(admin.SigningKey()), Endorsement: admin.Endorsement(), Votes: 1, Name: "a", Holder: "a"}},
+			g, err := log.Genesis("net", 1, []types.AdminKey{{Public: admin.Public(), Signing: new(admin.SigningKey87()), Endorsement: admin.Endorsement(types.CurrentSchema), Votes: 1, Name: "a", Holder: "a"}},
 				[]types.Hash{{1}}, []types.NodeRecord{first}, sealer())
 			if err != nil {
 				t.Fatal(err)
@@ -231,26 +232,6 @@ func TestARenumberingApprovedLateSaysHowMuchIsLeft(t *testing.T) {
 		"BUT only 24h of that is left", "--for")
 }
 
-// Below schema 25, an old address past its deadline still blocks until the
-// renumbering is finished, which the refusal says; finishing warns of nothing
-// that stopped.
-func TestAnOldAddressPastItsDeadline(t *testing.T) {
-	t.Parallel()
-	c := newCLI(t)
-	c.genesisSchema = types.SchemaTakeRetired - 1
-	c.mustRun("create", "home", "--device", "laptop")
-	enrollDevice(t, c, "phone")
-	c.mustRun("network", "renumber", "phone", "198.18.4.9", "--for", "1s", "--yes")
-	advance(t, 2*time.Second)
-	if _, err := c.run("network", "renumber", "laptop", "198.18.4.2", "--yes"); err == nil ||
-		!strings.Contains(err.Error(), "--finish") {
-		t.Errorf("moving onto an old address past its deadline: %v, want the way to free it", err)
-	}
-	if out := c.mustRun("network", "renumber", "--finish", "--yes"); strings.Contains(out, "will no longer reach") {
-		t.Errorf("finishing warns of an address that stopped working already:\n%s", out)
-	}
-}
-
 // Moving a device back to the address it is retiring loses nothing, and is
 // not warned of.
 func TestMovingBackIsNoLoss(t *testing.T) {
@@ -274,7 +255,7 @@ func TestAMemberIn100_64IsRefused(t *testing.T) {
 	}
 	n := testNode(t, "old")
 	n.V4 = new(netip.MustParseAddr("100.64.0.1"))
-	g, err := log.Genesis("net", 1, []types.AdminKey{{Public: admin.Public(), Signing: new(admin.SigningKey()), Endorsement: admin.Endorsement(), Votes: 1, Name: "a", Holder: "a"}},
+	g, err := log.Genesis("net", 1, []types.AdminKey{{Public: admin.Public(), Signing: new(admin.SigningKey87()), Endorsement: admin.Endorsement(types.CurrentSchema), Votes: 1, Name: "a", Holder: "a"}},
 		[]types.Hash{{1}}, []types.NodeRecord{n}, sealer())
 	if err == nil {
 		if err = g.Sign(admin); err != nil {
@@ -350,7 +331,7 @@ func TestARangeFullByHistorySaysHowToGrow(t *testing.T) {
 	v4 := netip.MustParseAddr("10.7.0.1")
 	first.V4 = &v4
 	prefix := netip.MustParsePrefix("10.7.0.0/28")
-	g, err := log.Genesis("net", 1, []types.AdminKey{{Public: admin.Public(), Signing: new(admin.SigningKey()), Endorsement: admin.Endorsement(), Votes: 1, Name: "a", Holder: "a"}},
+	g, err := log.Genesis("net", 1, []types.AdminKey{{Public: admin.Public(), Signing: new(admin.SigningKey87()), Endorsement: admin.Endorsement(types.CurrentSchema), Votes: 1, Name: "a", Holder: "a"}},
 		[]types.Hash{{1}}, []types.NodeRecord{first}, sealer())
 	if err != nil {
 		t.Fatal(err)

@@ -229,7 +229,7 @@ func (c *Core) admit(ctx context.Context, n *network, req *enroll.JoinRequest, w
 	if !ok || !govern.SameKeys(cur, req) {
 		return "", nil, errors.New("log does not admit the device under the keys it asked with")
 	}
-	admission, err := enroll.SignAdmission(key, auth.State().GenesisHash(), auth.Head(), id)
+	admission, err := enroll.SignAdmission(key, auth.State().GenesisHash(), auth.State().Schema(), auth.Head(), id)
 	if err != nil {
 		return "", nil, err
 	}
@@ -249,13 +249,13 @@ func (n *network) addNode(ctx context.Context, auth *log.Authority, req *enroll.
 	if err != nil {
 		return withoutHint(err)
 	}
-	rec := req.NodeRecord(govern.UniqueName(state, govern.MemberName(req.Name)))
+	rec := req.NodeRecord(govern.UniqueName(state, govern.MemberName(req.Name)), state.Schema())
 	rec.V4 = &v4
 	aum, err := auth.Builder().AddNode(rec, govern.Sealer())
 	if err != nil {
 		return err
 	}
-	if err := aum.Sign(key); err != nil {
+	if err := govern.Sign(state, &aum, key, time.Now()); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {

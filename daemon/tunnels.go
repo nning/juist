@@ -360,7 +360,7 @@ func (d *Daemon) checkTunnels(wait time.Duration) []tunnelCheck {
 	}
 	keepAnswers(answers, out, tunnels, answered, at)
 	d.probes.answered = answers
-	d.probePairs(out, probed)
+	d.probePairs(out, probed, answered)
 	return out
 }
 

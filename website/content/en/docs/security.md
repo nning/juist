@@ -133,23 +133,26 @@ traffic recorded now could be decrypted then. juist protects against both:
   the rest of a packet too large for the path, whose first fragment it drops.
   Once they have synced and both confirmed a pair key, they reset the session
   onto that key, which can pause the tunnel for about five seconds and now and
-  then half a minute, and start carrying traffic: one encapsulates a secret to
-  the other's ML-KEM-768 key, the other to an ML-KEM-768 key drawn for this
-  exchange and forgotten once it is answered. This key is renewed with every
+  then half a minute, and start carrying traffic: one seals a secret to the
+  other's recipient key (ML-KEM-1024 with P-384) and draws an ML-KEM-1024
+  and a [FrodoKEM-976](https://frodokem.org/) key for this exchange alone,
+  forgotten once it is answered; the other encapsulates a secret to each.
+  The pair key takes all three, so it holds as long as either ML-KEM or
+  FrodoKEM does, which rest on different problems. This key is renewed with every
   change to the members, without interrupting the tunnel, and a device stolen
   later gives away its current and previous key alone. juist deletes older
   ones but does not overwrite them, so someone who reads the disk's free
   blocks, a snapshot, a backup or swap may still find one.
-- Group secrets are sealed with X25519 combined with ML-KEM-768.
+- Group secrets are sealed with ML-KEM-1024 combined with P-384.
 - Every change to the network, and every message devices sign for one
-  another, is signed with ML-DSA-44; Ed25519 alone is refused. The only
+  another, is signed with ML-DSA-87; Ed25519 alone is refused. The only
   exception are copies of a device's announcement from the DHT, a relay or
   the LAN, which say no more than where to reach the device.
 - Each device's and admin's ML-DSA key derives from the key it already has,
   so its backup covers it.
-- Joining agrees a key with ML-KEM-768 after the code or link is checked, so
+- Joining agrees a key with ML-KEM-1024 after the code or link is checked, so
   someone who records a join and later breaks elliptic curves or has a quantum
-  computer learns nothing from it.
+  computer learns nothing from it, unless they also break ML-KEM.
 - Relays and juist's other ends accept TLS 1.3 with X25519 and ML-KEM-768
   alone, and devices that reach only HTTPS require it. Connections
   through the ingress agree their key that way wherever the other end offers
@@ -160,15 +163,26 @@ devices. A device on an older version, or one that has not agreed a pair key
 yet, gets none of your traffic: `juist health` warns, and `juist devices`
 shows `outdated` or `no pair key`.
 
+A network created before juist 0.37 uses ML-DSA-44, ML-KEM-768 and no
+FrodoKEM until it is moved, in two steps of `juist log upgrade`: in the
+first, every device announces its new keys; the second, once every device
+has, takes them, needs every admin key and not only a quorum, and moves
+the whole network at once. `juist log upgrade` names the devices and admin
+keys it still waits for. From the first step on a network holds at most
+256 devices.
+
 The limit: whoever steals a device and breaks X25519 (or has a quantum
 computer) reads what that device could still read. Of its own tunnels' traffic
 recorded today, that is what was sent since the change to the members before
-last, and what was sent to a device on a release from before schema 26. Remove
+last, and what was sent to a device on a release from before schema 26.
+Signatures and the group secret rest on ML-DSA and ML-KEM alone: whoever
+breaks those forges changes and reads what the group secret protects, though
+not the pair keys, which FrodoKEM still holds. Remove
 a lost device at once.
 
-juist reads networks whose log is at schema 18 or later, where every change
-is signed this way. A network created with an older version is read no
-more: its admins create it again, and its devices join the new one.
+juist reads networks whose log starts at schema 25 or later, where every
+change is signed this way. A network whose log starts below is read no more:
+its admins create it again, and its devices join the new one.
 
 A release's `SHA256SUMS` is signed with SLH-DSA, a hash-based signature,
 beside Ed25519; the install script checks both on a Mac

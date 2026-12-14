@@ -355,9 +355,18 @@ func recordBytes(f *frame) int {
 func keyBytes(keys []AddrKey) int {
 	n := 0
 	for i := range keys {
-		n += len(keys[i].Wraps)*addrkey.WrapSize + types.PQSigSize + types.SigSize + 256
+		n += len(keys[i].Wraps)*addrkey.WrapSize + types.PQSigSize87 + types.SigSize + 256
 	}
 	return n
+}
+
+// endpointBytes is what e takes of a frame.
+func endpointBytes(e *Endpoint) int {
+	b, err := encode(e)
+	if err != nil {
+		return maxEndpointBytesPerFrame + 1
+	}
+	return len(b)
 }
 
 // answerCatchUp is the responder's side of a catch-up session past the
@@ -712,8 +721,12 @@ func (n *Node) newerThanSeen(f *frame, peer *frame) {
 		held[s.ID] = s
 	}
 	self, eps, keys := n.announcements()
+	epRoom := maxEndpointBytesPerFrame
 	for i := range eps {
 		if eps[i].Seq > held[eps[i].Identity].Seq && (self == nil || eps[i].Identity != self.Identity) {
+			if epRoom -= endpointBytes(&eps[i]); epRoom < 0 {
+				break
+			}
 			f.Endpoints = append(f.Endpoints, eps[i])
 		}
 	}
@@ -775,7 +788,7 @@ func (n *Node) notePeer(peer *frame, sealEpoch uint64) {
 
 // evictNonMemberEpochLocked drops one non-member's remembered epoch so a
 // member can take its slot, reporting whether it freed one. The caller holds
-// n.mu. The bound is 2*[types.MaxNodes], so a full map always holds one.
+// n.mu. The bound is 2*[types.MaxNodesBelow87], so a full map always holds one.
 func (n *Node) evictNonMemberEpochLocked() bool {
 	for id := range n.peerEpoch {
 		if !n.opts.Endpoints.IsMember(id) {
@@ -789,7 +802,7 @@ func (n *Node) evictNonMemberEpochLocked() bool {
 // maxRememberedPeers bounds [Node.peerEpoch]. Two per member, matching the
 // announcement cache's bound and for the same reason: room for every member of
 // a full network plus the ones this node has not yet learned about.
-const maxRememberedPeers = 2 * types.MaxNodes
+const maxRememberedPeers = 2 * types.MaxNodesBelow87
 
 // sealEpoch picks the epoch a frame to a peer is sealed under: the peer's, if
 // this node still holds that secret, and otherwise its own.

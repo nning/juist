@@ -199,12 +199,14 @@ func (d *Daemon) pairEnv(state *log.State, n *types.NodeRecord, ep gossip.Endpoi
 		Self:        pairkey.Side{ID: d.self, WG: self.WireGuard},
 		Peer:        pairkey.Side{ID: n.Identity, WG: n.WireGuard},
 		PeerMLKEM:   n.MLKEM,
+		PeerHybrid:  n.Hybrid,
 		PeerStore:   store,
 		PeerSigning: n.Signing,
 		Epoch:       epoch,
 		PeerSchema:  schema,
 		Schema:      state.Schema(),
 		Decap:       d.own.Load().recipient.Decapsulate,
+		Hybrid:      d.own.Load().recipient.HPKE(),
 		Now:         d.now(),
 	}, true
 }
@@ -240,7 +242,7 @@ func (d *Daemon) pairMsg(to types.Identity) *pairkey.Msg {
 	d.advancePair(env, to.ShortString(), false)
 	var m pairkey.Msg
 	d.readPairs(func(s *pairkey.Store) { m = s.Outgoing(env) })
-	if err := m.Sign(d.identity, env.Network); err != nil {
+	if err := m.Sign(d.identity, env.Network, env.Schema); err != nil {
 		d.logf("daemon: signing a preshared key's message: %v", err)
 		return nil
 	}
@@ -391,17 +393,22 @@ func (d *Daemon) notePSK(n *types.NodeRecord, k pairkey.Key, stage pairkey.Stage
 	}
 }
 
-// probePairs retries held keys when a probed tunnel is down.
-func (d *Daemon) probePairs(checks []tunnelCheck, probed []bool) {
+// probePairs retries held keys when a probed tunnel is down, and checks again
+// soon where a leader's commit may be taken up: on the key it had, the
+// follower's taking it up cuts the tunnel until a check finds it down. There
+// a probe alone says the tunnel is up: a handshake proves the leader's key,
+// not the one the follower took up since.
+func (d *Daemon) probePairs(checks []tunnelCheck, probed, answered []bool) {
 	d.authMu.Lock()
 	state, err := d.authority.TrustedState()
 	d.authMu.Unlock()
 	if err != nil {
 		return
 	}
-	changed := false
+	changed, soon := false, false
+	var again []types.Identity
 	for i, c := range checks {
-		if !probed[i] || c.reach.Live {
+		if !probed[i] && !c.reach.Live {
 			continue
 		}
 		n, ok := state.Node(c.id)
@@ -413,10 +420,34 @@ func (d *Daemon) probePairs(checks []tunnelCheck, probed []bool) {
 		if !ok {
 			continue
 		}
-		d.readPairs(func(s *pairkey.Store) { changed = s.Probe(env) || changed })
+		var back bool
+		d.readPairs(func(s *pairkey.Store) { back = s.Back(env) })
+		if c.reach.Live && !(back && probed[i] && !answered[i]) {
+			if back {
+				again = append(again, c.id)
+			}
+			continue
+		}
+		var flipped bool
+		d.readPairs(func(s *pairkey.Store) { flipped = s.Probe(env) })
+		changed = changed || flipped
+		soon = soon || flipped && d.probes.misses[c.id] <= probeMissesBeforeBackoff
 	}
 	if changed {
 		d.MarkDirty()
+	}
+	if len(again) > 0 {
+		d.mu.Lock()
+		if d.probeNow == nil {
+			d.probeNow = map[types.Identity]bool{}
+		}
+		for _, id := range again {
+			d.probeNow[id] = true
+		}
+		d.mu.Unlock()
+	}
+	if soon || len(again) > 0 {
+		d.checkSoon()
 	}
 }
 
@@ -431,7 +462,7 @@ func (d *Daemon) setSigning(state *log.State) {
 	}
 	d.mu.Lock()
 	changed := !maps.Equal(keys, d.signingKeys)
-	d.signingKeys = keys
+	d.signingKeys, d.logSchema = keys, state.Schema()
 	d.mu.Unlock()
 	if changed {
 		d.endpoints.SetSigningKeys(keys)

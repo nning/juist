@@ -200,7 +200,7 @@ func TestTheChainNamesTheKeyOfEveryMemberItListed(t *testing.T) {
 			t.Errorf("the reopened log names %v for %s, want the key it was listed with", k, what)
 		}
 	}
-	if k := reopened.ListedSigningKey(fresh.Public()); k == nil || *k != fresh.SigningKey() {
+	if k := reopened.ListedSigningKey(fresh.Public()); k == nil || *k != fresh.SigningKey87() {
 		t.Error("the reopened log does not name the key an identity was rotated to")
 	}
 	if k := reopened.ListedSigningKey(h.newNode("stranger").Identity); k != nil {

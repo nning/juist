@@ -10,10 +10,10 @@
 package store
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -66,29 +66,22 @@ var _ log.Storage = (*Dir)(nil)
 // writable by group or other: root may open a store in another user's
 // directory, and a planted link would redirect its writes.
 func Open(path string) (*Dir, error) {
-	if err := refuseLink(path); err != nil {
-		return nil, err
-	}
-	if err := os.MkdirAll(path, dirMode); err != nil {
-		return nil, fmt.Errorf("store: creating %s: %w", path, err)
-	}
 	d := &Dir{
 		path:     path,
 		records:  filepath.Join(path, recordsDir),
 		parents:  map[types.Hash]types.Hash{},
 		children: map[types.Hash][]types.Hash{},
 	}
-	if err := refuseLink(d.records); err != nil {
-		return nil, err
-	}
-	if err := os.MkdirAll(d.records, dirMode); err != nil {
-		return nil, fmt.Errorf("store: creating %s: %w", d.records, err)
-	}
-	if err := checkNotSharedWritable(path); err != nil {
-		return nil, err
-	}
-	if err := checkNotSharedWritable(d.records); err != nil {
-		return nil, err
+	for _, dir := range []string{path, d.records} {
+		if err := refuseLink(dir); err != nil {
+			return nil, err
+		}
+		if err := os.MkdirAll(dir, dirMode); err != nil {
+			return nil, fmt.Errorf("store: creating %s: %w", dir, err)
+		}
+		if err := checkNotSharedWritable(dir); err != nil {
+			return nil, err
+		}
 	}
 	if err := d.checkVersion(); err != nil {
 		return nil, err
@@ -102,17 +95,16 @@ func Open(path string) (*Dir, error) {
 	if err := d.loadAnchor(); err != nil {
 		return nil, err
 	}
-	if err := d.loadSchemaFloor(); err != nil {
+	schemaFloor, err := d.loadNumber(schemaFile, 16, "a schema version")
+	if err != nil {
 		return nil, err
 	}
-	if err := d.loadFloor(); err != nil {
+	d.schemaFloor = types.SchemaVersion(schemaFloor)
+	if d.floor, err = d.loadNumber(floorFile, 64, "an epoch number"); err != nil {
 		return nil, err
 	}
 	return d, nil
 }
-
-// Path returns the store's directory.
-func (d *Dir) Path() string { return d.path }
 
 func (d *Dir) checkVersion() error {
 	name := filepath.Join(d.path, versionFile)
@@ -194,7 +186,7 @@ func (d *Dir) readRecord(h types.Hash) (types.AUM, error) {
 	aum, err := types.DecodeAUM(b)
 	if err != nil {
 		return types.AUM{}, fmt.Errorf("store: %s does not hold a valid record: %w; it is damaged, "+
-			"or written before schema 18, which this juist reads no more", name, err)
+			"or of a network older than this juist reads", name, err)
 	}
 	// The file name is the claim; this is the check against flipped bits and
 	// edits.
@@ -216,6 +208,15 @@ func (d *Dir) AUM(h types.Hash) (types.AUM, error) {
 		return types.AUM{}, fmt.Errorf("%w: %v", log.ErrNotFound, h)
 	}
 	return d.readRecord(h)
+}
+
+// Stored returns when this store took a record in, in Unix seconds.
+func (d *Dir) Stored(h types.Hash) (int64, error) {
+	fi, err := os.Stat(d.recordPath(h))
+	if err != nil {
+		return 0, err
+	}
+	return fi.ModTime().Unix(), nil
 }
 
 func (d *Dir) Children(h types.Hash) ([]types.Hash, error) {
@@ -401,11 +402,8 @@ func (d *Dir) Delete(hashes ...types.Hash) error {
 
 // Hashes returns every stored record hash, sorted.
 func (d *Dir) Hashes() ([]types.Hash, error) {
-	out := make([]types.Hash, 0, len(d.parents))
-	for h := range d.parents {
-		out = append(out, h)
-	}
-	slices.SortFunc(out, func(a, b types.Hash) int { return bytes.Compare(a[:], b[:]) })
+	out := slices.Collect(maps.Keys(d.parents))
+	slices.SortFunc(out, types.Hash.Compare)
 	return out, nil
 }
 
@@ -450,41 +448,25 @@ func (d *Dir) SetAnchor(h types.Hash) error {
 	return nil
 }
 
-func (d *Dir) loadFloor() error {
-	name := filepath.Join(d.path, floorFile)
+// loadNumber reads the number, of at most bits, the store's file holds,
+// zero where there is no file.
+func (d *Dir) loadNumber(file string, bits int, what string) (uint64, error) {
+	name := filepath.Join(d.path, file)
 	b, err := os.ReadFile(name)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return 0, nil
 	}
 	if err != nil {
-		return fmt.Errorf("store: reading %s: %w", name, err)
+		return 0, fmt.Errorf("store: reading %s: %w", name, err)
 	}
-	v, err := strconv.ParseUint(strings.TrimSpace(string(b)), 10, 64)
+	v, err := strconv.ParseUint(strings.TrimSpace(string(b)), 10, bits)
 	if err != nil {
-		return fmt.Errorf("store: %s does not hold an epoch number: %w", name, err)
+		return 0, fmt.Errorf("store: %s does not hold %s: %w", name, what, err)
 	}
-	d.floor = v
-	return nil
+	return v, nil
 }
 
 func (d *Dir) EpochFloor() (uint64, error) { return d.floor, nil }
-
-func (d *Dir) loadSchemaFloor() error {
-	name := filepath.Join(d.path, schemaFile)
-	b, err := os.ReadFile(name)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("store: reading %s: %w", name, err)
-	}
-	v, err := strconv.ParseUint(strings.TrimSpace(string(b)), 10, 16)
-	if err != nil {
-		return fmt.Errorf("store: %s does not hold a schema version: %w", name, err)
-	}
-	d.schemaFloor = types.SchemaVersion(v)
-	return nil
-}
 
 func (d *Dir) SchemaFloor() (types.SchemaVersion, error) { return d.schemaFloor, nil }
 

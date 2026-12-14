@@ -1,0 +1,17 @@
+(* Forward secrecy past the cut-over: both members' devices, stolen after a
+   pair took a key up (phase 1), give no key taken up before. Run with -lib
+   pairkey; the attacker is in pairkey.pvl. *)
+
+free network: bitstring.
+free seed: bitstring.
+free wgL: bitstring.
+free wgF: bitstring.
+
+query g: bitstring, e: bitstring, k: bitstring; event(LeaderTakesUp(wgL, wgF, g, e, k)) && attacker(k).
+
+process
+  new skL: bitstring; new dkL: bitstring; new skF: bitstring; new dkF: bitstring;
+  out(c, (pk(skL), ek(dkL), pk(skF), ek(dkF)));
+  (!KEMsLeader(network, seed, skL, wgL, dkL, pk(skF), wgF, ek(dkF)))
+  | (!KEMsFollower(network, seed, skF, wgF, dkF, pk(skL), wgL, ek(dkL)))
+  | (phase 1; out(c, (skL, dkL, skF, dkF)))

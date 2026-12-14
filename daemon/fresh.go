@@ -117,7 +117,7 @@ func (d *Daemon) maybeIssueLease(state *log.State, now time.Time) {
 		stamp = last.Issued + 1
 	}
 	l := types.Lease{Network: state.GenesisHash(), Head: state.Head(), Issued: stamp}
-	if err := l.Sign(d.identity); err != nil {
+	if err := l.Sign(d.identity, state.Schema()); err != nil {
 		d.logf("daemon: signing a freshness lease: %v", err)
 		return
 	}
@@ -180,7 +180,7 @@ func (d *Daemon) bootstrapHints() *ipc.Bootstrap {
 		if b, err := e.Encode(); err == nil {
 			eps = append(eps, b)
 		}
-		if len(eps) == types.MaxNodes {
+		if len(eps) == types.MaxNodesBelow87 {
 			break
 		}
 	}

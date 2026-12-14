@@ -12,6 +12,7 @@ import (
 	"github.com/nning/juist/internal/atomicfile"
 	"github.com/nning/juist/internal/statedir"
 	"github.com/nning/juist/ipc"
+	"github.com/nning/juist/types"
 )
 
 // mayOperate reports whether who may do more than read the status. A caller
@@ -129,10 +130,21 @@ var commands = map[ipc.Command]command{
 	ipc.CmdStatusPage:  {roleOperator | roleServe, (*Service).callStatusPage},
 	ipc.CmdSetOperator: {roleOperator, func(s *Service, c *call) (*ipc.Response, error) { return nil, s.appoint(c.req) }},
 	ipc.CmdSelf:        {roleOperator, (*Service).callSelf},
-	ipc.CmdLog:         {roleOperator, (*Service).callLog},
-	ipc.CmdInform:      {roleOperator, func(s *Service, c *call) (*ipc.Response, error) { return nil, s.inform(c.req.Records) }},
-	ipc.CmdCreate:      {roleOperator, func(s *Service, c *call) (*ipc.Response, error) { return nil, s.create(c.req) }},
-	ipc.CmdJoin:        {roleOperator, (*Service).callJoin},
+	ipc.CmdNewKeys: {roleOperator, func(s *Service, _ *call) (*ipc.Response, error) {
+		m := s.Mesh()
+		if m == nil {
+			return nil, errNoNetwork
+		}
+		keys, err := m.NewKeys()
+		if err != nil {
+			return nil, err
+		}
+		return &ipc.Response{NewKeys: keys}, nil
+	}},
+	ipc.CmdLog:    {roleOperator, (*Service).callLog},
+	ipc.CmdInform: {roleOperator, func(s *Service, c *call) (*ipc.Response, error) { return nil, s.inform(c.req.Records) }},
+	ipc.CmdCreate: {roleOperator, func(s *Service, c *call) (*ipc.Response, error) { return nil, s.create(c.req) }},
+	ipc.CmdJoin:   {roleOperator, (*Service).callJoin},
 	ipc.CmdInvite: {roleOperator, func(s *Service, c *call) (*ipc.Response, error) {
 		return nil, s.invite(c.ctx, c.req.Offer, c.events, c.replies)
 	}},
@@ -243,14 +255,14 @@ func (s *Service) callStatusPage(*call) (*ipc.Response, error) {
 
 func (s *Service) callSelf(*call) (*ipc.Response, error) {
 	s.mu.Lock()
-	self := &ipc.Self{Identity: s.keys.Identity.Public(), Keys: s.keys.Public, Name: s.keys.Name,
-		Signing: new(s.keys.Identity.SigningKey())}
+	self := &ipc.Self{Identity: s.keys.Identity.Public(), Keys: s.keys.PublicAt(types.SchemaMLDSA87),
+		Name: s.keys.Name, Signing: new(s.keys.Identity.SigningKey44()), Signing87: new(s.keys.Identity.SigningKey87())}
 	s.mu.Unlock()
 	return &ipc.Response{Self: self}, nil
 }
 
 func (s *Service) callLog(c *call) (*ipc.Response, error) {
-	records, err := s.chain()
+	records, takenIn, err := s.chain()
 	var orphans [][]byte
 	if err == nil && c.req.Orphans {
 		orphans, err = s.orphans(records, maxOrphans)
@@ -258,7 +270,7 @@ func (s *Service) callLog(c *call) (*ipc.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &ipc.Response{Records: records, Orphans: orphans}, nil
+	return &ipc.Response{Records: records, TakenIn: takenIn, Orphans: orphans}, nil
 }
 
 func (s *Service) callJoin(c *call) (*ipc.Response, error) {

@@ -47,6 +47,7 @@ func TestEveryKindIsDescribed(t *testing.T) {
 		types.KindDisable:       {Secret: &types.DisablementSecret{1}},
 		types.KindSetPolicy:     {Policy: &types.Policy{}},
 		types.KindSetPublicDERP: {PublicDERP: &types.PublicDERP{Tailscale: true}},
+		types.KindCutOver:       {CutOver: &types.CutOverKeys{Members: []types.MemberKeys{{Identity: id}}}},
 	}
 	if !changesAuthority(&types.AUM{Kind: types.Kind(255)}) {
 		t.Error("a kind not decided on is approved without the log")
@@ -91,7 +92,7 @@ func TestAnAdmissionShowsItsExpiryAndSigningKey(t *testing.T) {
 	plain := types.AUM{Kind: types.KindAddNode, Node: &types.NodeRecord{Name: "laptop", Identity: id}}
 	expiring := types.AUM{Kind: types.KindAddNode, Node: &types.NodeRecord{Name: "laptop", Identity: id, Expiry: 1}}
 	signing := types.AUM{Kind: types.KindAddNode, Node: &types.NodeRecord{Name: "laptop", Identity: id,
-		Signing: &types.SigningKey{1}}}
+		Signing: signingKeyOf(1)}}
 	was := strings.Join(effect(&plain, nil, 0), "\n")
 	if got := strings.Join(effect(&expiring, nil, 0), "\n"); got == was || !strings.Contains(got, "expir") {
 		t.Errorf("an admission expiring at once reads as one that never does:\n%s", got)
@@ -99,4 +100,12 @@ func TestAnAdmissionShowsItsExpiryAndSigningKey(t *testing.T) {
 	if got := strings.Join(effect(&signing, nil, 0), "\n"); got == was {
 		t.Errorf("an admission's ML-DSA key is not shown:\n%s", got)
 	}
+}
+
+// signingKeyOf is an ML-DSA-44 key that starts with first and is zero after.
+func signingKeyOf(first byte) *types.SigningKey {
+	raw := make([]byte, types.SigningKeySize44)
+	raw[0] = first
+	k, _ := types.NewSigningKey(raw)
+	return &k
 }

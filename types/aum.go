@@ -1,6 +1,7 @@
 package types
 
 import (
+	"cmp"
 	"crypto/ecdh"
 	"crypto/mlkem"
 	"errors"
@@ -119,6 +120,12 @@ const (
 
 	// KindSetPublicDERP sets the public DERP servers members meet through.
 	KindSetPublicDERP Kind = 28
+
+	// KindCutOver gives every member and admin key its ML-DSA-87 and
+	// MLKEM1024-P384 keys and raises the network from [SchemaNewKeys] to
+	// [SchemaMLDSA87]; every admin key signs it, carrying its own. It
+	// bumps the epoch under [SuiteHybridP384MLKEM1024].
+	KindCutOver Kind = 29
 )
 
 var kindNames = map[Kind]string{
@@ -148,6 +155,7 @@ var kindNames = map[Kind]string{
 	KindRenameNode:        "rename-node",
 	KindDisable:           "disable",
 	KindSetPolicy:         "set-policy",
+	KindCutOver:           "cut-over",
 	KindSetPublicDERP:     "set-public-derp",
 }
 
@@ -165,16 +173,87 @@ func (k Kind) IsRevocation() bool {
 }
 
 // NodeKeys is a node's rotatable key material; rotating it keeps the member.
+// Hybrid is there from [SchemaMLDSA87] on and only there.
 type NodeKeys struct {
-	WireGuard WGKey     `cbor:"1,keyasint"`
-	X25519    X25519Key `cbor:"2,keyasint"`
-	MLKEM     MLKEMKey  `cbor:"3,keyasint"`
+	WireGuard WGKey      `cbor:"1,keyasint"`
+	X25519    X25519Key  `cbor:"2,keyasint"`
+	MLKEM     MLKEMKey   `cbor:"3,keyasint"`
+	Hybrid    *HybridKey `cbor:"4,keyasint,omitempty"`
 }
 
-// A RecipientKey is an HPKE recipient key: both halves of the hybrid KEM.
+// A RecipientKey is an HPKE recipient key: both halves of the hybrid KEM,
+// and from [SchemaMLDSA87] on, and only there, the MLKEM1024-P384 key.
 type RecipientKey struct {
-	X25519 X25519Key `cbor:"1,keyasint"`
-	MLKEM  MLKEMKey  `cbor:"2,keyasint"`
+	X25519 X25519Key  `cbor:"1,keyasint"`
+	MLKEM  MLKEMKey   `cbor:"2,keyasint"`
+	Hybrid *HybridKey `cbor:"3,keyasint,omitempty"`
+}
+
+// CutOverKeys are the members' new keys [KindCutOver] gives them, sorted by
+// identity, one for every member.
+type CutOverKeys struct {
+	Members []MemberKeys `cbor:"1,keyasint"`
+}
+
+// MemberKeys are a member's or admin key's ML-DSA-87 and MLKEM1024-P384
+// keys, endorsed by its ML-DSA-44 key ([PrivateIdentity.EndorseNewKeys]).
+type MemberKeys struct {
+	Identity    Identity   `cbor:"1,keyasint"`
+	Signing     SigningKey `cbor:"2,keyasint"`
+	Hybrid      HybridKey  `cbor:"3,keyasint"`
+	Endorsement PQSig      `cbor:"4,keyasint"`
+}
+
+// Validate checks m's shape; [MemberKeys.EndorsedFor] checks its endorsement.
+func (m *MemberKeys) Validate() error {
+	if err := m.Identity.Validate(); err != nil {
+		return fmt.Errorf("new keys' member: %w", err)
+	}
+	if !m.Signing.Is87() {
+		return fmt.Errorf("member %v's new signing key is not ML-DSA-87", m.Identity.ShortString())
+	}
+	if err := cmp.Or(m.Signing.Validate(), m.Hybrid.Validate()); err != nil {
+		return fmt.Errorf("member %v: %w", m.Identity.ShortString(), err)
+	}
+	if err := ValidateMsgSigs(&m.Endorsement, nil); err != nil {
+		return fmt.Errorf("member %v's new keys' endorsement %w", m.Identity.ShortString(), err)
+	}
+	return nil
+}
+
+// EndorsedFor reports whether m are member n's new keys, endorsed by its
+// signing key for the recipient key its record names.
+func (m *MemberKeys) EndorsedFor(n *NodeRecord) bool {
+	cur := RecipientKey{X25519: n.X25519, MLKEM: n.MLKEM}
+	return m.Identity == n.Identity && VerifyNewKeys(n.Identity, n.Signing, &m.Signing, &m.Hybrid, &cur, &m.Endorsement)
+}
+
+func (k *CutOverKeys) validate() error {
+	if len(k.Members) > MaxNodes {
+		return fmt.Errorf("new keys for %d members, over the %d limit", len(k.Members), MaxNodes)
+	}
+	for i := range k.Members {
+		if err := k.Members[i].Validate(); err != nil {
+			return err
+		}
+		if i > 0 && k.Members[i-1].Identity.Compare(k.Members[i].Identity) >= 0 {
+			return fmt.Errorf("new keys are not sorted and unique at %v", k.Members[i].Identity.ShortString())
+		}
+	}
+	return nil
+}
+
+// Clone returns a deep copy of r.
+func (r *RecipientKey) Clone() *RecipientKey {
+	out := *r
+	out.Hybrid = clonePtr(r.Hybrid)
+	return &out
+}
+
+// Equal reports whether r and o name the same keys.
+func (r *RecipientKey) Equal(o *RecipientKey) bool {
+	return r.X25519 == o.X25519 && r.MLKEM == o.MLKEM && (r.Hybrid == nil) == (o.Hybrid == nil) &&
+		(r.Hybrid == nil || *r.Hybrid == *o.Hybrid)
 }
 
 func (r *RecipientKey) validate() error {
@@ -186,6 +265,11 @@ func (r *RecipientKey) validate() error {
 	}
 	if _, err := mlkem.NewEncapsulationKey768(r.MLKEM[:]); err != nil {
 		return errors.New("encryption key has an unusable ML-KEM key")
+	}
+	if r.Hybrid != nil {
+		if err := r.Hybrid.Validate(); err != nil {
+			return fmt.Errorf("encryption key: %w", err)
+		}
 	}
 	return nil
 }
@@ -285,10 +369,18 @@ type AUM struct {
 
 	Policy *Policy `cbor:"24,keyasint,omitempty"`
 
+	// CutOver is the members' new keys, for CutOver.
+	CutOver *CutOverKeys `cbor:"27,keyasint,omitempty"`
+
 	// NewSigning is the new identity's signing key.
 	NewSigning *SigningKey `cbor:"25,keyasint,omitempty"`
 
 	PublicDERP *PublicDERP `cbor:"26,keyasint,omitempty"`
+
+	// Written is when the author wrote the record, in Unix seconds by its
+	// clock; nothing that decides state reads it. Any kind but disable may
+	// carry it.
+	Written uint64 `cbor:"28,keyasint,omitempty"`
 }
 
 // A HolderPolicy is the votes a holder's keys cast between them, and how many
@@ -333,8 +425,8 @@ func (r *Renumbering) validate(kind Kind) error {
 		return errors.New("renumber-network record names no prefix")
 	case r.V4 != nil:
 		return errors.New("renumber-network record names a single address")
-	case len(r.Addrs) > MaxNodes:
-		return fmt.Errorf("renumber-network record has %d addresses, over the %d limit", len(r.Addrs), MaxNodes)
+	case len(r.Addrs) > MaxNodesBelow87:
+		return fmt.Errorf("renumber-network record has %d addresses, over the %d limit", len(r.Addrs), MaxNodesBelow87)
 	}
 	if err := ValidateV4Prefix(*r.Prefix); err != nil {
 		return err
@@ -385,35 +477,39 @@ const (
 	fPolicy
 	fNewSigning
 	fPublicDERP
+	fCutOver
 )
 
-var fieldNames = []struct {
-	bit  fieldSet
-	name string
+// aumFields names each payload field and tells whether a record carries it.
+var aumFields = []struct {
+	bit     fieldSet
+	name    string
+	present func(*AUM) bool
 }{
-	{fState, "State"},
-	{fNode, "Node"},
-	{fSubject, "Subject"},
-	{fAdmin, "Admin"},
-	{fKeys, "Keys"},
-	{fGrant, "Grant"},
-	{fNewIdentity, "NewIdentity"},
-	{fQuorum, "Quorum"},
-	{fEpoch, "Epoch"},
-	{fSchema, "Schema"},
-	{fVouchers, "Vouchers"},
-	{fHolder, "Holder"},
-	{fRenumber, "Renumber"},
-	{fNetwork, "Network"},
-	{fRecipient, "Recipient"},
-	{fNames, "Names"},
-	{fDomain, "Domain"},
-	{fPublish, "Publish"},
-	{fNodeName, "NodeName"},
-	{fSecret, "Secret"},
-	{fPolicy, "Policy"},
-	{fNewSigning, "NewSigning"},
-	{fPublicDERP, "PublicDERP"},
+	{fState, "State", func(a *AUM) bool { return a.State != nil }},
+	{fNode, "Node", func(a *AUM) bool { return a.Node != nil }},
+	{fSubject, "Subject", func(a *AUM) bool { return a.Subject != nil }},
+	{fAdmin, "Admin", func(a *AUM) bool { return a.Admin != nil }},
+	{fKeys, "Keys", func(a *AUM) bool { return a.Keys != nil }},
+	{fGrant, "Grant", func(a *AUM) bool { return a.Grant != nil }},
+	{fNewIdentity, "NewIdentity", func(a *AUM) bool { return a.NewIdentity != nil }},
+	{fQuorum, "Quorum", func(a *AUM) bool { return a.Quorum != nil }},
+	{fEpoch, "Epoch", func(a *AUM) bool { return a.Epoch != nil }},
+	{fSchema, "Schema", func(a *AUM) bool { return a.Schema != nil }},
+	{fVouchers, "Vouchers", func(a *AUM) bool { return a.Vouchers != nil }},
+	{fHolder, "Holder", func(a *AUM) bool { return a.Holder != nil }},
+	{fRenumber, "Renumber", func(a *AUM) bool { return a.Renumber != nil }},
+	{fNetwork, "Network", func(a *AUM) bool { return a.Network != nil }},
+	{fRecipient, "Recipient", func(a *AUM) bool { return a.Recipient != nil }},
+	{fNames, "Names", func(a *AUM) bool { return a.Names != nil }},
+	{fDomain, "Domain", func(a *AUM) bool { return a.Domain != nil }},
+	{fPublish, "Publish", func(a *AUM) bool { return a.Publish != nil }},
+	{fNodeName, "NodeName", func(a *AUM) bool { return a.NodeName != nil }},
+	{fSecret, "Secret", func(a *AUM) bool { return a.Secret != nil }},
+	{fPolicy, "Policy", func(a *AUM) bool { return a.Policy != nil }},
+	{fNewSigning, "NewSigning", func(a *AUM) bool { return a.NewSigning != nil }},
+	{fPublicDERP, "PublicDERP", func(a *AUM) bool { return a.PublicDERP != nil }},
+	{fCutOver, "CutOver", func(a *AUM) bool { return a.CutOver != nil }},
 }
 
 func (f fieldSet) String() string {
@@ -421,7 +517,7 @@ func (f fieldSet) String() string {
 		return "(none)"
 	}
 	var names []string
-	for _, fn := range fieldNames {
+	for _, fn := range aumFields {
 		if f&fn.bit != 0 {
 			names = append(names, fn.name)
 		}
@@ -466,78 +562,16 @@ var kindFields = map[Kind]fieldSet{
 	KindSetPolicy: fPolicy,
 
 	KindSetPublicDERP: fPublicDERP,
+
+	KindCutOver: fCutOver | fEpoch,
 }
 
 func (a *AUM) presentFields() fieldSet {
 	var f fieldSet
-	if a.State != nil {
-		f |= fState
-	}
-	if a.Node != nil {
-		f |= fNode
-	}
-	if a.Subject != nil {
-		f |= fSubject
-	}
-	if a.Admin != nil {
-		f |= fAdmin
-	}
-	if a.Keys != nil {
-		f |= fKeys
-	}
-	if a.Grant != nil {
-		f |= fGrant
-	}
-	if a.NewIdentity != nil {
-		f |= fNewIdentity
-	}
-	if a.Quorum != nil {
-		f |= fQuorum
-	}
-	if a.Epoch != nil {
-		f |= fEpoch
-	}
-	if a.Schema != nil {
-		f |= fSchema
-	}
-	if a.Vouchers != nil {
-		f |= fVouchers
-	}
-	if a.Holder != nil {
-		f |= fHolder
-	}
-	if a.Renumber != nil {
-		f |= fRenumber
-	}
-	if a.Network != nil {
-		f |= fNetwork
-	}
-	if a.Recipient != nil {
-		f |= fRecipient
-	}
-	if a.Names != nil {
-		f |= fNames
-	}
-	if a.Domain != nil {
-		f |= fDomain
-	}
-	if a.Publish != nil {
-		f |= fPublish
-	}
-	if a.NodeName != nil {
-		f |= fNodeName
-	}
-	if a.Secret != nil {
-		f |= fSecret
-	}
-	if a.Policy != nil {
-		f |= fPolicy
-	}
-	if a.NewSigning != nil {
-		f |= fNewSigning
-	}
-	if a.PublicDERP != nil {
-		f |= fPublicDERP
+	for _, fn := range aumFields {
+		if fn.present(a) {
+			f |= fn.bit
+		}
 	}
 	return f
 }
@@ -611,19 +645,20 @@ func (a *AUM) ValidateUnsigned() error {
 		if a.Keys.X25519.IsZero() || a.Keys.MLKEM.IsZero() {
 			return errors.New("replacement keys lack their X25519 or their ML-KEM key")
 		}
+		if a.Keys.Hybrid != nil {
+			if err := a.Keys.Hybrid.Validate(); err != nil {
+				return fmt.Errorf("replacement keys: %w", err)
+			}
+		}
+	}
+	if a.CutOver != nil {
+		if err := a.CutOver.validate(); err != nil {
+			return err
+		}
 	}
 	if a.Grant != nil {
 		if err := validateGrant(a.Grant.Roles, a.Grant.Routes); err != nil {
 			return fmt.Errorf("route grant: %w", err)
-		}
-		if len(a.Grant.Routes) > MaxRoutesPerNode {
-			return fmt.Errorf("route grant has %d routes, over the %d limit",
-				len(a.Grant.Routes), MaxRoutesPerNode)
-		}
-		for i, pfx := range a.Grant.Routes {
-			if i > 0 && ComparePrefix(a.Grant.Routes[i-1], pfx) >= 0 {
-				return fmt.Errorf("route grant routes are not sorted and unique at %v", pfx)
-			}
 		}
 	}
 	if a.NewIdentity != nil {
@@ -737,6 +772,10 @@ func (a *AUM) validateSignatureShape() error {
 		// A signature would add no authority, only a second encoding.
 		return errors.New("disable record is signed; its secret is its only authority")
 	}
+	if a.Kind == KindDisable && a.Written != 0 {
+		// Unsigned, its time would be anyone's to set.
+		return errors.New("disable record carries a time")
+	}
 	if len(a.Signatures) > MaxSignatures {
 		return fmt.Errorf("%v record has %d signatures, over the %d limit",
 			a.Kind, len(a.Signatures), MaxSignatures)
@@ -748,6 +787,9 @@ func (a *AUM) validateSignatureShape() error {
 		}
 		if err := s.validate(); err != nil {
 			return fmt.Errorf("signature %d by %v: %w", i, s.KeyID.ShortString(), err)
+		}
+		if s.NewKeys() != nil && a.Kind != KindCutOver {
+			return fmt.Errorf("signature %d by %v carries new keys outside a cut-over", i, s.KeyID.ShortString())
 		}
 		// Sorted, so one encoding; duplicate-free, so no key votes twice.
 		if i > 0 && a.Signatures[i-1].KeyID.Compare(s.KeyID) >= 0 {
@@ -772,9 +814,13 @@ func (a *AUM) SigHash() Hash {
 	return hashLabeled(LabelAUMSig, mustEncode(&unsigned))
 }
 
-// Sign adds an ML-DSA signature by priv, keeping the set sorted. Signing twice
-// with one key is an error.
-func (a *AUM) Sign(priv PrivateIdentity) error {
+// Sign is [AUM.SignAt] for a network at [CurrentSchema].
+func (a *AUM) Sign(priv PrivateIdentity) error { return a.SignAt(priv, CurrentSchema) }
+
+// SignAt adds an ML-DSA signature by priv, of the parameter set a parent state
+// at schema v names keys by, keeping the set sorted. Signing twice with one
+// key is an error.
+func (a *AUM) SignAt(priv PrivateIdentity, v SchemaVersion) error {
 	if a.Kind == KindDisable {
 		return errors.New("types: a disable record is not signed")
 	}
@@ -786,8 +832,11 @@ func (a *AUM) Sign(priv PrivateIdentity) error {
 		return fmt.Errorf("types: record already has the maximum %d signatures", MaxSignatures)
 	}
 
+	if (a.Kind == KindGenesis || a.Kind == KindCheckpoint) && a.State != nil {
+		v = a.State.Schema
+	}
 	msg := a.SigHash().bytes()
-	pq, err := priv.SignPQ(msg)
+	pq, err := priv.SignPQAt(v, msg)
 	if err != nil {
 		return err
 	}
@@ -821,103 +870,75 @@ func (a *AUM) VerifySignature(id Identity, key *SigningKey) bool {
 	if !ok {
 		return false
 	}
+	if a.Kind == KindCutOver {
+		return s.VerifyCutOver(a.SigHash(), key)
+	}
 	if key == nil {
 		key = a.NamedSigningKey(id)
 	}
 	return key != nil && key.Verify(a.SigHash().bytes(), s.PQ)
 }
 
+// VerifyCutOver checks a cut-over's signature s over sigHash: by the
+// signer's new ML-DSA-87 key, which its current key old endorses with its
+// recipient key, and its identity by Ed25519.
+func (s *Signature) VerifyCutOver(sigHash Hash, old *SigningKey) bool {
+	nk := s.NewKeys()
+	return nk != nil && s.KeyEndorsement != nil && old != nil && !old.Is87() &&
+		VerifyNewKeys(s.KeyID, old, &nk.Signing, &nk.Hybrid, nil, &nk.Endorsement) &&
+		s.KeyID.VerifyEndorsement(&nk.Signing, *s.KeyEndorsement) &&
+		nk.Signing.Verify(sigHash[:], s.PQ)
+}
+
 // Clone returns a deep copy.
 func (a *AUM) Clone() *AUM {
 	out := *a
-	if a.Prev != nil {
-		h := *a.Prev
-		out.Prev = &h
-	}
+	out.Prev = clonePtr(a.Prev)
 	if a.State != nil {
 		out.State = a.State.Clone()
 	}
 	if a.Node != nil {
 		out.Node = a.Node.Clone()
 	}
-	if a.Subject != nil {
-		s := *a.Subject
-		out.Subject = &s
-	}
+	out.Subject = clonePtr(a.Subject)
 	if a.Admin != nil {
 		out.Admin = a.Admin.Clone()
 	}
 	if a.Keys != nil {
 		k := *a.Keys
+		k.Hybrid = clonePtr(k.Hybrid)
 		out.Keys = &k
 	}
 	if a.Grant != nil {
 		g := RouteGrant{Roles: slices.Clone(a.Grant.Roles), Routes: slices.Clone(a.Grant.Routes)}
 		out.Grant = &g
 	}
-	if a.NewIdentity != nil {
-		id := *a.NewIdentity
-		out.NewIdentity = &id
-	}
-	if a.NewSigning != nil {
-		k := *a.NewSigning
-		out.NewSigning = &k
-	}
-	if a.Quorum != nil {
-		q := *a.Quorum
-		out.Quorum = &q
-	}
-	if a.Schema != nil {
-		v := *a.Schema
-		out.Schema = &v
-	}
-	if a.Vouchers != nil {
-		m := *a.Vouchers
-		out.Vouchers = &m
-	}
-	if a.Holder != nil {
-		h := *a.Holder
-		out.Holder = &h
-	}
+	out.NewIdentity = clonePtr(a.NewIdentity)
+	out.NewSigning = clonePtr(a.NewSigning)
+	out.Quorum = clonePtr(a.Quorum)
+	out.Schema = clonePtr(a.Schema)
+	out.Vouchers = clonePtr(a.Vouchers)
+	out.Holder = clonePtr(a.Holder)
 	if a.Recipient != nil {
-		r := *a.Recipient
-		out.Recipient = &r
+		out.Recipient = a.Recipient.Clone()
 	}
 	if a.Names != nil {
 		out.Names = &NameGrant{Names: slices.Clone(a.Names.Names)}
 	}
-	if a.Domain != nil {
-		d := *a.Domain
-		out.Domain = &d
-	}
-	if a.NodeName != nil {
-		n := *a.NodeName
-		out.NodeName = &n
-	}
-	if a.Secret != nil {
-		s := *a.Secret
-		out.Secret = &s
-	}
+	out.Domain = clonePtr(a.Domain)
+	out.NodeName = clonePtr(a.NodeName)
+	out.Secret = clonePtr(a.Secret)
 	if a.Publish != nil {
 		out.Publish = &PublishGrant{Names: slices.Clone(a.Publish.Names)}
 	}
 	if a.Renumber != nil {
 		r := *a.Renumber
-		if r.V4 != nil {
-			v4 := *r.V4
-			r.V4 = &v4
-		}
-		if r.Prefix != nil {
-			p := *r.Prefix
-			r.Prefix = &p
-		}
+		r.V4 = clonePtr(r.V4)
+		r.Prefix = clonePtr(r.Prefix)
 		r.Addrs = slices.Clone(r.Addrs)
 		out.Renumber = &r
 	}
-	if a.Network != nil {
-		n := *a.Network
-		out.Network = &n
-	}
+	out.Network = clonePtr(a.Network)
 	if a.Epoch != nil {
 		e := *a.Epoch
 		e.Wraps = make([]EpochWrap, len(a.Epoch.Wraps))
@@ -930,9 +951,9 @@ func (a *AUM) Clone() *AUM {
 	if a.Policy != nil {
 		out.Policy = a.Policy.Clone()
 	}
-	if a.PublicDERP != nil {
-		p := *a.PublicDERP
-		out.PublicDERP = &p
+	out.PublicDERP = clonePtr(a.PublicDERP)
+	if a.CutOver != nil {
+		out.CutOver = &CutOverKeys{Members: slices.Clone(a.CutOver.Members)}
 	}
 	if a.Signatures != nil {
 		out.Signatures = make([]Signature, len(a.Signatures))

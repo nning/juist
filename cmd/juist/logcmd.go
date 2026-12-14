@@ -2,10 +2,12 @@ package main
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nning/juist/internal/changelog"
 	"github.com/nning/juist/internal/keys"
@@ -49,7 +51,8 @@ func logShow(a *app, args []string) error {
 	}
 	for i, e := range entries {
 		a.printf("%4d  %-44s %s\n", i, e.What, a.dim(e.Hash.String()[:12]))
-		a.printf("      %s\n", a.dim("approved by "+strings.Join(e.Signers, ", ")))
+		a.printf("      %s\n", a.dim(strings.Join(append([]string{"approved by " + strings.Join(e.Signers, ", ")},
+			a.changeTimes(&chain[i], e.Hash, false)...), ", ")))
 	}
 	a.printf("%s\n", a.dim(count(len(chain), "change")))
 	a.reportLogHealth(auth)
@@ -82,8 +85,38 @@ func (a *app) showChange(chain []types.AUM, entries []changelog.Entry, arg strin
 		}
 		a.printf("      approved by %s, with %s\n", strings.Join(e.Signers, ", "), strings.Join(keys, ", "))
 	}
+	for _, line := range a.changeTimes(&chain[i], e.Hash, true) {
+		a.printf("      %s\n", line)
+	}
 	a.printf("      %s\n", a.dim("hash "+e.Hash.String()))
 	return nil
+}
+
+// changeTimes says when a change was written, by its author's clock, and when
+// this device took it in, as far as either is known; whole gives the seconds
+// and the author's clock.
+func (a *app) changeTimes(aum *types.AUM, h types.Hash, whole bool) []string {
+	layout := "2006-01-02 15:04"
+	if whole {
+		layout += ":05"
+	}
+	var out []string
+	var written time.Time
+	if aum.Written > 0 {
+		written = time.Unix(int64(aum.Written), 0)
+		if whole {
+			out = append(out, "written "+written.Format(layout)+" by the author's clock")
+		} else {
+			out = append(out, "written "+written.Format(layout))
+		}
+	}
+	if at, ok := a.node.takenIn(h); ok {
+		if !whole && !written.IsZero() && at.Format(time.DateOnly) == written.Format(time.DateOnly) {
+			layout = "15:04"
+		}
+		out = append(out, "taken in "+at.Format(layout))
+	}
+	return out
 }
 
 // findChange is the index of the change arg names: its number as juist log
@@ -197,7 +230,9 @@ func logUpgrade(a *app, args []string) error {
 Raise the network to this build's record schema once every device supports
 it (see juist devices). --force raises it anyway; devices on older builds stop
 until updated. --when-ready, for timers, raises it without asking once every
-device is ready, and does nothing before.`}
+device is ready, and does nothing before. The move to ML-DSA-87 takes two
+upgrades; the second needs every device's new keys and every admin key, and
+runs on a member that holds one of them.`}
 	fs := newFlags(s.name)
 	yes := fs.Bool("yes", false, "do not ask")
 	force := fs.Bool("force", false, "raise it even if devices are not ready")
@@ -220,17 +255,24 @@ device is ready, and does nothing before.`}
 		}
 		return nil
 	}
-	to := types.CurrentSchema
-	if !*force {
+	to := upgradeTarget(cur)
+	cutOver := to == types.SchemaMLDSA87
+	var st *ipc.Status
+	if !*force || cutOver {
 		n, err := a.openNode()
 		if err != nil {
 			return err
 		}
-		st := liveStatus(n)
-		if st == nil || !st.InNetwork || st.NotMember {
+		if st = liveStatus(n); st == nil || !st.InNetwork || st.NotMember {
+			if cutOver {
+				return fmt.Errorf("cannot learn the devices' new keys: no juistd of this network here\n" +
+					"hint: run it on a member that holds an admin key")
+			}
 			return fmt.Errorf("cannot tell which schema each device supports: no juistd of this network here\n" +
 				"hint: run it on a member, or raise it anyway: juist log upgrade --force")
 		}
+	}
+	if !*force {
 		if lag := unready(state, st, to); len(lag) > 0 {
 			if *whenReady {
 				return nil
@@ -239,15 +281,34 @@ device is ready, and does nothing before.`}
 				"hint: update them, or raise it anyway: juist log upgrade --force", to, strings.Join(lag, ", "))
 		}
 	}
-	aum, err := auth.Builder().SchemaUpgrade(to)
+	var aum types.AUM
+	if cutOver {
+		keys, missing, kerr := a.newKeys(state)
+		if kerr != nil {
+			return kerr
+		}
+		if len(missing) > 0 {
+			if *whenReady {
+				return nil
+			}
+			return fmt.Errorf("not every device has announced its new keys: %s\n"+
+				"hint: bring them online, or remove them: juist remove DEVICE", strings.Join(missing, ", "))
+		}
+		aum, err = auth.Builder().CutOver(keys, sealer())
+	} else {
+		aum, err = auth.Builder().SchemaUpgrade(to)
+	}
 	if err != nil {
-		return err
+		return errors.New(strings.TrimPrefix(err.Error(), "log: "))
 	}
 	if *whenReady {
 		if _, err := a.signLocally(&aum, auth); err != nil {
 			return err
 		}
 		if len(aum.Signatures) > 0 && !state.SignatureStatus(&aum).Authorized() {
+			if cutOver {
+				return fmt.Errorf("raising %v to %v needs every admin key\nhint: juist log upgrade", cur, to)
+			}
 			return fmt.Errorf("raising %v to %v needs votes of other admins\nhint: juist log upgrade", cur, to)
 		}
 	} else {
@@ -260,8 +321,49 @@ device is ready, and does nothing before.`}
 			return err
 		}
 	}
-	_, err = a.submit(auth, &change{aum: aum, file: "schema-upgrade.rec", done: fmt.Sprintf("upgraded to %v", to)})
+	file := "schema-upgrade.rec"
+	if cutOver {
+		file = "cut-over.rec"
+	}
+	_, err = a.submit(auth, &change{aum: aum, file: file, done: fmt.Sprintf("upgraded to %v", to)})
 	return err
+}
+
+// upgradeTarget is the schema juist log upgrade raises cur to: the cut-over
+// to ML-DSA-87 is a step of its own.
+func upgradeTarget(cur types.SchemaVersion) types.SchemaVersion {
+	if cur < types.SchemaNewKeys {
+		return types.SchemaNewKeys
+	}
+	return types.CurrentSchema
+}
+
+// newKeys are the members' new keys juistd knows, and the names of those
+// whose it does not.
+func (a *app) newKeys(state *log.State) ([]types.MemberKeys, []string, error) {
+	d, err := a.daemon()
+	if err != nil {
+		return nil, nil, err
+	}
+	resp, err := d.call(ipc.Request{Command: ipc.CmdNewKeys})
+	if err != nil {
+		return nil, nil, err
+	}
+	known := map[types.Identity]types.MemberKeys{}
+	for _, k := range resp.NewKeys {
+		known[k.Identity] = k
+	}
+	var keys []types.MemberKeys
+	var missing []string
+	for _, n := range state.Nodes() {
+		k, ok := known[n.Identity]
+		if !ok || k.Validate() != nil || !k.EndorsedFor(&n) {
+			missing = append(missing, cmp.Or(n.Name, n.Identity.ShortString()))
+			continue
+		}
+		keys = append(keys, k)
+	}
+	return keys, missing, nil
 }
 
 // unready names the members whose juist st does not know to implement to,
@@ -291,14 +393,16 @@ func unready(state *log.State, st *ipc.Status, to types.SchemaVersion) []string 
 }
 
 // upgradeNote says that every device implements this build's schema, which
-// is above the network's, where a key in this keystore is one of its admins'.
+// is above the network's, where a key in this keystore is one of its admins';
+// before the cut-over, which devices have not announced their new keys.
 func (a *app) upgradeNote(st *ipc.Status, several bool) []line {
 	auth, err := a.networkLog()
 	if err != nil {
 		return nil
 	}
 	state := auth.State()
-	if state.Schema() >= types.CurrentSchema || len(unready(state, st, types.CurrentSchema)) > 0 {
+	to := upgradeTarget(state.Schema())
+	if state.Schema() >= types.CurrentSchema || len(unready(state, st, to)) > 0 || len(state.Nodes()) > types.MaxNodesAt(to) {
 		return nil
 	}
 	files, err := a.home.adminKeyFiles()
@@ -308,11 +412,20 @@ func (a *app) upgradeNote(st *ipc.Status, several bool) []line {
 	}) {
 		return nil
 	}
+	if to == types.SchemaMLDSA87 {
+		_, missing, err := a.newKeys(state)
+		if err != nil {
+			return nil
+		}
+		if len(missing) > 0 {
+			return []line{{kind: lineHint, apart: true, text: "not every device has announced its new keys: " + strings.Join(missing, ", ")}}
+		}
+	}
 	cmd := "juist log upgrade"
 	if several {
 		cmd += " " + a.network
 	}
-	return []line{{kind: lineHint, apart: true, text: fmt.Sprintf("every device supports %v: %s", types.CurrentSchema, cmd)}}
+	return []line{{kind: lineHint, apart: true, text: fmt.Sprintf("every device supports %v: %s", to, cmd)}}
 }
 
 func logCheckpoint(a *app, args []string) error {

@@ -47,9 +47,8 @@ revocation needs to cross the mesh.
   exchange stateless. Past `MaxHashesPerFrame` the list is cut short with the
   records nothing hangs from first, and only from a cut-short list does the
   receiver take the sender to hold the ancestors of what it lists.
-- **Announcements, address keys and leases travel by what is newer.** Below
-  schema 21 a hello carries every one the sender holds, about 6 KB a member
-  signed by ML-DSA; from it a hello says, per node, the sequence numbers of
+- **Announcements, address keys and leases travel by what is newer.** A
+  hello in a network says, per node, the sequence numbers of
   its announcement and address key and when its newest lease was issued,
   and the records frame answering it carries what is newer, or everything
   to a hello that says nothing. A peer that claims more than it holds only

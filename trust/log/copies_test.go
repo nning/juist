@@ -589,47 +589,38 @@ func TestCopiesInAnyOrderLeaveOneHeadAndState(t *testing.T) {
 }
 
 // A key a sibling removes counts against a branch only where its vote was
-// needed; below schema 19, as M17's build has it, any signature counts, and
-// the hash breaks ties.
+// needed.
 func TestOnlyANeededSignatureUndoesABranch(t *testing.T) {
-	for _, schema := range []types.SchemaVersion{types.SchemaContentForkChoice - 1, types.SchemaContentForkChoice} {
-		t.Run(schema.String(), func(t *testing.T) {
-			h := newHarnessWith(t, 3, 1, func(s *types.Snapshot) { s.Schema = schema })
-			mallory, honest := h.admins[0], h.admins[1]
-			victim := h.addNode("victim")
-			var removal, kRemoval types.AUM
-			for {
-				var err error
-				if removal, err = h.auth.Builder().RemoveNode(victim.Identity, h.sealer()); err != nil {
-					t.Fatal(err)
-				}
-				for _, k := range []types.PrivateIdentity{honest, mallory} {
-					if err := h.sign(&removal, k); err != nil {
-						t.Fatal(err)
-					}
-				}
-				if kRemoval, err = h.auth.Builder().RemoveAdminKey(mallory.Public()); err != nil {
-					t.Fatal(err)
-				}
-				if err := h.sign(&kRemoval, honest); err != nil {
-					t.Fatal(err)
-				}
-				if removal.Hash().Compare(kRemoval.Hash()) < 0 && removal.SigHash().Compare(kRemoval.SigHash()) < 0 {
-					break
-				}
-			}
-			auth := h.fork()
-			if err := auth.Inform(removal, kRemoval); err != nil {
+	h := newHarness(t, 3, 1)
+	mallory, honest := h.admins[0], h.admins[1]
+	victim := h.addNode("victim")
+	var removal, kRemoval types.AUM
+	for {
+		var err error
+		if removal, err = h.auth.Builder().RemoveNode(victim.Identity, h.sealer()); err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range []types.PrivateIdentity{honest, mallory} {
+			if err := h.sign(&removal, k); err != nil {
 				t.Fatal(err)
 			}
-			want := removal
-			if schema < types.SchemaContentForkChoice {
-				want = kRemoval
-			}
-			if auth.Head() != want.Hash() {
-				t.Fatalf("head %v, want the %v", auth.Head(), want.Kind)
-			}
-		})
+		}
+		if kRemoval, err = h.auth.Builder().RemoveAdminKey(mallory.Public()); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.sign(&kRemoval, honest); err != nil {
+			t.Fatal(err)
+		}
+		if removal.SigHash().Compare(kRemoval.SigHash()) < 0 {
+			break
+		}
+	}
+	auth := h.fork()
+	if err := auth.Inform(removal, kRemoval); err != nil {
+		t.Fatal(err)
+	}
+	if auth.Head() != removal.Hash() {
+		t.Fatalf("head %v, want the removal", auth.Head())
 	}
 }
 

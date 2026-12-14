@@ -117,6 +117,18 @@ func TestLogShow(t *testing.T) {
 }
 
 // One change is said against the state before it, by number or by hash.
+// A checkpoint, and the change that created the network, say the network's
+// schema.
+func TestLogShowsACheckpointsSchema(t *testing.T) {
+	t.Parallel()
+	c := newCLI(t)
+	c.mustRun("create", "home", "--device", "laptop")
+	c.mustRun("log", "checkpoint")
+	at := types.CurrentSchema.String()
+	mustContain(t, c.mustRun("log", "show", "0"), "creates the network \"home\" at "+at+"\n")
+	mustContain(t, c.mustRun("log", "show", "1"), "checkpoints \"home\" at "+at+"\n")
+}
+
 func TestLogShowsOneChange(t *testing.T) {
 	t.Parallel()
 	c := newCLI(t)
@@ -785,19 +797,31 @@ func TestWrap(t *testing.T) {
 	}
 }
 
-// A status names the devices not yet told of a renumbering while an old
-// address works, and once it is retired too, when they reach the moved
-// device at no address at all.
+// A status names the devices not yet heard from while an old address works;
+// once none does, health names them in a hint, and status says nothing.
 func TestStatusNamesTheDevicesNotYetMoved(t *testing.T) {
 	st := &ipc.Status{InNetwork: true, Derived: ipc.Derived{NetworkName: "home", Members: 3,
 		Unmoved: []string{"tablet"}}}
 	st.Devices = []ipc.Device{{Name: "phone", V4: "198.18.4.9", Retiring: "198.18.4.2", RetiringUntil: 2_000_000_000}}
-	mustContain(t, render(statusOf(st, testNow(), noPaint).head), "old addresses until", "not told yet: tablet")
+	v := statusOf(st, testNow(), noPaint)
+	mustContain(t, render(v.head), "old addresses until", "not heard from yet: tablet")
+	if notes := render(v.notes); strings.Contains(notes, "tablet") {
+		t.Fatalf("health names an unheard device while old addresses work:\n%s", notes)
+	}
 	st.Devices[0].Retiring, st.Devices[0].RetiringUntil = "", 0
-	mustContain(t, render(statusOf(st, testNow(), noPaint).head), "old addresses held; not told yet: tablet")
+	v = statusOf(st, testNow(), noPaint)
+	if head := render(v.head); strings.Contains(head, "Renumbering") {
+		t.Fatalf("a status past every deadline speaks of a renumbering:\n%s", head)
+	}
+	mustContain(t, render(v.notes), "before giving away an old address, wait until this device hears from tablet")
+	for _, l := range v.notes {
+		if strings.Contains(l.text, "tablet") && l.kind != lineHint {
+			t.Fatalf("an unheard device is said as a %v, not a hint", l.kind)
+		}
+	}
 	st.Unmoved = nil
-	if head := render(statusOf(st, testNow(), noPaint).head); strings.Contains(head, "old addresses") {
-		t.Fatalf("a status with nothing to follow speaks of a renumbering:\n%s", head)
+	if notes := render(statusOf(st, testNow(), noPaint).notes); strings.Contains(notes, "old address") {
+		t.Fatalf("health with nothing to follow speaks of a renumbering:\n%s", notes)
 	}
 }
 

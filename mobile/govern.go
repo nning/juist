@@ -116,7 +116,7 @@ func (c *Core) found(n *network, network, name string, key types.PrivateIdentity
 		return secret, err
 	}
 	self := resp.Self
-	if self == nil || self.Signing == nil {
+	if self == nil || self.Signing87 == nil || self.Keys.Hybrid == nil {
 		return secret, errors.New("the core gave no keys of this phone")
 	}
 	v4Range, err := govern.DrawV4(c.claimedV4)
@@ -129,14 +129,15 @@ func (c *Core) found(n *network, network, name string, key types.PrivateIdentity
 	}
 	founder := types.NodeRecord{
 		Identity: self.Identity, Name: name, WireGuard: self.Keys.WireGuard, X25519: self.Keys.X25519,
-		MLKEM: self.Keys.MLKEM, V4: &v4, Signing: self.Signing,
+		MLKEM: self.Keys.MLKEM, V4: &v4, Signing: self.Signing87, Hybrid: self.Keys.Hybrid,
 	}
-	recipient, err := govern.AdminRecipient(key)
+	recipient, err := govern.AdminRecipient(key, types.CurrentSchema)
 	if err != nil {
 		return secret, err
 	}
 	admin := types.AdminKey{Public: key.Public(), Votes: 1, Name: name, Holder: name,
-		Signing: new(key.SigningKey()), Endorsement: key.Endorsement(), Recipient: &recipient}
+		Signing: new(key.SigningKeyAt(types.CurrentSchema)), Endorsement: key.Endorsement(types.CurrentSchema),
+		Recipient: &recipient}
 	secret, commitment, err := govern.DrawBreakGlass()
 	if err != nil {
 		return secret, err
@@ -148,6 +149,9 @@ func (c *Core) found(n *network, network, name string, key types.PrivateIdentity
 	}
 	genesis.State.V4Prefix = &v4Range
 	genesis.State.PublicDERP = &types.PublicDERP{Tailscale: true}
+	if genesis.State.Schema >= types.SchemaMLDSA87 {
+		genesis.Written = uint64(time.Now().Unix())
+	}
 	if err := genesis.Sign(key); err != nil {
 		return secret, err
 	}
@@ -318,7 +322,7 @@ func (c *Core) change(slot int32, seed []byte, build func(*log.Authority) (types
 	if err != nil {
 		return false, err
 	}
-	if err := aum.Sign(key); err != nil {
+	if err := govern.Sign(auth.State(), &aum, key, time.Now()); err != nil {
 		return false, err
 	}
 	if auth.State().SignatureStatus(&aum).Authorized() {

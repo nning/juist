@@ -118,10 +118,11 @@ Quantencomputer noch ein klassischer Bruch elliptischer Kurven herausfindet.
 Heute mitgeschnittener Verkehr bleibt also geheim. Zwei Geräte beginnen ihren
 Tunnel mit einem Schlüssel aus dem [Gruppengeheimnis](#log) und übertragen
 damit nur den Log-Abgleich, bis sie einen eigenen Schlüssel vereinbart haben.
-Bei diesem Abgleich kapselt eines ein Geheimnis an den ML-KEM-768-Schlüssel
-des anderen, das andere an einen ML-KEM-768-Schlüssel, der nur für diesen
-Austausch gezogen und danach vergessen wird; sobald beide den Paarschlüssel
-bestätigt haben, setzen sie die Sitzung darauf zurück und lassen Nutzerverkehr
+Bei diesem Abgleich versiegelt eines ein Geheimnis an den Empfängerschlüssel
+des anderen und zieht nur für diesen Austausch einen ML-KEM-1024- und einen
+FrodoKEM-976-Schlüssel, die danach vergessen werden; das andere kapselt an
+jeden davon ein Geheimnis. Der Paarschlüssel nimmt alle drei auf und hält
+daher, solange eines der beiden KEMs hält. Sobald beide ihn bestätigt haben, setzen sie die Sitzung darauf zurück und lassen Nutzerverkehr
 durch. Dieser Schlüssel wird mit jeder Änderung der Mitglieder erneuert, und
 ein später gestohlenes Gerät gibt nur seinen aktuellen und seinen vorigen
 Schlüssel preis.
@@ -178,7 +179,7 @@ unterscheidet sich in drei Punkten:
 
 Jede Änderung, etwa „nas aufnehmen“, ist ein Eintrag. Er enthält den Hash
 des vorigen Eintrags und gilt erst, wenn genug Admins ihn mit ihren
-[ML-DSA-44](https://doi.org/10.6028/NIST.FIPS.204)-Schlüsseln signiert
+[ML-DSA-87](https://doi.org/10.6028/NIST.FIPS.204)-Schlüsseln signiert
 haben, die auch ein Quantencomputer nicht fälschen kann. Jedes Gerät prüft
 jede Signatur selbst, vom ersten Eintrag des Netzes an oder ab einem
 Checkpoint, den ein Quorum von Admins signiert hat.
@@ -195,8 +196,8 @@ Mitglied ist, schlägt juist Alarm, und ein Admin muss ihn auflösen.
 
 Jede Änderung an den Mitgliedern ersetzt das Gruppengeheimnis des Netzes. Das
 neue Geheimnis wird für jedes Mitglied einzeln mit
-[HPKE](https://www.rfc-editor.org/rfc/rfc9180) versiegelt, mit X25519 und
-zusätzlich [ML-KEM-768](https://doi.org/10.6028/NIST.FIPS.203). Ein
+[HPKE](https://www.rfc-editor.org/rfc/rfc9180) versiegelt, mit
+[ML-KEM-1024](https://doi.org/10.6028/NIST.FIPS.203) und zusätzlich P-384. Ein
 entferntes Gerät kann deshalb nichts lesen, was mit dem neuen Geheimnis
 geschützt ist.
 
@@ -218,7 +219,7 @@ Gruppengeheimnis schützt diese Angaben:
 Eine Einladung funktioniert schon, bevor das neue Gerät irgendein Geheimnis
 kennt. Beide Seiten führen dazu [SPAKE2](https://www.rfc-editor.org/rfc/rfc9382)
 aus, einen Schlüsselaustausch auf Basis eines kurzen Passworts, und
-vereinbaren danach einen Schlüssel mit ML-KEM-768. Code oder Link lassen
+vereinbaren danach einen Schlüssel mit ML-KEM-1024. Code oder Link lassen
 sich nicht offline erraten, und ein Gerät, das sich dazwischenschaltet,
 verrät sich durch die vier Wörter, die beide Seiten vergleichen.
 
@@ -258,6 +259,7 @@ Weitere Standards
 - [FIPS 203, ML-KEM](https://doi.org/10.6028/NIST.FIPS.203)
 - [RFC 9382, SPAKE2](https://www.rfc-editor.org/rfc/rfc9382)
 - [FIPS 204, ML-DSA](https://doi.org/10.6028/NIST.FIPS.204)
+- [FrodoKEM](https://frodokem.org/)
 - [BEP 44, Daten im BitTorrent-DHT ablegen](https://www.bittorrent.org/beps/bep_0044.html)
 
 Den vollständigen Entwurf mit den Gründen für jede Entscheidung findest du im

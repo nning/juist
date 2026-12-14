@@ -359,7 +359,8 @@ func (c *confiner) sends(pol *confinePolicy, acc *Access, p *packet.Parsed) bool
 	// A reply opens nothing: only what this node starts is its own.
 	case !known && p.IPProto == ipproto.UDP && c.opens(pol, acc, p.IPProto, p.Src):
 		return true
-	case !known && (p.IPProto == ipproto.UDP || p.IsTCPSyn() || isICMP(p.IPProto) && p.IsEchoRequest()):
+	// TCPFlags hold for TCP alone: a reused packet keeps the last one's.
+	case !known && (p.IPProto == ipproto.UDP || p.IPProto == ipproto.TCP && p.IsTCPSyn() || isICMP(p.IPProto) && p.IsEchoRequest()):
 		if !passes(acc.Sends, p.IPProto, p.Dst.Port()) {
 			return false
 		}

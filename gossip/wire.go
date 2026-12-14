@@ -26,6 +26,11 @@ const (
 	// be encoded at all.
 	maxRecordBytesPerFrame = MaxFrameSize - (2 << 20)
 
+	// maxEndpointBytesPerFrame is what a records frame's announcements may
+	// fill of the rest, leaving room for its own, its pair message and what
+	// it says it holds; those past it go in the next round.
+	maxEndpointBytesPerFrame = MaxFrameSize - maxRecordBytesPerFrame - (256 << 10)
+
 	// MaxRecordsPerFrame caps the log records one frame may carry. Anti-
 	// entropy sends what a peer is missing in as many frames as it takes.
 	MaxRecordsPerFrame = 256
@@ -36,7 +41,7 @@ const (
 
 	// MaxEndpointsPerFrame caps the announcements one frame may carry: one
 	// per member, since holding two for one member is pointless.
-	MaxEndpointsPerFrame = types.MaxNodes
+	MaxEndpointsPerFrame = types.MaxNodesBelow87
 
 	// maxKeyBytesPerFrame is the wraps a hello may carry of address keys:
 	// every member of a network at the target scale peering half the rest.
@@ -140,7 +145,7 @@ type frame struct {
 	// sets preshared keys.
 	Pair *pairkey.Msg `cbor:"13,keyasint,omitempty"`
 
-	// Seen is, in a hello from [types.SchemaSeen] on, what the sender holds
+	// Seen is, in a hello where [Options.SeenAlone], what the sender holds
 	// of each node in place of its announcements, address keys and leases,
 	// which the records frame answering it carries where newer.
 	Seen []Seen `cbor:"14,keyasint,omitempty"`

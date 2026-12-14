@@ -265,13 +265,13 @@ func (g *generator) step(base *State) (types.AUM, *State, bool) {
 		fresh := fixedNode(g.next())
 		devices = []types.PrivateIdentity{g.nodeIDs[victim.Identity]}
 		aum, err = b.RotateNodeKey(victim.Identity, types.NodeKeys{
-			WireGuard: fresh.WireGuard, X25519: fresh.X25519, MLKEM: fresh.MLKEM,
+			WireGuard: fresh.WireGuard, X25519: fresh.X25519, MLKEM: fresh.MLKEM, Hybrid: fresh.Hybrid,
 		}, fixedSealer())
 	case 5: // move a member to a new identity
 		fresh := fixedIdentity(100 + g.next())
 		g.nodeIDs[fresh.Public()] = fresh
 		devices = []types.PrivateIdentity{g.nodeIDs[victim.Identity], fresh}
-		aum, err = b.RotateIdentity(victim.Identity, fresh.Public(), fresh.SigningKey(), fixedSealer())
+		aum, err = b.RotateIdentity(victim.Identity, fresh.Public(), fresh.SigningKey87(), fixedSealer())
 	case 6: // rotate the group secret
 		aum, err = b.EpochBump(fixedSealer())
 	case 7: // settle ordering with a checkpoint
@@ -281,7 +281,7 @@ func (g *generator) step(base *State) (types.AUM, *State, bool) {
 		priv := fixedIdentity(200 + n)
 		g.adminIDs[priv.Public()] = priv
 		devices = []types.PrivateIdentity{priv}
-		k := types.AdminKey{Public: priv.Public(), Signing: new(priv.SigningKey()), Endorsement: priv.Endorsement(), Votes: 1, Holder: fmt.Sprintf("h%d", n)}
+		k := types.AdminKey{Public: priv.Public(), Signing: new(priv.SigningKey87()), Endorsement: priv.Endorsement(types.CurrentSchema), Votes: 1, Holder: fmt.Sprintf("h%d", n)}
 		if g.rng.IntN(2) == 0 && holder.Holder != "" {
 			k.Holder, k.Votes, k.Needed = holder.Holder, holder.Votes, holder.Needed
 		}
@@ -326,7 +326,7 @@ func (g *generator) step(base *State) (types.AUM, *State, bool) {
 		aum, err = b.RenameNetwork([]string{"alpha", "bravo", "charlie"}[g.rng.IntN(3)])
 	case 17: // give an admin key an encryption key
 		keys := fixedNode(g.next())
-		aum, err = b.SetAdminRecipient(holder.Public, types.RecipientKey{X25519: keys.X25519, MLKEM: keys.MLKEM})
+		aum, err = b.SetAdminRecipient(holder.Public, types.RecipientKey{X25519: keys.X25519, MLKEM: keys.MLKEM, Hybrid: keys.Hybrid})
 	case 18: // point names at a member, one another may hold, or withdraw them
 		names := [][]string{{"mx.example.org"}, {"imap.example.org", "mx.example.org"}, nil}
 		aum, err = b.SetNodeNames(victim.Identity, names[g.rng.IntN(len(names))])
@@ -371,7 +371,7 @@ func (g *generator) sign(aum *types.AUM, base *State, devices []types.PrivateIde
 			}
 		}
 	}
-	if err := SignAsDevice(aum, devices...); err != nil {
+	if err := SignAsDevice(aum, types.CurrentSchema, devices...); err != nil {
 		g.t.Fatalf("signing as the device: %v", err)
 	}
 	return verifyAgainst(aum, base) == nil

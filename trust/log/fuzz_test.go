@@ -132,7 +132,7 @@ func (fx *fuzzNetwork) sign(auth *Authority, aum *types.AUM) {
 		}
 	}
 	_ = aum.Sign(fx.admin)
-	_ = SignAsDevice(aum, fx.devices...)
+	_ = SignAsDevice(aum, types.CurrentSchema, fx.devices...)
 }
 
 func buildFuzzNetwork() (*fuzzNetwork, error) {
@@ -196,13 +196,13 @@ func buildFuzzNetwork() (*fuzzNetwork, error) {
 		},
 		func() (types.AUM, error) {
 			return b.RotateNodeKey(first, types.NodeKeys{WireGuard: fourth.WireGuard,
-				X25519: fourth.X25519, MLKEM: fourth.MLKEM}, seal)
+				X25519: fourth.X25519, MLKEM: fourth.MLKEM, Hybrid: fourth.Hybrid}, seal)
 		},
 		func() (types.AUM, error) {
-			return b.RotateIdentity(first, fixedIdentity(105).Public(), fixedIdentity(105).SigningKey(), seal)
+			return b.RotateIdentity(first, fixedIdentity(105).Public(), fixedIdentity(105).SigningKey87(), seal)
 		},
 		func() (types.AUM, error) {
-			return b.AddAdminKey(types.AdminKey{Public: fixedIdentity(10).Public(), Signing: new(fixedIdentity(10).SigningKey()), Endorsement: fixedIdentity(10).Endorsement(), Votes: 1, Holder: "other"})
+			return b.AddAdminKey(types.AdminKey{Public: fixedIdentity(10).Public(), Signing: new(fixedIdentity(10).SigningKey87()), Endorsement: fixedIdentity(10).Endorsement(types.CurrentSchema), Votes: 1, Holder: "other"})
 		},
 		func() (types.AUM, error) { return b.SetQuorum(1) },
 		func() (types.AUM, error) { return b.SetHolder(types.HolderPolicy{Name: "admin", Votes: 2, Needed: 1}) },
@@ -224,7 +224,7 @@ func buildFuzzNetwork() (*fuzzNetwork, error) {
 			return b.SetPublished(first, []types.PublishedName{{Label: "immich", Port: 443}})
 		},
 		func() (types.AUM, error) {
-			return b.SetAdminRecipient(admin.Public(), types.RecipientKey{X25519: fourth.X25519, MLKEM: fourth.MLKEM})
+			return b.SetAdminRecipient(admin.Public(), types.RecipientKey{X25519: fourth.X25519, MLKEM: fourth.MLKEM, Hybrid: fourth.Hybrid})
 		},
 		// A fork: an admission off the first member's, beside the second's.
 		func() (types.AUM, error) { return NewBuilder(afterFirst).AddNode(third, seal) },

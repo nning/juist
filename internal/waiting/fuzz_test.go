@@ -18,7 +18,7 @@ func FuzzDecode(f *testing.F) {
 	alice, aliceKey := adminKey(f)
 	bob, bobKey := adminKey(f)
 	keys := keysOf([]types.AdminKey{aliceKey, bobKey})
-	c, err := Seal(types.Hash{9}, removal(f, alice), []types.AdminKey{aliceKey, bobKey}, keys, alice,
+	c, err := Seal(types.Hash{9}, types.CurrentSchema, removal(f, alice), []types.AdminKey{aliceKey, bobKey}, keys, alice,
 		types.Identity{}, time.Unix(1000, 0), time.Hour)
 	if err != nil {
 		f.Fatal(err)
@@ -43,7 +43,7 @@ func FuzzDecode(f *testing.F) {
 				return
 			}
 			c.Signer = bob.Public()
-			if c.Sig, c.PQ, err = bob.SignBoth(c.signed()); err != nil {
+			if c.Sig, c.PQ, c.PQ87, err = bob.SignMsg(types.CurrentSchema, c.signed()); err != nil {
 				t.Fatal(err)
 			}
 			if data, err = c.Encode(); err != nil {

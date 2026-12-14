@@ -86,6 +86,9 @@ func TestStatusSaysHowNamesResolve(t *testing.T) {
 			[]line{{kind: lineWarn, text: "home.juist not resolved here: tailscaled writes /etc/resolv.conf"},
 				{kind: lineHint, text: asRoot("tailscale set --accept-dns=false") + " and " + asRoot("systemctl restart juistd") +
 					" hand it to juistd, without the tailnet's names"}}},
+		{ipc.Names{Domain: "home.juist", Not: "local_unbound refuses names without DNSSEC"},
+			[]line{{kind: lineWarn, text: "home.juist not resolved here: local_unbound refuses names without DNSSEC"},
+				{kind: lineHint, text: `"server:" and "domain-insecure: juist" in /var/unbound/conf.d/juist.conf let them through`}}},
 		{ipc.Names{Domain: "home.juist", Not: "systemd-resolved does not run on this host"},
 			[]line{{kind: lineWarn, text: "home.juist not resolved here: systemd-resolved does not run on this host"},
 				{kind: lineHint, text: "the package's juistd.service hands juistd /etc/resolv.conf, to answer this host's DNS itself"}}},

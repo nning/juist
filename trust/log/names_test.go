@@ -42,7 +42,7 @@ func TestNamesFollowTheMember(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rot, err := h.auth.Builder().RotateIdentity(mailer.Identity, fresh.Public(), fresh.SigningKey(), h.sealer())
+	rot, err := h.auth.Builder().RotateIdentity(mailer.Identity, fresh.Public(), fresh.SigningKey87(), h.sealer())
 	if err != nil {
 		t.Fatal(err)
 	}

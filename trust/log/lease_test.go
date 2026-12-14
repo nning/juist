@@ -26,7 +26,7 @@ func (h *harness) grantAdmin(id types.Identity) {
 func (h *harness) lease(signer types.Identity, head types.Hash, issued uint64) types.Lease {
 	h.t.Helper()
 	l := types.Lease{Network: h.auth.State().GenesisHash(), Head: head, Issued: issued}
-	if err := l.Sign(h.nodeIDs[signer]); err != nil {
+	if err := l.Sign(h.nodeIDs[signer], types.CurrentSchema); err != nil {
 		h.t.Fatal(err)
 	}
 	return l
@@ -56,13 +56,12 @@ func TestLeaseRoundTrip(t *testing.T) {
 		t.Fatalf("an honest lease: %v", err)
 	}
 	pqDamaged := got
-	pqDamaged.MLDSA = new(*got.MLDSA)
-	pqDamaged.MLDSA[0] ^= 1
+	pqDamaged.MLDSA87 = new(flipped(*got.MLDSA87))
 	if err := h.auth.CheckLease(&pqDamaged, 1000); err == nil {
 		t.Fatal("a lease with a damaged ML-DSA signature vouched")
 	}
 	edOnly := got
-	edOnly.MLDSA = nil
+	edOnly.MLDSA, edOnly.MLDSA87 = nil, nil
 	if err := h.auth.CheckLease(&edOnly, 1000); err == nil {
 		t.Fatal("a lease signed by Ed25519 alone vouched")
 	}
@@ -260,4 +259,12 @@ func TestAGenesisThresholdIsBoundedByItsAdminDevices(t *testing.T) {
 	if err := genesis.State.StaticValidate(true); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// flipped is sig with its first bit flipped.
+func flipped(sig types.PQSig) types.PQSig {
+	b := sig.Bytes()
+	b[0] ^= 1
+	out, _ := types.NewPQSig(b)
+	return out
 }

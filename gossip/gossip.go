@@ -52,6 +52,9 @@ type View struct {
 	Head  types.Hash
 	Epoch uint64
 
+	// Schema is the log's schema, which says how this node signs.
+	Schema types.SchemaVersion
+
 	// Anchor is the record this node's chain is resolved from: its genesis, or
 	// the newest checkpoint it compacted to. Peers answer [Log.Missing]
 	// relative to it, since records below it are ones this log refuses.
@@ -179,7 +182,7 @@ type Options struct {
 	OnLeases func([][]byte)
 
 	// SeenAlone reports whether a hello says what this node holds rather
-	// than carrying it: the network is at [types.SchemaSeen]. Nil never.
+	// than carrying it, as every network does. Nil never.
 	SeenAlone func() bool
 
 	// Waiting is the store of changes waiting for votes, handed between

@@ -29,7 +29,7 @@ func TestWhileSavingAnAnswerStandsLonger(t *testing.T) {
 	dev := f.nw.devices[1]
 	e := f.signedBy(t, dev, t0)
 	e.HomeRelay = region
-	if err := e.SignPQ(dev.identity); err != nil {
+	if err := e.SignPQ(dev.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(e); err != nil {
@@ -78,7 +78,7 @@ func TestSavingSlowsTheChecksAndBackFromItChecksAtOnce(t *testing.T) {
 	f := newReconcileFixtureWith(t, 2, func(o *Options) { o.Pace = pace; o.ReachDelay = time.Millisecond })
 	dev := f.nw.devices[1]
 	e := f.signedBy(t, dev, time.Now())
-	if err := e.SignPQ(dev.identity); err != nil {
+	if err := e.SignPQ(dev.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(e); err != nil {
@@ -153,7 +153,7 @@ func quietFixture(t *testing.T, rests bool, pace *Pace) (*reconcileFixture, *clo
 	dev := f.nw.devices[1]
 	e := f.signedBy(t, dev, t0)
 	e.Rests = rests
-	if err := e.SignPQ(dev.identity); err != nil {
+	if err := e.SignPQ(dev.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(e); err != nil {
@@ -274,7 +274,7 @@ func TestAMoveAloneHasNoQuietPeerProbed(t *testing.T) {
 		if !disco.IsZero() {
 			e.Disco = disco
 		}
-		if err := e.SignPQ(dev.identity); err != nil {
+		if err := e.SignPQ(dev.identity, types.CurrentSchema); err != nil {
 			t.Fatal(err)
 		}
 		if err := f.d.Learn(e); err != nil {
@@ -312,7 +312,7 @@ func TestTheBackstopSyncLeavesARestingMemberAlone(t *testing.T) {
 	resting, awake := f.nw.devices[1], f.nw.devices[2]
 	e := f.learn(t, resting, 4001)
 	e.Rests, e.Seq = true, e.Seq+1
-	if err := e.SignPQ(resting.identity); err != nil {
+	if err := e.SignPQ(resting.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(e); err != nil {
@@ -329,33 +329,14 @@ func TestTheBackstopSyncLeavesARestingMemberAlone(t *testing.T) {
 	}
 }
 
-// A device that rests says so where the network's schema has the field, which
-// earlier builds' decoders refuse, and not below it.
-func TestARestingDeviceSaysSoFromSchema20(t *testing.T) {
-	nw := newNetwork(t, 2)
-	v := types.SchemaRests - 1
-	nw.genesis.State.Schema = v
-	nw.genesis.Signatures = nil
-	if err := nw.genesis.Sign(nw.admin); err != nil {
-		t.Fatal(err)
-	}
-	f := newReconcileFixtureOn(t, nw, func(o *Options) { o.Rests = true })
+// A device that rests says so, and one that does not does not.
+func TestARestingDeviceSaysSo(t *testing.T) {
+	f := newReconcileFixtureWith(t, 2, func(o *Options) { o.Rests = true })
 	if err := f.d.Reconcile(); err != nil {
 		t.Fatal(err)
 	}
-	if e, ok := f.d.announcement(); !ok || e.Rests {
-		t.Fatalf("at %v the announcement says rests: %v", v, e.Rests)
-	}
-	prev := f.auth.Head()
-	up := types.AUM{Kind: types.KindSchemaUpgrade, Prev: &prev, Schema: new(types.SchemaRests)}
-	if err := up.Sign(nw.admin); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.d.Inform([]types.AUM{up}); err != nil {
-		t.Fatal(err)
-	}
 	if e, ok := f.d.announcement(); !ok || !e.Rests {
-		t.Fatalf("at %v the announcement does not say rests", types.SchemaRests)
+		t.Fatal("a resting device does not say so")
 	}
 
 	g := newReconcileFixtureWith(t, 2, nil)
@@ -498,7 +479,7 @@ func TestTheBackstopSyncReachesARestingMemberWhereAllRest(t *testing.T) {
 	resting := f.nw.devices[1]
 	e := f.learn(t, resting, 4001)
 	e.Rests, e.Seq = true, e.Seq+1
-	if err := e.SignPQ(resting.identity); err != nil {
+	if err := e.SignPQ(resting.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(e); err != nil {
@@ -537,7 +518,7 @@ func TestAChangedKeyIsProbedThoughARelayWakes(t *testing.T) {
 	dev := f.nw.devices[1]
 	e := f.signedBy(t, dev, t0)
 	e.HomeRelay, e.Rests = region, true
-	if err := e.SignPQ(dev.identity); err != nil {
+	if err := e.SignPQ(dev.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(e); err != nil {
@@ -603,7 +584,7 @@ func TestANewerHintLeavesAMembersRestAlone(t *testing.T) {
 	dev := f.nw.devices[1]
 	e := f.learn(t, dev, 4001)
 	e.Rests, e.Seq = true, e.Seq+1
-	if err := e.SignPQ(dev.identity); err != nil {
+	if err := e.SignPQ(dev.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(e); err != nil {
@@ -656,7 +637,7 @@ func TestADeviceWhoseLowerLivePeerRestsSeeksItself(t *testing.T) {
 	}
 	e := f.learn(t, lower, 4001)
 	e.Rests, e.Seq = true, e.Seq+1
-	if err := e.SignPQ(lower.identity); err != nil {
+	if err := e.SignPQ(lower.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(e); err != nil {
@@ -721,7 +702,7 @@ func TestWhileSavingTheRestingSyncFollowsTheTick(t *testing.T) {
 	resting := f.nw.devices[1]
 	e := f.learn(t, resting, 4001)
 	e.Rests, e.Seq = true, e.Seq+1
-	if err := e.SignPQ(resting.identity); err != nil {
+	if err := e.SignPQ(resting.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(e); err != nil {
@@ -901,7 +882,7 @@ func TestAnAddressIsPushedToTheAwakeAlone(t *testing.T) {
 	resting, awake := f.nw.devices[1], f.nw.devices[2]
 	e := f.learn(t, resting, 4001)
 	e.Rests, e.Seq = true, e.Seq+1
-	if err := e.SignPQ(resting.identity); err != nil {
+	if err := e.SignPQ(resting.identity, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.d.Learn(e); err != nil {
@@ -1011,7 +992,7 @@ func TestALearnedAnnouncementIsPushedOnToTheAwakeAlone(t *testing.T) {
 		f.d.pushRests.Store(false)
 		change(&e)
 		e.Seq++
-		if err := e.SignPQ(dev.identity); err != nil {
+		if err := e.SignPQ(dev.identity, types.CurrentSchema); err != nil {
 			t.Fatal(err)
 		}
 		if err := f.d.Learn(e); err != nil {
@@ -1097,7 +1078,7 @@ func newPushFixture(t *testing.T, awake, resting int, mutate func(*Options)) *pu
 		e := p.learn(t, dev, port)
 		if i >= awake {
 			e.Rests, e.Seq = true, e.Seq+1
-			if err := e.SignPQ(dev.identity); err != nil {
+			if err := e.SignPQ(dev.identity, types.CurrentSchema); err != nil {
 				t.Fatal(err)
 			}
 			if err := p.d.Learn(e); err != nil {
@@ -1170,7 +1151,7 @@ func TestADeviceThatRestsRelaysNothing(t *testing.T) {
 			}
 		}
 		e.HomeRelay, e.Seq = 7, e.Seq+1
-		if err := e.SignPQ(dev.identity); err != nil {
+		if err := e.SignPQ(dev.identity, types.CurrentSchema); err != nil {
 			t.Fatal(err)
 		}
 		if err := p.d.Learn(e); err != nil {
@@ -1186,32 +1167,14 @@ func TestADeviceThatRestsRelaysNothing(t *testing.T) {
 	}
 }
 
-// Hellos say what their sender holds where the network's schema has the
-// field, which earlier builds' decoders refuse, and carry it below.
-func TestHellosSayWhatTheyHoldFromSchema21(t *testing.T) {
-	nw := newNetwork(t, 2)
-	nw.genesis.State.Schema = types.SchemaSeen - 1
-	nw.genesis.Signatures = nil
-	if err := nw.genesis.Sign(nw.admin); err != nil {
-		t.Fatal(err)
-	}
-	f := newReconcileFixtureOn(t, nw, nil)
+// Hellos in a network say what their sender holds rather than carrying it.
+func TestHellosSayWhatTheyHold(t *testing.T) {
+	f := newReconcileFixtureWith(t, 2, nil)
 	if err := f.d.Reconcile(); err != nil {
 		t.Fatal(err)
 	}
-	if f.d.seenAlone() {
-		t.Fatalf("at %v hellos say what they hold", types.SchemaSeen-1)
-	}
-	prev := f.auth.Head()
-	up := types.AUM{Kind: types.KindSchemaUpgrade, Prev: &prev, Schema: new(types.SchemaSeen)}
-	if err := up.Sign(nw.admin); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.d.Inform([]types.AUM{up}); err != nil {
-		t.Fatal(err)
-	}
 	if !f.d.seenAlone() {
-		t.Fatalf("at %v hellos carry what they hold", types.SchemaSeen)
+		t.Fatal("hellos carry what they hold")
 	}
 }
 

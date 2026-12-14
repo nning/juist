@@ -38,6 +38,25 @@ func TestMultiAdminChangeFromStartToFinish(t *testing.T) {
 	}
 }
 
+// So in a network before the cut-over: the machine with no network signs as
+// the change's first signature was made.
+func TestAnApprovalWithoutTheLogSignsAsTheNetworkTakes(t *testing.T) {
+	t.Parallel()
+	dir := workDir(t)
+	laptop := olderNetwork(t, types.SchemaNewKeys)
+	second, key := adminKeyOf(t, "second")
+	laptop.mustRun("admins", "add", "second", key)
+	laptop.mustRun("admins", "quorum", "2", "--yes")
+	epoch := daemonLog(t, laptop).State().Epoch()
+	laptop.mustRun("rotate", "group-secret")
+	pending := filepath.Join(dir, "rotate-group-secret.rec")
+	second.mustRun("approve", "--yes", pending)
+	laptop.mustRun("apply", pending)
+	if daemonLog(t, laptop).State().Epoch() != epoch+1 {
+		t.Fatal("the approved change did not apply")
+	}
+}
+
 // TestPendingChangesAreNeverOverwritten: a pending record collects approvals
 // in place, so a second change of the same kind gets its own file.
 func TestPendingChangesAreNeverOverwritten(t *testing.T) {
@@ -189,7 +208,7 @@ func TestApproveShowsWhatItSigns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	aum, err := auth.Builder().AddAdminKey(types.AdminKey{Public: intruder.Public(), Signing: new(intruder.SigningKey()), Endorsement: intruder.Endorsement(), Votes: 1, Name: "phone"})
+	aum, err := auth.Builder().AddAdminKey(types.AdminKey{Public: intruder.Public(), Signing: new(intruder.SigningKey87()), Endorsement: intruder.Endorsement(types.CurrentSchema), Votes: 1, Name: "phone"})
 	if err != nil {
 		t.Fatal(err)
 	}

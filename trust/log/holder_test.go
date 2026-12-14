@@ -30,7 +30,7 @@ func newHolders(t *testing.T, quorum uint32, people map[string]int) *holders {
 				t.Fatal(err)
 			}
 			hs.keys[name] = append(hs.keys[name], k)
-			admins = append(admins, types.AdminKey{Public: k.Public(), Signing: new(k.SigningKey()), Endorsement: k.Endorsement(), Votes: 1, Name: name, Holder: name})
+			admins = append(admins, types.AdminKey{Public: k.Public(), Signing: new(k.SigningKey87()), Endorsement: k.Endorsement(types.CurrentSchema), Votes: 1, Name: name, Holder: name})
 		}
 	}
 	genesis, err := Genesis("people", quorum, admins, h.commitments(), nil, h.sealer())
@@ -163,12 +163,12 @@ func TestHoldersDifferingOnlyInCaseAreRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := hs.auth.Builder().AddAdminKey(types.AdminKey{Public: k.Public(), Signing: new(k.SigningKey()), Endorsement: k.Endorsement(), Votes: 1, Name: "Alice",
+	if _, err := hs.auth.Builder().AddAdminKey(types.AdminKey{Public: k.Public(), Signing: new(k.SigningKey87()), Endorsement: k.Endorsement(types.CurrentSchema), Votes: 1, Name: "Alice",
 		Holder: "Alice"}); err == nil || !strings.Contains(err.Error(), "only in case") {
 		t.Fatalf("a holder differing only in case: %v", err)
 	}
 	// One key needed is written one way only.
-	if _, err := hs.auth.Builder().AddAdminKey(types.AdminKey{Public: k.Public(), Signing: new(k.SigningKey()), Endorsement: k.Endorsement(), Votes: 1, Holder: "alice",
+	if _, err := hs.auth.Builder().AddAdminKey(types.AdminKey{Public: k.Public(), Signing: new(k.SigningKey87()), Endorsement: k.Endorsement(types.CurrentSchema), Votes: 1, Holder: "alice",
 		Needed: 1}); err == nil {
 		t.Fatal("a key needing one key, written as one, was accepted")
 	}

@@ -149,25 +149,30 @@ dann entschlüsseln. juist schützt vor beidem:
   sich abgeglichen und beide einen Paarschlüssel bestätigt haben, setzen sie
   die Sitzung auf diesen Schlüssel zurück, was den Tunnel etwa fünf Sekunden
   und mitunter eine halbe Minute anhalten kann, und lassen Verkehr durch:
-  Eines kapselt ein Geheimnis an den ML-KEM-768-Schlüssel des anderen, das
-  andere an einen ML-KEM-768-Schlüssel, der für diesen Austausch gezogen und
-  vergessen wird, sobald er beantwortet ist. Dieser Schlüssel erneuert sich
+  Eines versiegelt ein Geheimnis an den Empfängerschlüssel des anderen
+  (ML-KEM-1024 mit P-384) und zieht für diesen Austausch allein einen
+  ML-KEM-1024- und einen [FrodoKEM-976](https://frodokem.org/)-Schlüssel, die
+  es vergisst, sobald er beantwortet ist; das andere kapselt an jeden davon
+  ein Geheimnis. Der Paarschlüssel nimmt alle drei auf und hält daher, solange
+  ML-KEM oder FrodoKEM hält, die auf verschiedenen Problemen beruhen. Dieser
+  Schlüssel erneuert sich
   mit jeder Änderung der Mitglieder ohne Unterbrechung des Tunnels, und ein
   später gestohlenes Gerät gibt nur seinen aktuellen und seinen vorigen
   Schlüssel preis. Ältere löscht juist, überschreibt sie aber nicht: Wer freie
   Blöcke der Platte, einen Snapshot, ein Backup oder den Swap liest, kann noch
   einen finden.
-- Gruppengeheimnisse sind mit X25519 und ML-KEM-768 zusammen versiegelt.
+- Gruppengeheimnisse sind mit ML-KEM-1024 und P-384 zusammen versiegelt.
 - Jede Änderung am Netz und jede Nachricht, die Geräte füreinander
-  signieren, ist mit ML-DSA-44 signiert; Ed25519 allein wird abgewiesen. Die
+  signieren, ist mit ML-DSA-87 signiert; Ed25519 allein wird abgewiesen. Die
   einzige Ausnahme sind Kopien der Ankündigung eines Geräts aus dem DHT, von
   einem Relay oder aus dem LAN, die nicht mehr sagen als, wo das Gerät zu
   erreichen ist.
 - Der ML-DSA-Schlüssel jedes Geräts und jedes Admins leitet sich aus dem
   Schlüssel ab, den es schon hat, also deckt dessen Backup ihn mit ab.
 - Der Beitritt vereinbart nach der Prüfung von Code oder Link einen Schlüssel
-  mit ML-KEM-768. Wer einen Beitritt mitschneidet und später elliptische
-  Kurven bricht oder einen Quantencomputer hat, erfährt daraus nichts.
+  mit ML-KEM-1024. Wer einen Beitritt mitschneidet und später elliptische
+  Kurven bricht oder einen Quantencomputer hat, erfährt daraus nichts, solange
+  er nicht auch ML-KEM bricht.
 - Relays und juists übrige Enden nehmen nur TLS 1.3 mit X25519 und
   ML-KEM-768 an, und Geräte, die nur HTTPS erreichen, verlangen es.
   Verbindungen durch den Ingress vereinbaren ihren Schlüssel so, wo immer die
@@ -179,16 +184,27 @@ eines, das noch keinen Paarschlüssel vereinbart hat, bekommt nichts von deinem
 Verkehr: `juist health` warnt, und `juist devices` zeigt `outdated` oder
 `no pair key`.
 
+Ein Netz, das vor juist 0.37 angelegt wurde, nutzt ML-DSA-44, ML-KEM-768 und
+kein FrodoKEM, bis es in zwei Schritten von `juist log upgrade` umgestellt
+ist: Im ersten kündigt jedes Gerät seine neuen Schlüssel an; der zweite
+übernimmt sie, sobald jedes Gerät das getan hat, braucht jeden
+Admin-Schlüssel und nicht nur ein Quorum und stellt das ganze Netz auf einmal
+um. `juist log upgrade` nennt die Geräte und Admin-Schlüssel, auf die es noch
+wartet. Ab dem ersten Schritt hat ein Netz höchstens 256 Geräte.
+
 Die Grenze: Wer ein Gerät stiehlt und X25519 bricht (oder einen
 Quantencomputer hat), liest, was dieses Gerät noch lesen kann. Vom heute
 mitgeschnittenen Verkehr seiner eigenen Tunnel ist das, was seit der
 vorletzten Änderung der Mitglieder gesendet wurde, und was an ein Gerät mit
-einer Version vor Schema 26 ging. Entferne ein verlorenes Gerät sofort.
+einer Version vor Schema 26 ging. Signaturen und das Gruppengeheimnis beruhen
+allein auf ML-DSA und ML-KEM: Wer diese bricht, fälscht Änderungen und liest,
+was das Gruppengeheimnis schützt, nicht aber die Paarschlüssel, die FrodoKEM
+weiter hält. Entferne ein verlorenes Gerät sofort.
 
-juist liest Netze, deren Log auf Schema 18 oder später steht, in denen jede
-Änderung so signiert ist. Ein Netz, das mit einer älteren Version angelegt
-wurde, liest es nicht mehr: Seine Admins legen es neu an, und seine Geräte
-treten dem neuen bei.
+juist liest Netze, deren Log auf Schema 25 oder später beginnt, in denen
+jede Änderung so signiert ist. Ein Netz, dessen Log darunter beginnt, liest
+es nicht mehr: Seine Admins legen es neu an, und seine Geräte treten dem
+neuen bei.
 
 Die `SHA256SUMS` eines Releases ist neben Ed25519 mit SLH-DSA signiert, einer
 hashbasierten Signatur; das Installationsskript prüft auf einem Mac beide

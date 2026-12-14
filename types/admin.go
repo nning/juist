@@ -36,17 +36,10 @@ type AdminKey struct {
 func (k *AdminKey) Clone() *AdminKey {
 	out := *k
 	if k.Recipient != nil {
-		r := *k.Recipient
-		out.Recipient = &r
+		out.Recipient = k.Recipient.Clone()
 	}
-	if k.Signing != nil {
-		s := *k.Signing
-		out.Signing = &s
-	}
-	if k.Endorsement != nil {
-		e := *k.Endorsement
-		out.Endorsement = &e
-	}
+	out.Signing = clonePtr(k.Signing)
+	out.Endorsement = clonePtr(k.Endorsement)
 	return &out
 }
 
@@ -202,6 +195,21 @@ func ValidateVouchers(vouchers uint32, nodes []NodeRecord) error {
 	}
 	if int(vouchers) > devices {
 		return fmt.Errorf("%d admin devices cannot meet a vouching threshold of %d", devices, vouchers)
+	}
+	return nil
+}
+
+// ValidateKeysAt checks that k names the keys a network at schema v names an
+// admin key by: a signing key of its parameter set, and with an encryption
+// key, its MLKEM1024-P384 key from [SchemaMLDSA87] on.
+func (k *AdminKey) ValidateKeysAt(v SchemaVersion) error {
+	switch at87 := v >= SchemaMLDSA87; {
+	case k.Signing == nil:
+		return fmt.Errorf("admin key %v has no signing key", k.Public.ShortString())
+	case k.Signing.Is87() != at87:
+		return fmt.Errorf("admin key %v's signing key is not the one %v takes", k.Public.ShortString(), v)
+	case k.Recipient != nil && (k.Recipient.Hybrid != nil) != at87:
+		return fmt.Errorf("admin key %v's encryption key is not the one %v takes", k.Public.ShortString(), v)
 	}
 	return nil
 }

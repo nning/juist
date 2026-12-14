@@ -246,3 +246,13 @@ func TestInitWithAVoucherWarnsOfNoSpare(t *testing.T) {
 		t.Fatal("a voucher was asked of a device --no-device leaves out")
 	}
 }
+
+// A key an older juist made, with its ML-DSA-44 key alone, is named as one.
+func TestCreateNamesAnOlderJuistsKey(t *testing.T) {
+	_, key := adminKeyOf(t, "bob")
+	older := strings.Join(strings.Split(key, ".")[:3], ".")
+	_, err := parseAdminSpec("bob="+older, types.CurrentSchema)
+	if err == nil || err.Error() != `--admin "bob": key is from an older juist; make a new one with juist admins new` {
+		t.Fatalf("create --admin with an older key: %v", err)
+	}
+}

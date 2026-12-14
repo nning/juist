@@ -13,7 +13,7 @@ import (
 // A Sealer produces the epoch record that distributes a fresh group secret.
 // members is the set after the record being built; the wraps must match it
 // exactly.
-type Sealer func(epoch uint64, members []types.NodeRecord) (*types.EpochRecord, error)
+type Sealer func(epoch uint64, suite types.EpochSuite, members []types.NodeRecord) (*types.EpochRecord, error)
 
 // A Builder assembles unsigned records against a state that already satisfy
 // the semantic rules; authorization is left to the signatures.
@@ -35,11 +35,17 @@ func (b *Builder) State() *State { return b.state }
 // nobody can authorize under its own policy is rejected.
 func Genesis(network string, quorum uint32, admins []types.AdminKey,
 	disablement []types.Hash, nodes []types.NodeRecord, sealer Sealer) (types.AUM, error) {
+	return GenesisAt(types.CurrentSchema, network, quorum, admins, disablement, nodes, sealer)
+}
 
+// GenesisAt is [Genesis] of a network at schema v, whose keys admins and
+// nodes must name.
+func GenesisAt(v types.SchemaVersion, network string, quorum uint32, admins []types.AdminKey,
+	disablement []types.Hash, nodes []types.NodeRecord, sealer Sealer) (types.AUM, error) {
 	snap := &types.Snapshot{
 		Network:     network,
 		Quorum:      quorum,
-		Schema:      types.CurrentSchema,
+		Schema:      v,
 		Disablement: slices.Clone(disablement),
 		Admins:      slices.Clone(admins),
 		Nodes:       slices.Clone(nodes),
@@ -49,7 +55,7 @@ func Genesis(network string, quorum uint32, admins []types.AdminKey,
 	slices.SortFunc(snap.Nodes, func(a, b types.NodeRecord) int { return a.Identity.Compare(b.Identity) })
 
 	// Epoch 1 even without members, so zero is never a special case.
-	epoch, err := sealer(1, snap.Nodes)
+	epoch, err := sealer(1, types.SuiteAt(snap.Schema), snap.Nodes)
 	if err != nil {
 		return types.AUM{}, err
 	}
@@ -234,6 +240,7 @@ func (b *Builder) RotateNodeKey(id types.Identity, keys types.NodeKeys, sealer S
 	members[i].WireGuard = keys.WireGuard
 	members[i].X25519 = keys.X25519
 	members[i].MLKEM = keys.MLKEM
+	members[i].Hybrid = keys.Hybrid
 	// The wrap must be sealed to the new key. The log cannot prove that; the
 	// member reports a wrap it cannot open.
 	epoch, err := b.seal(sealer, members)
@@ -316,6 +323,67 @@ func (b *Builder) EpochBump(sealer Sealer) (types.AUM, error) {
 	return b.finish(types.AUM{Kind: types.KindEpochBump, Epoch: epoch})
 }
 
+// CutOver builds the record that gives every member and admin key the keys
+// in keys and raises the network to [types.SchemaMLDSA87]: members' keys
+// with the record, admin keys' with their signatures ([SignCutOver]). keys
+// must name every member, as their announcements endorse them.
+func (b *Builder) CutOver(keys []types.MemberKeys, sealer Sealer) (types.AUM, error) {
+	if b.state.schema != types.SchemaNewKeys {
+		return types.AUM{}, fmt.Errorf("log: a cut-over raises %v; the network is at %v", types.SchemaNewKeys, b.state.schema)
+	}
+	co := &types.CutOverKeys{Members: slices.Clone(keys)}
+	slices.SortFunc(co.Members, func(x, y types.MemberKeys) int { return x.Identity.Compare(y.Identity) })
+	members := b.state.Nodes()
+	if len(members) > types.MaxNodes {
+		return types.AUM{}, fmt.Errorf("log: the network has %d members; at %v it may have %d", len(members),
+			types.SchemaMLDSA87, types.MaxNodes)
+	}
+	for i := range members {
+		k, ok := slices.BinarySearchFunc(co.Members, members[i].Identity, func(m types.MemberKeys, id types.Identity) int {
+			return m.Identity.Compare(id)
+		})
+		if !ok {
+			return types.AUM{}, fmt.Errorf("log: %v has announced no new keys", members[i].Identity.ShortString())
+		}
+		members[i].Signing, members[i].Hybrid = new(co.Members[k].Signing), new(co.Members[k].Hybrid)
+	}
+	epoch, err := b.sealUnder(sealer, types.SuiteHybridP384MLKEM1024, members)
+	if err != nil {
+		return types.AUM{}, err
+	}
+	aum := types.AUM{Kind: types.KindCutOver, CutOver: co, Epoch: epoch}
+	aum.Prev = new(b.state.head)
+	if err := aum.ValidateUnsigned(); err != nil {
+		return types.AUM{}, reject(RuleMalformed, fmt.Errorf("log: %w", err))
+	}
+	if err := b.Writes(&aum); err != nil {
+		return types.AUM{}, reject(RuleMalformed, err)
+	}
+	return aum, nil
+}
+
+// SignCutOver adds priv's signature to a cut-over, by its ML-DSA-87 key,
+// carrying its new keys, whose recipient key recipient is.
+func SignCutOver(a *types.AUM, priv types.PrivateIdentity, hybrid types.HybridKey) error {
+	if a.Kind != types.KindCutOver {
+		return fmt.Errorf("log: %v is not a cut-over", a.Kind)
+	}
+	endorsement, err := priv.EndorseNewKeys(&hybrid, nil)
+	if err != nil {
+		return err
+	}
+	ed, err := priv.Endorse(types.SchemaMLDSA87)
+	if err != nil {
+		return err
+	}
+	if err := a.SignAt(priv, types.SchemaMLDSA87); err != nil {
+		return err
+	}
+	s, _ := a.Signature(priv.Public())
+	s.Key, s.Hybrid, s.Endorsement, s.KeyEndorsement = new(priv.SigningKey87()), &hybrid, &endorsement, &ed
+	return nil
+}
+
 // SchemaUpgrade builds a record raising the network's record schema, up to
 // what this build implements, so the network is not stranded.
 func (b *Builder) SchemaUpgrade(v types.SchemaVersion) (types.AUM, error) {
@@ -325,6 +393,12 @@ func (b *Builder) SchemaUpgrade(v types.SchemaVersion) (types.AUM, error) {
 	if v > types.CurrentSchema {
 		return types.AUM{}, fmt.Errorf(
 			"log: cannot author an upgrade to %v; this build implements %v", v, types.CurrentSchema)
+	}
+	if v >= types.SchemaMLDSA87 && b.state.schema < types.SchemaMLDSA87 {
+		return types.AUM{}, fmt.Errorf("log: %v is reached by a cut-over alone", types.SchemaMLDSA87)
+	}
+	if n, limit := len(b.state.nodes), types.MaxNodesAt(v); n > limit {
+		return types.AUM{}, fmt.Errorf("log: the network has %d members; at %v it may have %d", n, v, limit)
 	}
 	return b.finish(types.AUM{Kind: types.KindSchemaUpgrade, Schema: &v})
 }
@@ -362,11 +436,15 @@ func (b *Builder) RenameNode(id types.Identity, name string) (types.AUM, error) 
 }
 
 func (b *Builder) seal(sealer Sealer, members []types.NodeRecord) (*types.EpochRecord, error) {
+	return b.sealUnder(sealer, types.SuiteAt(b.state.schema), members)
+}
+
+func (b *Builder) sealUnder(sealer Sealer, suite types.EpochSuite, members []types.NodeRecord) (*types.EpochRecord, error) {
 	if sealer == nil {
 		return nil, errors.New("log: this record kind requires an epoch bump, so it needs a sealer")
 	}
 	want := b.state.epoch + 1
-	rec, err := sealer(want, members)
+	rec, err := sealer(want, suite, members)
 	if err != nil {
 		return nil, fmt.Errorf("log: sealing epoch %d: %w", want, err)
 	}
@@ -382,8 +460,7 @@ func (b *Builder) seal(sealer Sealer, members []types.NodeRecord) (*types.EpochR
 // finish sets the parent, then rejects the record if it would not apply. The
 // dry run uses a placeholder hash; only genesis depends on its own.
 func (b *Builder) finish(aum types.AUM) (types.AUM, error) {
-	head := b.state.head
-	aum.Prev = &head
+	aum.Prev = new(b.state.head)
 	if err := aum.ValidateUnsigned(); err != nil {
 		return types.AUM{}, reject(RuleMalformed, fmt.Errorf("log: %w", err))
 	}
@@ -406,19 +483,19 @@ func (b *Builder) Dry(aum *types.AUM) (*State, error) {
 }
 
 // Check is [Builder.Dry] for a record still collecting votes: everything but
-// the quorum and the self-signatures is checked.
+// the quorum, the self-signatures and a cut-over's missing admin keys is
+// checked.
 func (b *Builder) Check(aum *types.AUM) (*State, error) {
 	if err := verify(aum, b.state, true); err != nil {
 		return nil, err
 	}
-	return b.state.apply(aum, aum.Hash(), applyChain)
+	return b.state.apply(aum, aum.Hash(), applyVotes)
 }
 
 // Disable builds the record that ends the network by revealing one of its
 // break-glass secrets. It is complete as built: it carries no signature.
 func (b *Builder) Disable(secret types.DisablementSecret) (types.AUM, error) {
-	head := b.state.head
-	aum := types.AUM{Kind: types.KindDisable, Prev: &head, Secret: &secret}
+	aum := types.AUM{Kind: types.KindDisable, Prev: new(b.state.head), Secret: &secret}
 	if err := verifyAgainst(&aum, b.state); err != nil {
 		return types.AUM{}, err
 	}

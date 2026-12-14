@@ -121,9 +121,9 @@ func TestTunnelsMoveToPairKeys(t *testing.T) {
 	m := startMeshWith(t, 3, inTunnel)
 	waitFor(t, 30*time.Second, "the mesh to converge", m.converged)
 	took := m.waitForPairs(t, 30*time.Second, "every pair to hold a pair key", m.paired)
-	t.Logf("pair keys in %v", took)
+	t.Logf("pair keys in %v:%s", took, m.describePairs())
 	if !pingUntil(m.nodes[0], m.nodes[2].overlayV4(), 20*time.Second) {
-		t.Fatal("no overlay reachability on pair keys")
+		t.Fatalf("no overlay reachability on pair keys:%s", m.describePairs())
 	}
 }
 
@@ -203,6 +203,9 @@ func (c *stoppable) advance(by time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.offset += by
+	if !c.stopped.IsZero() {
+		c.stopped = c.stopped.Add(by)
+	}
 }
 
 // A follower that puts an offer off, because it answered one within
@@ -210,7 +213,14 @@ func (c *stoppable) advance(by time.Duration) {
 // anti-entropy round is needed to move the pair on.
 func TestAnOfferPutOffByThePaceIsAnsweredOnceItPasses(t *testing.T) {
 	m := &mesh{t: t, nw: newNetworkWithAdminDevices(t, 2, 0), hub: &lanHub{}}
+	leader, follower := 0, 1
+	if !pairkey.Leads(m.nw.devices[0].record.WireGuard, m.nw.devices[1].record.WireGuard) {
+		leader, follower = 1, 0
+	}
 	clocks := []*stoppable{{}, {}}
+	// Stopped from the start, the follower answers at the time it stands at,
+	// however long the pairing takes.
+	clocks[follower].stop()
 	for i, c := range clocks {
 		auth, st := m.nw.authorityFor(t)
 		m.nodes = append(m.nodes, m.startOn(t, i, m.nw.devices[i], auth, st, func(o *Options) {
@@ -221,13 +231,9 @@ func TestAnOfferPutOffByThePaceIsAnsweredOnceItPasses(t *testing.T) {
 	}
 	waitFor(t, 30*time.Second, "the mesh to converge", m.converged)
 	m.waitForPairs(t, 30*time.Second, "the two to hold a pair key", m.paired)
-	leader, follower := 0, 1
-	if !pairkey.Leads(m.nw.devices[0].record.WireGuard, m.nw.devices[1].record.WireGuard) {
-		leader, follower = 1, 0
-	}
 	// The follower stays within the pace of its answer, the leader is past
 	// its own, so it offers at once.
-	clocks[follower].stop()
+	clocks[follower].advance(time.Second)
 	clocks[leader].advance(pairkey.Pace)
 	before := m.pairKeys()
 	m.apply(t, m.nodes[0], func(b *log.Builder) (types.AUM, error) { return b.EpochBump(m.nw.sealer()) })
@@ -280,7 +286,7 @@ func TestASleeperReachesThePeerItPairedWith(t *testing.T) {
 	}
 	rotated.identity, rotated.record.Identity = fresh, fresh.Public()
 	m.apply(t, admin, func(b *log.Builder) (types.AUM, error) {
-		return b.RotateIdentity(m.nw.devices[0].record.Identity, fresh.Public(), fresh.SigningKey(), m.nw.sealer())
+		return b.RotateIdentity(m.nw.devices[0].record.Identity, fresh.Public(), fresh.SigningKey87(), m.nw.sealer())
 	}, m.nw.devices[0].identity, fresh)
 	admin.halt()
 	admin = m.startKept(t, 0, &rotated, kept[0], clock)
@@ -449,6 +455,81 @@ func TestAPairChangeNotKeptIsUndone(t *testing.T) {
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A leader whose commit is unconfirmed and whose tunnel is down tries the
+// key it had, and checks again soon rather than at the next regular check;
+// back on it, it checks again soon while the tunnel is up, since the
+// follower taking the commit up cuts it.
+func TestALeaderTryingTheOtherKeyChecksAgainSoon(t *testing.T) {
+	f := newReconcileFixtureWith(t, 6, func(*Options) {})
+	self := f.self.record.WireGuard
+	var led *device
+	at := 0
+	for i, dev := range f.nw.devices[1:] {
+		if pairkey.Leads(self, dev.record.WireGuard) {
+			led, at = dev, i+1
+			break
+		}
+	}
+	if led == nil {
+		t.Skip("this device leads no pair in this draw")
+	}
+	e, err := endpointFor(led, 7001)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.learnPairedFor(t, led, e, 3)
+	if err := f.d.Reconcile(); err != nil {
+		t.Fatal(err)
+	}
+	env, ok := f.d.pairEnvFor(led.record.Identity)
+	if !ok {
+		t.Fatal("no pair with the peer")
+	}
+	describe := func() (s string) {
+		f.d.readPairs(func(p *pairkey.Store) { s = p.Describe(env) })
+		return s
+	}
+	if s := describe(); !strings.Contains(s, "committed to") {
+		t.Fatalf("no commit: %s", s)
+	}
+	for len(f.d.recheck) > 0 {
+		<-f.d.recheck
+	}
+	f.d.refreshReach(t.Context())
+	if s := describe(); !strings.Contains(s, "probing the one before") {
+		t.Fatalf("the tunnel down, the leader tries no other key: %s", s)
+	}
+	if len(f.d.recheck) == 0 {
+		t.Fatal("trying the other key asks for no check soon")
+	}
+	<-f.d.recheck
+	if err := f.d.Reconcile(); err != nil {
+		t.Fatal(err)
+	}
+	f.mgr.answers = map[netip.Addr]bool{f.installed(t, at).Addrs[0].Addr(): true}
+	// The log sync a live tunnel starts has no peer to reach.
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	f.d.refreshReach(ctx)
+	if s := describe(); !strings.Contains(s, "probing the one before") {
+		t.Fatalf("a live tunnel moved the leader: %s", s)
+	}
+	if len(f.d.recheck) == 0 {
+		t.Fatal("on the key it had, the leader asks for no check soon")
+	}
+	// The follower took the commit up: the probe goes unanswered, though the
+	// leader's handshake on the key it had is fresh.
+	peer := f.installed(t, at)
+	f.mgr.mu.Lock()
+	f.mgr.answers = nil
+	f.mgr.tunnels = map[uint64]conn.Tunnel{peer.ID: {LastHandshake: time.Now()}}
+	f.mgr.mu.Unlock()
+	f.d.refreshReach(t.Context())
+	if s := describe(); strings.Contains(s, "probing the one before") {
+		t.Fatalf("the probe unanswered, the leader stays on the key it had: %s", s)
 	}
 }
 

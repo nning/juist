@@ -233,11 +233,14 @@ braucht, jeden mit eigenen Geräten
 | Was du siehst | Was du tun kannst |
 |---|---|
 | `hint: for changes waiting for your vote to reach you: juist admins receive` | Führe einmal `juist admins receive` aus. |
-| `juist health`: `hint: every device supports schema 21: juist log upgrade` | Führe `juist log upgrade` aus. |
-| `juist: not every device supports schema 21: phone (20)` | Aktualisiere juist auf den genannten Geräten, dann führe den Befehl erneut aus ([Aktualisieren]({{< relref "docs/updating" >}})). |
-| `juist: the network predates rotating an identity key` | Aktualisiere juist auf allen Geräten, dann führe `juist log upgrade` aus. |
-| `--admin "bob": a key with no signing key, from an older juist` | bob ruft `juist admins new bob` mit dieser Version noch einmal auf und schickt die neue Zeile. |
-| `juist: key has no signing key; it is from an older juist` | bob ruft `juist admins new bob` mit dieser Version auf und schickt den Befehl, den es ausgibt, vollständig. |
+| `juist health`: `hint: every device supports schema 27: juist log upgrade` | Führe `juist log upgrade` aus. |
+| `juist: not every device supports schema 27: phone (26)` | Aktualisiere juist auf den genannten Geräten, dann führe den Befehl erneut aus ([Aktualisieren]({{< relref "docs/updating" >}})). |
+| `juist: --admin "bob": key is from an older juist; …` | bob ruft `juist admins new bob` mit dieser Version noch einmal auf und schickt die neue Zeile. |
+| `juist: key is from an older juist; …` | bob ruft `juist admins new bob` mit dieser Version auf und schickt den Befehl, den es ausgibt, vollständig. |
+| `juist health`: `hint: not every device has announced its new keys: phone` | Bring die genannten Geräte online oder entferne sie, bevor du `juist log upgrade` ausführst. |
+| `juist: not every device has announced its new keys: phone` | Bring die genannten Geräte online oder entferne sie, dann führe den Befehl erneut aus ([Aktualisieren]({{< relref "docs/updating" >}}#schema-28-zwei-schritte)). |
+| `juist: raising schema 27 to schema 28 needs every admin key` | Führe `juist log upgrade` selbst aus; jeder Admin-Schlüssel bestätigt es. |
+| `pending cut-over.rec: needs the key's own signature: bob` | bob bestätigt es auf einem Gerät im Netz; der Schritt auf Schema 28 braucht jeden Admin-Schlüssel. |
 | `hint: bob cannot read it on an admin device yet; send them the file` | Schick bob die `.rec`-Datei, er ruft damit `juist approve FILE` auf. |
 | `juist: no admin key of this network in …` | Führe den Befehl dort aus, wo der Schlüssel eines Admins liegt. |
 | `juist: run as alice, without sudo: …` | Führe den Befehl noch einmal ohne sudo aus. |

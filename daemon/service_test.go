@@ -1258,7 +1258,7 @@ func TestTheDisableRecordComesFirstOffTheChain(t *testing.T) {
 	if err := mesh.Inform([]types.AUM{aum}); err != nil {
 		t.Fatal(err)
 	}
-	chain, err := f.s.chain()
+	chain, _, err := f.s.chain()
 	if err != nil {
 		t.Fatal(err)
 	}

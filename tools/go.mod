@@ -1,6 +1,6 @@
 module github.com/nning/juist/tools
 
-go 1.27.4
+go 1.27.5
 
 // golang.org/x/tools 0.53 (golang.org/x/vuln 1.10) fails to load go1.27's
 // std: "requires go1.27 or later"; stay on 0.52 until that is fixed.

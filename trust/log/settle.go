@@ -22,6 +22,8 @@ func (s *State) inEffect(a *types.AUM, revokes bool) bool {
 		return s.epoch >= a.Epoch.Epoch
 	case types.KindSchemaUpgrade:
 		return s.schema >= *a.Schema
+	case types.KindCutOver:
+		return s.schema >= types.SchemaMLDSA87
 	case types.KindAddNode:
 		n := node(a.Node.Identity)
 		return n != nil && sameAdmission(n, a.Node)
@@ -57,7 +59,7 @@ func (s *State) inEffect(a *types.AUM, revokes bool) bool {
 		return !ok
 	case types.KindSetAdminRecipient:
 		k, ok := s.admins[*a.Subject]
-		return ok && k.Recipient != nil && *k.Recipient == *a.Recipient
+		return ok && k.Recipient != nil && k.Recipient.Equal(a.Recipient)
 	case types.KindSetHolder:
 		held := false
 		for _, k := range s.admins {

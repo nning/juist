@@ -27,6 +27,7 @@ func testNode(t *testing.T) (types.NodeRecord, *PrivateKeys) {
 		WireGuard: types.WGKey{1},
 		X25519:    x,
 		MLKEM:     m,
+		Hybrid:    new(priv.Hybrid()),
 	}, priv
 }
 
@@ -45,6 +46,21 @@ func TestCiphersuiteIsTheIntendedOne(t *testing.T) {
 	if got, want := len(pub.Bytes()), types.X25519KeySize+types.MLKEMKeySize; got != want {
 		t.Fatalf("serialized recipient key is %d bytes, want %d", got, want)
 	}
+	// Past the cut-over: MLKEM1024-P384, under the same KDF and AEAD.
+	hybrid, err := sealingKey(types.SuiteHybridP384MLKEM1024, node.X25519, node.MLKEM, node.Hybrid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := hybrid.KEM().ID(), uint16(0x0051); got != want || hpke.MLKEM1024P384().ID() != want {
+		t.Fatalf("the recipient key past the cut-over uses KEM %#x, want MLKEM1024-P384 (%#x)", got, want)
+	}
+	if kdf().ID() != hpke.HKDFSHA256().ID() || aead().ID() != hpke.ChaCha20Poly1305().ID() {
+		t.Fatal("the group secret is sealed under another KDF or AEAD")
+	}
+	if types.SuiteAt(types.SchemaMLDSA87) != types.SuiteHybridP384MLKEM1024 ||
+		types.SuiteAt(types.SchemaMLDSA87-1) != types.SuiteHybridX25519MLKEM768 {
+		t.Fatal("a schema takes another suite")
+	}
 }
 
 // TestSealedSizeMatchesSchema pins the constant the record schema validates
@@ -52,12 +68,15 @@ func TestCiphersuiteIsTheIntendedOne(t *testing.T) {
 // every epoch record be silently rejected at the length check.
 func TestSealedSizeMatchesSchema(t *testing.T) {
 	node, _ := testNode(t)
-	rec, err := SealTo(Secret{}, 1, []types.NodeRecord{node})
-	if err != nil {
-		t.Fatalf("SealTo: %v", err)
-	}
-	if got := len(rec.Wraps[0].Sealed); got != types.SealedSecretSize {
-		t.Fatalf("sealed wrap is %d bytes, types.SealedSecretSize says %d", got, types.SealedSecretSize)
+	for suite, want := range map[types.EpochSuite]int{types.SuiteHybridX25519MLKEM768: types.SealedSecretSize,
+		types.SuiteHybridP384MLKEM1024: types.SealedSecretSize1024} {
+		rec, err := SealTo(Secret{}, 1, suite, []types.NodeRecord{node})
+		if err != nil {
+			t.Fatalf("SealTo: %v", err)
+		}
+		if got := len(rec.Wraps[0].Sealed); got != want || suite.SealedSize() != want {
+			t.Fatalf("sealed wrap under %v is %d bytes, types says %d", suite, got, want)
+		}
 	}
 }
 
@@ -69,7 +88,7 @@ func TestSealAndOpen(t *testing.T) {
 		nodes = append(nodes, n)
 		privs = append(privs, p)
 	}
-	secret, rec, err := NewEpoch(7, nodes)
+	secret, rec, err := NewEpoch(7, types.SuiteHybridX25519MLKEM768, nodes)
 	if err != nil {
 		t.Fatalf("NewEpoch: %v", err)
 	}
@@ -90,7 +109,7 @@ func TestSealAndOpen(t *testing.T) {
 func TestOpenRejectsWrongRecipient(t *testing.T) {
 	a, privA := testNode(t)
 	b, privB := testNode(t)
-	_, rec, err := NewEpoch(1, []types.NodeRecord{a, b})
+	_, rec, err := NewEpoch(1, types.SuiteHybridX25519MLKEM768, []types.NodeRecord{a, b})
 	if err != nil {
 		t.Fatalf("NewEpoch: %v", err)
 	}
@@ -107,7 +126,7 @@ func TestOpenRejectsWrongRecipient(t *testing.T) {
 func TestOpenRejectsNonMember(t *testing.T) {
 	member, _ := testNode(t)
 	outsider, privOut := testNode(t)
-	_, rec, err := NewEpoch(1, []types.NodeRecord{member})
+	_, rec, err := NewEpoch(1, types.SuiteHybridX25519MLKEM768, []types.NodeRecord{member})
 	if err != nil {
 		t.Fatalf("NewEpoch: %v", err)
 	}
@@ -121,7 +140,7 @@ func TestOpenRejectsNonMember(t *testing.T) {
 // info binding stops it.
 func TestOpenRejectsReplayedEpoch(t *testing.T) {
 	node, priv := testNode(t)
-	secret, rec1, err := NewEpoch(1, []types.NodeRecord{node})
+	secret, rec1, err := NewEpoch(1, types.SuiteHybridX25519MLKEM768, []types.NodeRecord{node})
 	if err != nil {
 		t.Fatalf("NewEpoch: %v", err)
 	}
@@ -137,7 +156,7 @@ func TestOpenRejectsReplayedEpoch(t *testing.T) {
 func TestOpenDetectsMismatchedSecrets(t *testing.T) {
 	a, privA := testNode(t)
 	b, privB := testNode(t)
-	honest, honestRec, err := NewEpoch(1, []types.NodeRecord{a, b})
+	honest, honestRec, err := NewEpoch(1, types.SuiteHybridX25519MLKEM768, []types.NodeRecord{a, b})
 	if err != nil {
 		t.Fatalf("NewEpoch: %v", err)
 	}
@@ -146,7 +165,7 @@ func TestOpenDetectsMismatchedSecrets(t *testing.T) {
 	if other.Equal(honest) {
 		t.Fatal("test secrets collided")
 	}
-	evilRec, err := SealTo(other, 1, []types.NodeRecord{b})
+	evilRec, err := SealTo(other, 1, types.SuiteHybridX25519MLKEM768, []types.NodeRecord{b})
 	if err != nil {
 		t.Fatalf("SealTo: %v", err)
 	}
@@ -169,7 +188,7 @@ func TestOpenDetectsMismatchedSecrets(t *testing.T) {
 
 func TestOpenRejectsTamperedCiphertext(t *testing.T) {
 	node, priv := testNode(t)
-	_, rec, err := NewEpoch(1, []types.NodeRecord{node})
+	_, rec, err := NewEpoch(1, types.SuiteHybridX25519MLKEM768, []types.NodeRecord{node})
 	if err != nil {
 		t.Fatalf("NewEpoch: %v", err)
 	}
@@ -190,7 +209,7 @@ func TestSealRejectsInvalidRecipientKeys(t *testing.T) {
 	for i := range bad.MLKEM {
 		bad.MLKEM[i] = 0xff
 	}
-	if _, err := SealTo(Secret{}, 1, []types.NodeRecord{bad}); err == nil {
+	if _, err := SealTo(Secret{}, 1, types.SuiteHybridX25519MLKEM768, []types.NodeRecord{bad}); err == nil {
 		t.Fatal("sealed to an ML-KEM key that fails the modulus check")
 	}
 	zeroKeyed := node
@@ -200,7 +219,7 @@ func TestSealRejectsInvalidRecipientKeys(t *testing.T) {
 	}
 	bad = node
 	bad.X25519 = types.X25519Key{} // low-order point
-	if _, err := SealTo(Secret{}, 1, []types.NodeRecord{bad}); err == nil {
+	if _, err := SealTo(Secret{}, 1, types.SuiteHybridX25519MLKEM768, []types.NodeRecord{bad}); err == nil {
 		t.Fatal("sealed to a low-order X25519 key")
 	}
 }
@@ -219,7 +238,7 @@ func TestKeyPersistenceRoundTrip(t *testing.T) {
 	if gotX != node.X25519 || gotM != node.MLKEM {
 		t.Fatal("restored keys have different public halves")
 	}
-	_, rec, err := NewEpoch(1, []types.NodeRecord{node})
+	_, rec, err := NewEpoch(1, types.SuiteHybridX25519MLKEM768, []types.NodeRecord{node})
 	if err != nil {
 		t.Fatalf("NewEpoch: %v", err)
 	}
@@ -282,8 +301,8 @@ func TestCatchUpKeyOpensOnlyForItsSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(sealed) != types.SealedSecretSize {
-		t.Fatalf("a sealed catch-up key is %d bytes, the grant carries %d", len(sealed), types.SealedSecretSize)
+	if len(sealed) != types.SealedSecretSize1024 {
+		t.Fatalf("a sealed catch-up key is %d bytes, the grant carries %d", len(sealed), types.SealedSecretSize1024)
 	}
 	got, err := OpenCatchUp(network, rec.Identity, priv, nonce, sealed)
 	if err != nil || got != key {
@@ -319,10 +338,10 @@ func TestAdminRecipientFollowsFromTheSeed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ra, _ := a.Recipient()
-	rb, _ := b.Recipient()
-	ro, _ := other.Recipient()
-	if ra != rb || ra == ro {
+	ra, _ := a.Recipient(types.CurrentSchema)
+	rb, _ := b.Recipient(types.CurrentSchema)
+	ro, _ := other.Recipient(types.CurrentSchema)
+	if !ra.Equal(&rb) || ra.Equal(&ro) {
 		t.Fatal("an admin key's encryption key is not a function of its seed alone")
 	}
 	if _, err := AdminRecipient(seed[:31]); err == nil {
@@ -340,7 +359,7 @@ func TestSealKeyToOpensForItsReaderAlone(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r, _ := p.Recipient()
+		r, _ := p.Recipient(types.CurrentSchema)
 		ids, privs, keys = append(ids, types.Identity{byte(i + 1)}), append(privs, p), append(keys, r)
 	}
 	ctx, key := []byte("network+change"), [KeySize]byte{7}

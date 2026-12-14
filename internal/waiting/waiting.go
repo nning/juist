@@ -30,7 +30,7 @@ const (
 
 	// MaxSize caps an encoded change: the largest record, sealed, and a key
 	// for every admin.
-	MaxSize = types.MaxRecordSize + types.MaxAdmins*(secrets.SealedKeySize+64) + types.SigSize + types.PQSigSize + 4096
+	MaxSize = types.MaxRecordSize + types.MaxAdmins*(secrets.SealedKeySize+64) + types.SigSize + types.PQSigSize44 + types.PQSigSize87 + 4096
 
 	// MaxAbout caps the devices a change is about.
 	MaxAbout = 16
@@ -73,7 +73,8 @@ type Change struct {
 	// record is signed by too.
 	Proposer types.Identity `cbor:"11,keyasint"`
 
-	PQ *types.PQSig `cbor:"12,keyasint,omitempty"`
+	PQ   *types.PQSig `cbor:"12,keyasint,omitempty"`
+	PQ87 *types.PQSig `cbor:"13,keyasint,omitempty"`
 }
 
 // A Reader is an admin key the change is sealed to, and its key to the body.
@@ -89,10 +90,11 @@ var ErrNoReaders = errors.New("no admin key has an encryption key to seal the ch
 // Seal hands on aum, a change to network, as signer, for proposer, or the
 // signer where that is zero: sealed to every admin key of admins with an
 // encryption key it can be sealed to, and expiring after ttl, at most
-// [MaxLifetime], and signed by both of signer's keys. keyOf names the signing
-// keys records are verified against.
-func Seal(network types.Hash, aum *types.AUM, admins []types.AdminKey, keyOf func(types.Identity) *types.SigningKey,
-	signer types.PrivateIdentity, proposer types.Identity, now time.Time, ttl time.Duration) (*Change, error) {
+// [MaxLifetime], and signed by signer as the network at schema v asks. keyOf
+// names the signing keys records are verified against.
+func Seal(network types.Hash, v types.SchemaVersion, aum *types.AUM, admins []types.AdminKey,
+	keyOf func(types.Identity) *types.SigningKey, signer types.PrivateIdentity, proposer types.Identity, now time.Time,
+	ttl time.Duration) (*Change, error) {
 	if aum.Prev == nil {
 		return nil, errors.New("waiting: a genesis does not wait in a network")
 	}
@@ -138,7 +140,7 @@ func Seal(network types.Hash, aum *types.AUM, admins []types.AdminKey, keyOf fun
 		return nil, ErrNoReaders
 	}
 	slices.SortFunc(c.Readers, func(a, b Reader) int { return a.Admin.Compare(b.Admin) })
-	if c.Sig, c.PQ, err = signer.SignBoth(c.signed()); err != nil {
+	if c.Sig, c.PQ, c.PQ87, err = signer.SignMsg(v, c.signed()); err != nil {
 		return nil, err
 	}
 	return c, c.validate()
@@ -204,6 +206,7 @@ var aboutSubject = map[types.Kind]bool{
 	types.KindDisable:           false,
 	types.KindSetPolicy:         false,
 	types.KindSetPublicDERP:     false,
+	types.KindCutOver:           false,
 }
 
 // Open reads the change as the admin key admin, and checks that it is what
@@ -311,7 +314,7 @@ func Decode(b []byte) (_ *Change, err error) {
 // VerifyPQ checks the signer's ML-DSA signature against key, the signing key
 // the log names for it.
 func (c *Change) VerifyPQ(key *types.SigningKey) error {
-	if key == nil || !key.Verify(c.signed(), c.PQ) {
+	if !types.VerifyMsg(key, c.signed(), c.PQ, c.PQ87) {
 		return errors.New("waiting: the signer's ML-DSA signature does not verify")
 	}
 	return nil
@@ -338,7 +341,7 @@ func (c *Change) validate() error {
 		if i > 0 && c.Readers[i-1].Admin.Compare(r.Admin) >= 0 {
 			return errors.New("waiting: readers are not sorted and unique")
 		}
-		if len(r.Key) != secrets.SealedKeySize {
+		if len(r.Key) != types.SealedSecretSize && len(r.Key) != types.SealedSecretSize1024 {
 			return fmt.Errorf("waiting: a reader's key is %d bytes", len(r.Key))
 		}
 	}
@@ -349,7 +352,7 @@ func (c *Change) validate() error {
 // a label of its own.
 func (c *Change) signed() []byte {
 	unsigned := *c
-	unsigned.Sig, unsigned.PQ = types.Sig{}, nil
+	unsigned.Sig, unsigned.PQ, unsigned.PQ87 = types.Sig{}, nil, nil
 	b, err := encMode.Marshal(&unsigned)
 	if err != nil {
 		panic(fmt.Sprintf("waiting: encoding a change: %v", err))

@@ -1,0 +1,182 @@
+(* How the new keys enter the log at the cut-over (types/mldsa.go
+   EndorseNewKeys, daemon/announce.go, cmd/juist/logcmd.go newKeys,
+   trust/log/builder.go CutOver and SignCutOver, trust/log/apply.go cutOver,
+   types/aum.go VerifyCutOver): each member's ML-DSA-44 key endorses its
+   ML-DSA-87 key and its MLKEM1024-P384 recipient key, naming the recipient
+   key its node record holds, juistd announces the endorsement, the CLI
+   takes from juistd only the keys an endorsement by the member's key in
+   its log covers, for the recipient key its log names, and seals the new
+   epoch to them; each
+   admin key signs the record by its new ML-DSA-87 key, carrying that key
+   and its recipient key, endorsed by its ML-DSA-44 key, and the new key by
+   its identity's Ed25519 key; a validator takes the record only where
+   every endorsement verifies against the keys its log names and every
+   admin key signed.
+
+   Attacker (docs/02-threat-model.md): the network and every daemon
+   (residual weakness 10), which carry announcements and hand the CLI any
+   keys they like; an admin key below quorum, adB, which the attacker
+   holds and signs with; member C's identity seed, from which both of its
+   ML-DSA keys derive; and member R's sealing keys from before R ran
+   `juist rotate`, which a thief read and R then replaced.
+
+   Abstractions: a record names one member, so the member's queries hold
+   for each of several; the log before the cut-over is the members' and
+   admin keys' identities and ML-DSA-44 keys, which the validator and the
+   CLI hold alike, R's after its rotation; ML-DSA-44, ML-DSA-87 and Ed25519 are three signatures,
+   the ML-DSA keys derived from the identity's seed; a recipient key is
+   derived from the sealing keys it is a function of, and so is the
+   X25519 and ML-KEM-768 key the node record names; HPKE is one
+   public-key encryption with its info bound in; a record's SigHash is the
+   hash of its content, which holds the members' keys and the sealed epoch
+   but not the admin keys' signatures. The admin approves a record someone
+   else built as it would its own, after the same check.
+
+   Comments opening with an @ name the labels the code must use and the
+   fields each value is made of, in order. A label is followed by a zero
+   byte where it heads a field list. *)
+
+free c: channel.
+
+fun hash(bitstring): bitstring.
+fun pk(bitstring): bitstring.
+fun pk44(bitstring): bitstring.
+fun pk87(bitstring): bitstring.
+fun signEd(bitstring, bitstring): bitstring.
+fun sign44(bitstring, bitstring): bitstring.
+fun sign87(bitstring, bitstring): bitstring.
+(* False, not a failure, on another key's signature. *)
+fun verifyEd(bitstring, bitstring, bitstring): bool
+reduc forall sk: bitstring, m: bitstring; verifyEd(pk(sk), m, signEd(sk, m)) = true
+otherwise forall k: bitstring, m: bitstring, s: bitstring; verifyEd(k, m, s) = false.
+fun verify44(bitstring, bitstring, bitstring): bool
+reduc forall sk: bitstring, m: bitstring; verify44(pk44(sk), m, sign44(sk, m)) = true
+otherwise forall k: bitstring, m: bitstring, s: bitstring; verify44(k, m, s) = false.
+fun verify87(bitstring, bitstring, bitstring): bool
+reduc forall sk: bitstring, m: bitstring; verify87(pk87(sk), m, sign87(sk, m)) = true
+otherwise forall k: bitstring, m: bitstring, s: bitstring; verify87(k, m, s) = false.
+
+fun rpk(bitstring): bitstring.
+fun xpk(bitstring): bitstring.
+fun hpke(bitstring, bitstring, bitstring): bitstring.
+reduc forall sk: bitstring, info: bitstring, m: bitstring; hpkeOpen(sk, info, hpke(rpk(sk), info, m)) = m.
+
+(*@ label LabelNewKeys "juist/new-keys/v1" *)
+const LabelNewKeys: bitstring [data].
+(*@ label LabelEndorsement "juist/signing-key/v1" *)
+const LabelEndorsement: bitstring [data].
+
+(*@ fields newKeys: LabelNewKeys identity signing hybrid x25519 mlkem *)
+(*@ fields adminNewKeys: LabelNewKeys identity signing hybrid *)
+(*@ fields endorsement: LabelEndorsement identity signing *)
+
+const cutover: bitstring [data].
+const epochInfo: bitstring [data].
+
+free skM: bitstring [private].
+free skR: bitstring [private].
+free skC: bitstring [private].
+free skA: bitstring [private].
+free skB: bitstring [private].
+
+event Endorses(bitstring, bitstring, bitstring).     (* member, signing, hybrid *)
+event Rotates(bitstring, bitstring).                 (* member, the hybrid key it replaced *)
+event AdminEndorses(bitstring, bitstring, bitstring).
+event Seals(bitstring, bitstring, bitstring).        (* member, hybrid, epoch secret *)
+event AdminSigns(bitstring, bitstring).              (* admin, SigHash *)
+event AdoptsMember(bitstring, bitstring, bitstring). (* member, signing, hybrid *)
+event AdoptsAdmin(bitstring, bitstring, bitstring).
+event Adopts(bitstring).                             (* SigHash *)
+
+letfun newKeysMsg(id: bitstring, k: bitstring, h: bitstring, cur: bitstring) = hash((LabelNewKeys, id, k, h, cur)).
+letfun adminNewKeysMsg(id: bitstring, k: bitstring, h: bitstring) = hash((LabelNewKeys, id, k, h)).
+
+(* juistd's announcement of its new keys: EndorseNewKeys. *)
+let Announce(sk: bitstring, sealing: bitstring) =
+  event Endorses(pk(sk), pk87(sk), rpk(sealing));
+  out(c, (pk(sk), pk87(sk), rpk(sealing), sign44(sk, newKeysMsg(pk(sk), pk87(sk), rpk(sealing), xpk(sealing))))).
+
+(* A member's sealing keys before and after `juist rotate`: each announced
+   while it was the member's, the prior one then read by a thief. *)
+let Rotating(sk: bitstring, prior: bitstring, cur: bitstring) =
+  event Endorses(pk(sk), pk87(sk), rpk(prior));
+  out(c, (pk(sk), pk87(sk), rpk(prior), sign44(sk, newKeysMsg(pk(sk), pk87(sk), rpk(prior), xpk(prior)))));
+  event Rotates(pk(sk), rpk(prior));
+  out(c, prior);
+  Announce(sk, cur).
+
+(* An admin key's signature on a cut-over: SignCutOver. *)
+letfun adminSig(sk: bitstring, sealing: bitstring, sh: bitstring) =
+  (pk(sk), pk87(sk), rpk(sealing), sign44(sk, adminNewKeysMsg(pk(sk), pk87(sk), rpk(sealing))),
+   signEd(sk, hash((LabelEndorsement, pk(sk), pk87(sk)))), sign87(sk, sh)).
+
+(* The honest admin key at its CLI, holding the log that names member id by
+   its ML-DSA-44 key prior and its recipient key cur: it builds a cut-over from keys juistd hands it
+   (newKeys, CutOver), sealing a fresh epoch to them, or approves one
+   another built; either only where the member's endorsement verifies. *)
+let Admin(sk: bitstring, sealing: bitstring, id: bitstring, prior: bitstring, cur: bitstring) =
+  (in(c, (=id, k: bitstring, h: bitstring, e: bitstring));
+   if verify44(prior, newKeysMsg(id, k, h, cur), e) then
+   new ep: bitstring;
+   event Seals(id, h, ep);
+   let body = (cutover, id, k, h, e, hpke(h, epochInfo, ep)) in
+   event AdminSigns(pk(sk), hash(body));
+   out(c, (body, adminSig(sk, sealing, hash(body)))))
+  |
+  (in(c, (=cutover, =id, k: bitstring, h: bitstring, e: bitstring, sealed: bitstring));
+   if verify44(prior, newKeysMsg(id, k, h, cur), e) then
+   let body = (cutover, id, k, h, e, sealed) in
+   event AdminSigns(pk(sk), hash(body));
+   out(c, adminSig(sk, sealing, hash(body)))).
+
+(* One admin key's signature, checked against its ML-DSA-44 key prior as
+   VerifyCutOver does: its new keys endorsed, its new key its identity's,
+   and the record signed by it. *)
+letfun adminSigned(id: bitstring, prior: bitstring, sh: bitstring, s: bitstring) =
+  let (=id, k: bitstring, h: bitstring, e: bitstring, ke: bitstring, pq: bitstring) = s in
+  if verify44(prior, adminNewKeysMsg(id, k, h), e) && verifyEd(id, hash((LabelEndorsement, id, k)), ke) &&
+     verify87(k, sh, pq) then (k, h).
+
+(* A validator whose log names member id by prior and cur and the admin keys
+   A and B by their ML-DSA-44 keys: cutOver and verify. *)
+let Validator(id: bitstring, prior: bitstring, cur: bitstring) =
+  in(c, ((=cutover, =id, k: bitstring, h: bitstring, e: bitstring, sealed: bitstring), sA: bitstring, sB: bitstring));
+  let body = (cutover, id, k, h, e, sealed) in
+  if verify44(prior, newKeysMsg(id, k, h, cur), e) then
+  let (kA: bitstring, hA: bitstring) = adminSigned(pk(skA), pk44(skA), hash(body), sA) in
+  let (kB: bitstring, hB: bitstring) = adminSigned(pk(skB), pk44(skB), hash(body), sB) in
+  event Adopts(hash(body));
+  event AdoptsAdmin(pk(skA), kA, hA);
+  event AdoptsAdmin(pk(skB), kB, hB);
+  event AdoptsMember(id, k, h).
+
+(* A member's new keys enter only as it endorsed them, whatever juistd,
+   the network and the compromised admin key do. *)
+query k: bitstring, h: bitstring; event(AdoptsMember(pk(skM), k, h)) ==> event(Endorses(pk(skM), k, h)).
+(* So do an admin key's. *)
+query k: bitstring, h: bitstring; event(AdoptsAdmin(pk(skA), k, h)) ==> event(AdminEndorses(pk(skA), k, h)).
+(* No cut-over is taken that the honest admin key did not sign. *)
+query sh: bitstring; event(Adopts(sh)) ==> event(AdminSigns(pk(skA), sh)).
+(* The epoch the CLI seals to a member's new key stays secret. *)
+query h: bitstring, ep: bitstring; event(Seals(pk(skM), h, ep)) && attacker(ep).
+(* A member's keys enter, given an honest run: ProVerif finds the trace. *)
+query k: bitstring, h: bitstring; event(AdoptsMember(pk(skM), k, h)).
+(* Whoever holds a member's identity seed puts in keys of its own for that
+   member, and for none other (the first query). *)
+query k: bitstring, h: bitstring; event(AdoptsMember(pk(skC), k, h)) ==> event(Endorses(pk(skC), k, h)).
+(* An endorsement names the recipient key it was made for: one from before
+   the member rotated no longer verifies, and a thief of the prior sealing
+   keys reads no epoch sealed to its new keys. *)
+query h: bitstring, ep: bitstring; event(Seals(pk(skR), h, ep)) && attacker(ep).
+
+process
+  new sealA: bitstring; new sealB: bitstring; new sealM: bitstring; new sealC: bitstring;
+  new priorR: bitstring; new sealR: bitstring;
+  out(c, (pk(skM), pk44(skM), pk(skR), pk44(skR), pk(skC), pk44(skC), pk(skA), pk44(skA), skB, sealB, skC));
+  out(c, (xpk(sealM), xpk(sealC), xpk(priorR), xpk(sealR)));
+  event AdminEndorses(pk(skA), pk87(skA), rpk(sealA));
+  ((!Announce(skM, sealM)) | (!Announce(skC, sealC)) | Rotating(skR, priorR, sealR) |
+   (!Admin(skA, sealA, pk(skM), pk44(skM), xpk(sealM))) | (!Admin(skA, sealA, pk(skR), pk44(skR), xpk(sealR))) |
+   (!Admin(skA, sealA, pk(skC), pk44(skC), xpk(sealC))) |
+   (!Validator(pk(skM), pk44(skM), xpk(sealM))) | (!Validator(pk(skR), pk44(skR), xpk(sealR))) |
+   (!Validator(pk(skC), pk44(skC), xpk(sealC))))

@@ -7,8 +7,8 @@ lead: juist's own protocols and the rules of its membership log are written as f
 
 ## Why model at all
 
-juist builds on established cryptography: WireGuard, X25519, ML-KEM-768,
-ML-DSA-44, SPAKE2. How it combines them is its own: joining a network, the
+juist builds on established cryptography: WireGuard, X25519, ML-KEM,
+FrodoKEM, ML-DSA, SPAKE2. How it combines them is its own: joining a network, the
 keys each pair of devices shares, how devices choose between changes made at
 the same time. A flaw there is a flaw in the design, and a test of the code
 finds it only if someone thought of the case.
@@ -37,8 +37,8 @@ a test each that fails without the fix; those that are not are
 
 | Model | Code | Attacker | What holds |
 |---|---|---|---|
-| Joining (`enroll*.pv`) | `trust/enroll` | the network, active throughout; later, a quantum computer | An invite code cannot be guessed offline, and online costs the invite its one guess. What the new device receives stays secret while either SPAKE2 or ML-KEM-768 holds. Both sides agree on what was said, and only the keys whose words the admin compared are admitted. |
-| Pair keys (`pairkey*.pv`) | `internal/pairkey` | the network, and a third member holding the group secret; later, a thief of both devices | No one but the two devices learns their key, and both agree on key and epoch before either uses it. Devices stolen later give away no key they no longer hold. |
+| Joining (`enroll*.pv`) | `trust/enroll` | the network, active throughout; later, a quantum computer | An invite code cannot be guessed offline, and online costs the invite its one guess. What the new device receives stays secret while either SPAKE2 or ML-KEM-1024 holds. Both sides agree on what was said, and only the keys whose words the admin compared are admitted. |
+| Pair keys (`pairkey*.pv`) | `internal/pairkey` | the network, and a third member holding the group secret; later, a thief of both devices; an attacker who breaks ML-KEM or FrodoKEM | No one but the two devices learns their key, and both agree on key and epoch before either uses it. Devices stolen later give away no key they no longer hold. The key stays secret from an attacker who breaks ML-KEM, and from one who breaks FrodoKEM. |
 | Pair key exchange (`PairKey.tla`) | `internal/pairkey` | the network, dropping, repeating and reordering every message; epoch changes, resets of a device's store, restarts | The key the follower uses is one the leader tries; two sides on one generation derived the same key; an old message moves no key back; no generation is used twice; the key drawn for an exchange is gone once the exchange is answered. |
 | Catching up on missed keys (`catchup.pv`) | `gossip` | the network, and a removed device holding every key it ever had | Keys go only to a listed member that proved itself for this request; the removed device gets nothing. |
 | Changes waiting for votes (`waiting.pv`) | `internal/waiting` | the network and every daemon, admin devices' included | A waiting change opens only for the admin keys it is sealed to, and only as its signer proposed it. A daemon that carries it cannot tell which change it is by trying each candidate, even one that holds no new group secret, such as removing an admin key. |
@@ -61,6 +61,10 @@ unnoticed or a new one appears:
   keys: whoever records their traffic and later steals both devices learns
   their pair key. With a quantum computer, which breaks WireGuard's own
   handshake, that opens the recorded traffic.
+- **Breaking both KEMs gives the pair key away.** An attacker who breaks
+  ML-KEM and FrodoKEM alike, and holds the group secret as a member does,
+  learns the pair key from what it recorded. The model of it shows the
+  others prove something.
 - **A restored pairs file can cut a tunnel.** A device whose pairs file is
   restored from an older copy can hold a key its peer has moved past, until
   the file is removed.
@@ -89,11 +93,11 @@ the two, and `make check` runs them on every push:
 
 ## Where they stop
 
-- The cryptography is taken as perfect. The models do not show that SPAKE2
-  and ML-KEM-768 are strong enough, or that their combination is, and they
-  do not see timing.
+- The cryptography is taken as perfect, but for the pair key's models that
+  break one KEM. The models do not show that SPAKE2, ML-KEM or FrodoKEM are
+  strong enough, or that their combination is, and they do not see timing.
 - Signatures and encryption are simplified: Ed25519 and ML-DSA count as one
-  signature, X25519 and ML-KEM-768 as one encryption. A flaw that needs one
+  signature, X25519 or P-384 and ML-KEM as one encryption. A flaw that needs one
   half broken is not seen.
 - TLC checks small networks: two devices, three admin keys, at most three
   changes, and for the pair key three generations across two epochs. Each

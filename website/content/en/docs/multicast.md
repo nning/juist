@@ -50,8 +50,7 @@ pass multicast from <gamers> to <gamers> port 4445
 
 The first rule, without a port, passes pings too. The second passes only
 UDP port 4445, a game's own group. Each rule
-also passes the answers a device sends straight back. Such rules need the
-network's schema 22; see [Updating]({{< relref "docs/updating" >}}).
+also passes the answers a device sends straight back.
 
 ## Programs that use the default interface
 

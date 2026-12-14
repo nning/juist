@@ -7,8 +7,8 @@ lead: Die eigenen Protokolle von juist und die Regeln seines Mitgliederlogs sind
 
 ## Wozu Modelle
 
-juist baut auf bewährter Kryptografie auf: WireGuard, X25519, ML-KEM-768,
-ML-DSA-44, SPAKE2. Wie es sie zusammensetzt, ist seine eigene Sache: der
+juist baut auf bewährter Kryptografie auf: WireGuard, X25519, ML-KEM,
+FrodoKEM, ML-DSA, SPAKE2. Wie es sie zusammensetzt, ist seine eigene Sache: der
 Beitritt zu einem Netz, die Schlüssel, die je zwei Geräte teilen, und wie
 Geräte zwischen gleichzeitig gemachten Änderungen wählen. Ein Fehler dort ist
 ein Fehler im Entwurf, und ein Test des Codes findet ihn nur, wenn jemand an
@@ -38,8 +38,8 @@ Zu jedem behobenen gehört ein Test, der ohne die Korrektur fehlschlägt; die
 
 | Modell | Code | Angreifer | Was gilt |
 |---|---|---|---|
-| Beitritt (`enroll*.pv`) | `trust/enroll` | das Netz, durchgehend aktiv; später ein Quantencomputer | Ein Einladungscode lässt sich offline nicht erraten und kostet online die Einladung ihren einen Versuch. Was das neue Gerät erhält, bleibt geheim, solange SPAKE2 oder ML-KEM-768 hält. Beide Seiten sind sich einig, was gesagt wurde, und aufgenommen werden nur die Schlüssel, deren Wörter der Admin verglichen hat. |
-| Paarschlüssel (`pairkey*.pv`) | `internal/pairkey` | das Netz und ein drittes Mitglied, das das Gruppengeheimnis hält; später, wer beide Geräte stiehlt | Niemand außer den beiden Geräten erfährt ihren Schlüssel, und beide sind sich über Schlüssel und Epoche einig, bevor einer ihn verwendet. Später gestohlene Geräte geben keinen Schlüssel preis, den sie nicht mehr haben. |
+| Beitritt (`enroll*.pv`) | `trust/enroll` | das Netz, durchgehend aktiv; später ein Quantencomputer | Ein Einladungscode lässt sich offline nicht erraten und kostet online die Einladung ihren einen Versuch. Was das neue Gerät erhält, bleibt geheim, solange SPAKE2 oder ML-KEM-1024 hält. Beide Seiten sind sich einig, was gesagt wurde, und aufgenommen werden nur die Schlüssel, deren Wörter der Admin verglichen hat. |
+| Paarschlüssel (`pairkey*.pv`) | `internal/pairkey` | das Netz und ein drittes Mitglied, das das Gruppengeheimnis hält; später, wer beide Geräte stiehlt; wer ML-KEM oder FrodoKEM bricht | Niemand außer den beiden Geräten erfährt ihren Schlüssel, und beide sind sich über Schlüssel und Epoche einig, bevor einer ihn verwendet. Später gestohlene Geräte geben keinen Schlüssel preis, den sie nicht mehr haben. Der Schlüssel bleibt geheim vor jemandem, der ML-KEM bricht, und vor jemandem, der FrodoKEM bricht. |
 | Austausch der Paarschlüssel (`PairKey.tla`) | `internal/pairkey` | das Netz, das jede Nachricht verwirft, wiederholt und umsortiert; Epochenwechsel, zurückgesetzte Speicher eines Geräts, Neustarts | Der Schlüssel, den der Folgende verwendet, ist einer, den der Führende probiert; zwei Seiten auf einer Generation haben denselben Schlüssel abgeleitet; eine alte Nachricht setzt keinen Schlüssel zurück; keine Generation wird zweimal verwendet; der für einen Austausch gezogene Schlüssel ist fort, sobald der Austausch beantwortet ist. |
 | Nachholen verpasster Schlüssel (`catchup.pv`) | `gossip` | das Netz und ein entferntes Gerät mit jedem Schlüssel, den es je hatte | Schlüssel bekommt nur ein gelistetes Mitglied, das sich für diese Anfrage ausgewiesen hat; das entfernte Gerät bekommt nichts. |
 | Änderungen, die auf Stimmen warten (`waiting.pv`) | `internal/waiting` | das Netz und jeder Daemon, auch der von Admin-Geräten | Eine wartende Änderung öffnet sich nur für die Admin-Schlüssel, an die sie versiegelt ist, und nur so, wie ihr Unterzeichner sie vorgeschlagen hat. Ein Daemon, der sie trägt, kann nicht durch Ausprobieren jedes Kandidaten herausfinden, welche Änderung es ist, auch nicht bei einer ohne neues Gruppengeheimnis, etwa dem Entfernen eines Admin-Schlüssels. |
@@ -64,6 +64,10 @@ fehlschlägt, wenn eines unbemerkt verschwindet oder ein neues auftaucht:
   Geräte stiehlt, erfährt ihren Paarschlüssel. Mit einem Quantencomputer, der
   WireGuards eigenen Handshake bricht, öffnet das den aufgezeichneten
   Verkehr.
+- **Wer beide KEMs bricht, erfährt den Paarschlüssel.** Ein Angreifer, der
+  ML-KEM und FrodoKEM zugleich bricht und wie ein Mitglied das
+  Gruppengeheimnis hält, erfährt den Paarschlüssel aus dem Mitgeschnittenen.
+  Das Modell dazu zeigt, dass die anderen etwas beweisen.
 - **Eine wiederhergestellte Paardatei kann einen Tunnel trennen.** Ein Gerät,
   dessen Paardatei aus einer älteren Kopie wiederhergestellt wird, kann einen
   Schlüssel halten, über den sein Gegenüber schon hinaus ist, bis die Datei
@@ -97,11 +101,12 @@ verbinden beides, und `make check` führt sie bei jedem Push aus:
 
 ## Wo sie enden
 
-- Die Kryptografie gilt als perfekt. Die Modelle zeigen nicht, dass SPAKE2
-  und ML-KEM-768 stark genug sind oder ihre Kombination es ist, und sie sehen
-  kein Timing.
+- Die Kryptografie gilt als perfekt, außer in den Modellen des Paarschlüssels,
+  die ein KEM brechen. Die Modelle zeigen nicht, dass SPAKE2, ML-KEM oder
+  FrodoKEM stark genug sind oder ihre Kombination es ist, und sie sehen kein
+  Timing.
 - Signaturen und Verschlüsselung sind vereinfacht: Ed25519 und ML-DSA zählen
-  als eine Signatur, X25519 und ML-KEM-768 als eine Verschlüsselung. Ein
+  als eine Signatur, X25519 oder P-384 und ML-KEM als eine Verschlüsselung. Ein
   Fehler, der eine der beiden Hälften gebrochen voraussetzt, bleibt unsichtbar.
 - TLC prüft kleine Netze: zwei Geräte, drei Admin-Schlüssel, höchstens drei
   Änderungen, und beim Paarschlüssel drei Generationen über zwei Epochen.

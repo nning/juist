@@ -211,6 +211,15 @@ func (s *Store) Describe(env *Env) string {
 	return p.describe(env)
 }
 
+// Back reports whether this leader is back on the key it had while its
+// commit to env's peer is unconfirmed.
+func (s *Store) Back(env *Env) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.pairs[env.Peer.WG]
+	return p != nil && p.boundTo(env) && p.Next != nil && p.Flip
+}
+
 // Probe says env's peer's session is gone and its tunnel down, reporting
 // whether the key for it changed. Nothing of it is kept.
 func (s *Store) Probe(env *Env) bool {
@@ -322,7 +331,7 @@ func DecodeStore(b []byte) (*Store, error) {
 }
 
 func decodeStore(b []byte) (*Store, error) {
-	dec, err := types.StrictDecOptions(6, types.MaxNodes, 16).DecMode()
+	dec, err := types.StrictDecOptions(6, types.MaxNodesBelow87, 16).DecMode()
 	if err != nil {
 		return nil, err
 	}

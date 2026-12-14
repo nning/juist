@@ -19,6 +19,7 @@ type sealing struct {
 	key      addrkey.Key
 	under    [][32]byte
 	rec      gossip.AddrKey
+	schema   types.SchemaVersion
 	withheld bool
 }
 
@@ -70,7 +71,8 @@ func (d *Daemon) planSealing(s snapshot) {
 		under = append(under, pair)
 	}
 	d.mu.Lock()
-	same := d.sealing != nil && d.sealing.key == k && slices.Equal(d.sealing.under, under)
+	schema := s.state.Schema()
+	same := d.sealing != nil && d.sealing.key == k && slices.Equal(d.sealing.under, under) && d.sealing.schema == schema
 	d.mu.Unlock()
 	if same {
 		return
@@ -84,12 +86,12 @@ func (d *Daemon) planSealing(s snapshot) {
 	if d.sealing != nil && rec.Seq <= d.sealing.rec.Seq {
 		rec.Seq = d.sealing.rec.Seq + 1
 	}
-	if err := rec.SignPQ(d.identity); err != nil {
+	if err := rec.SignPQ(d.identity, schema); err != nil {
 		d.logf("daemon: signing this device's address key: %v", err)
 		d.sealing = &sealing{withheld: true}
 		return
 	}
-	d.sealing = &sealing{key: k, under: under, rec: rec}
+	d.sealing = &sealing{key: k, under: under, rec: rec, schema: schema}
 }
 
 // withholdAddrs has this device announce no address, rather than one

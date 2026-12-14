@@ -13,7 +13,7 @@ func TestAMessageWithADamagedEd25519SignatureIsRefused(t *testing.T) {
 	l, f := pair(t, group, 1)
 	m := l.send(t, f)
 	m.Sig[0] ^= 1
-	if err := m.Verify(network, new(l.priv.SigningKey())); err == nil {
+	if err := m.Verify(network, new(l.priv.SigningKeyAt(l.schema))); err == nil {
 		t.Fatal("a message with a damaged Ed25519 signature verified")
 	}
 }

@@ -181,7 +181,7 @@ perl slhdsa-verify release-slhdsa.pem SHA256SUMS.slhdsa SHA256SUMS
 ## Aus dem Quellcode bauen {#building-from-source}
 
 Zum Bauen brauchst du Go 1.21 oder neuer und `make`. `make` lässt Go selbst
-go1.27.4 herunterladen und baut damit, sodass ein Commit auf jedem Rechner
+go1.27.5 herunterladen und baut damit, sodass ein Commit auf jedem Rechner
 exakt dieselben Bytes ergibt.
 
 ```sh

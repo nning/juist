@@ -48,11 +48,7 @@ wechselt. Ein Gerät, das ein Relay betreibt, startet seine Tunnel stattdessen
 neu.
 
 `juist rotate identity` ändert die IPv6-Adresse des Geräts und beendet damit
-die Verbindungen über die alte. Dafür muss das Netz auf Schema 19 stehen;
-darunter bricht der Befehl mit
-`juist: the network predates rotating an identity key` ab, bis ein Admin
-`juist log upgrade` ausführt
-([juist aktualisieren]({{< relref "docs/updating" >}})).
+die Verbindungen über die alte.
 
 ## Ein Gerät von vorn beginnen lassen
 

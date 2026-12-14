@@ -44,7 +44,7 @@ func seedFrames(f *testing.F) {
 	pair := &pairkey.Msg{From: priv.Public(), To: to.Public(), Store: 6, ToStore: 7, FromWG: types.WGKey{1},
 		ToWG: types.WGKey{2}, Gen: 2, Epoch: 5,
 		CT: make([]byte, mlkem.CiphertextSize768), Use: 1}
-	if err := pair.Sign(priv, types.Hash{1}); err != nil {
+	if err := pair.Sign(priv, types.Hash{1}, types.CurrentSchema); err != nil {
 		f.Fatal(err)
 	}
 	frames := []frame{

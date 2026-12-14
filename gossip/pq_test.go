@@ -15,7 +15,7 @@ func pqEndpoint(t *testing.T, priv types.PrivateIdentity, seq uint64, addr strin
 	t.Helper()
 	e := Endpoint{Identity: priv.Public(), Disco: DiscoKey{9}, Addrs: []netip.AddrPort{netip.MustParseAddrPort(addr)},
 		GossipPort: 41641, Seq: seq, Schema: types.CurrentSchema}
-	if err := e.SignPQ(priv); err != nil {
+	if err := e.SignPQ(priv, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	return e
@@ -29,7 +29,7 @@ func TestEd25519AnnouncementsAreHints(t *testing.T) {
 	id := member.Public()
 	c := NewCache()
 	c.SetMembership([]types.Identity{id}, nil)
-	c.SetSigningKeys(map[types.Identity]types.SigningKey{id: member.SigningKey()})
+	c.SetSigningKeys(map[types.Identity]types.SigningKey{id: member.SigningKey87()})
 	hintOf := func(e Endpoint, seq uint64, addr string) Endpoint {
 		h := e.Hint()
 		h.Seq, h.Addrs = seq, []netip.AddrPort{netip.MustParseAddrPort(addr)}
@@ -41,14 +41,14 @@ func TestEd25519AnnouncementsAreHints(t *testing.T) {
 
 	full := pqEndpoint(t, member, 5, "192.0.2.1:41641")
 	full.Exit, full.Epoch, full.PairStore = true, 7, 3
-	if err := full.SignPQ(member); err != nil {
+	if err := full.SignPQ(member, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	early := hintOf(full, 4, "192.0.2.4:41641")
 	if !c.Add(early) || !c.IsHint(id) {
 		t.Fatal("an announcement signed by Ed25519 alone was not held as a hint")
 	}
-	if e, _ := c.Get(id); e.Exit || e.MLDSA != nil {
+	if e, _ := c.Get(id); e.Exit || e.MLDSA != nil || e.MLDSA87 != nil {
 		t.Fatalf("a hint alone says what only its author may: %+v", e)
 	}
 	if len(c.All()) != 0 || len(c.WithHints()) != 1 {
@@ -74,10 +74,10 @@ func TestEd25519AnnouncementsAreHints(t *testing.T) {
 		t.Fatal("a hint took back what the announcement's author agreed to")
 	case e.Epoch != 7 || e.PairStore != 3:
 		t.Fatalf("a hint lowered the preshared key to epoch %d, store %d", e.Epoch, e.PairStore)
-	case e.MLDSA != nil:
+	case e.MLDSA != nil || e.MLDSA87 != nil:
 		t.Fatal("dialing information was held with a signature over other addresses")
 	}
-	if all := c.All(); len(all) != 1 || all[0].Seq != 5 || all[0].VerifyPQ(new(member.SigningKey())) != nil {
+	if all := c.All(); len(all) != 1 || all[0].Seq != 5 || all[0].VerifyPQ(new(member.SigningKey87())) != nil {
 		t.Fatal("the hint, not the announcement, is relayed")
 	}
 	if c.Add(hintOf(full, 3, "192.0.2.3:41641")) {
@@ -86,7 +86,7 @@ func TestEd25519AnnouncementsAreHints(t *testing.T) {
 	forged := full
 	forged.Seq, forged.Exit = 10, false
 	_ = forged.Sign(member) // a quantum computer's Ed25519 signature, beside a stale ML-DSA one
-	forged.MLDSA = full.MLDSA
+	forged.MLDSA, forged.MLDSA87 = full.MLDSA, full.MLDSA87
 	if !c.Add(forged) {
 		t.Fatal("a newer announcement whose ML-DSA signature fails was not held as a hint")
 	}
@@ -139,7 +139,7 @@ func TestEd25519AnnouncementsAreHints(t *testing.T) {
 	}
 	relaying := full
 	relaying.Seq, relaying.Relay = 10_002, &RelayInfo{Port: 8443, Cert: make([]byte, RelayCertSize), HostName: "relay"}
-	if err := relaying.SignPQ(member); err != nil {
+	if err := relaying.SignPQ(member, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	c.Add(relaying)
@@ -162,7 +162,7 @@ func TestEd25519AnnouncementsAreHints(t *testing.T) {
 	if !c.Add(newer) {
 		t.Fatal("a newer full announcement was not taken")
 	}
-	if e, _ := c.Get(id); e.Addrs[0] != newer.Addrs[0] || e.MLDSA == nil {
+	if e, _ := c.Get(id); e.Addrs[0] != newer.Addrs[0] || e.MLDSA87 == nil {
 		t.Fatal("a newer full announcement did not displace the older hint")
 	}
 
@@ -176,7 +176,7 @@ func TestEd25519AnnouncementsAreHints(t *testing.T) {
 	consenting.Exit, consenting.Share = true, &Share{Port: 22, Until: 1 << 40}
 	_ = consenting.Sign(member)
 	before.Add(consenting)
-	before.SetSigningKeys(map[types.Identity]types.SigningKey{id: member.SigningKey()})
+	before.SetSigningKeys(map[types.Identity]types.SigningKey{id: member.SigningKey87()})
 	if e, _ := before.Get(id); !before.IsHint(id) || e.Exit || e.Share != nil {
 		t.Fatalf("an announcement held from before the keys kept what only its author may say: %+v", e)
 	}
@@ -193,7 +193,7 @@ func TestAHintAloneSaysWhereToDialAlone(t *testing.T) {
 	id := member.Public()
 	c := NewCache()
 	c.SetMembership([]types.Identity{id}, nil)
-	c.SetSigningKeys(map[types.Identity]types.SigningKey{id: member.SigningKey()})
+	c.SetSigningKeys(map[types.Identity]types.SigningKey{id: member.SigningKey87()})
 	e := pqEndpoint(t, member, 1, "192.0.2.1:41641")
 	h := e.Hint()
 	h.Relay = &RelayInfo{Port: 443, Cert: make([]byte, RelayCertSize), HostName: "forged", Name: "relay.example.org"}
@@ -224,7 +224,7 @@ func TestAnAnnouncementBeforeTheKeysIsNumberedLikeAHint(t *testing.T) {
 	member, _ := types.GenerateIdentity()
 	id := member.Public()
 	now := time.Unix(1_000_000, 0)
-	keys := map[types.Identity]types.SigningKey{id: member.SigningKey()}
+	keys := map[types.Identity]types.SigningKey{id: member.SigningKey87()}
 
 	c := NewCache()
 	c.SetClock(func() time.Time { return now })
@@ -267,7 +267,7 @@ func TestAddressKeysAreHeldOnlySignedByMLDSA(t *testing.T) {
 	if !c.AddKey(k) {
 		t.Fatal("before the keys an address key signed by Ed25519 was refused")
 	}
-	c.SetSigningKeys(map[types.Identity]types.SigningKey{member.Public(): member.SigningKey()})
+	c.SetSigningKeys(map[types.Identity]types.SigningKey{member.Public(): member.SigningKey87()})
 	if len(c.Keys()) != 0 {
 		t.Fatal("an address key signed by Ed25519 alone was kept once the keys arrived")
 	}
@@ -276,7 +276,7 @@ func TestAddressKeysAreHeldOnlySignedByMLDSA(t *testing.T) {
 	if c.AddKey(k) {
 		t.Fatal("an address key signed by Ed25519 alone was taken")
 	}
-	if err := k.SignPQ(member); err != nil {
+	if err := k.SignPQ(member, types.CurrentSchema); err != nil {
 		t.Fatal(err)
 	}
 	if !c.AddKey(k) {
@@ -294,7 +294,7 @@ func TestACatchUpIsSignedByMLDSA(t *testing.T) {
 	}
 	misnamed := func(n *testNode) memberFunc {
 		rec := n.record
-		rec.Signing = new(other.SigningKey())
+		rec.Signing = new(other.SigningKey87())
 		return lists(&testNode{id: n.id, record: rec})
 	}
 	ask := func() error {

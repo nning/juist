@@ -116,7 +116,7 @@ func TestAlreadyRevoked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	added, err := h.auth.Builder().AddAdminKey(types.AdminKey{Public: alice.Public(), Signing: new(alice.SigningKey()), Endorsement: alice.Endorsement(), Votes: 1, Holder: "alice"})
+	added, err := h.auth.Builder().AddAdminKey(types.AdminKey{Public: alice.Public(), Signing: new(alice.SigningKey87()), Endorsement: alice.Endorsement(types.CurrentSchema), Votes: 1, Holder: "alice"})
 	h.apply(added, err)
 	s := h.auth.State()
 

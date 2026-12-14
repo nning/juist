@@ -102,7 +102,7 @@
   },
   "details": {
     "schema": 22,
-    "appSchema": 26,
+    "appSchema": 28,
     "epoch": 3,
     "relays": 1,
     "publicDerp": true,

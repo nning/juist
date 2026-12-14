@@ -108,10 +108,11 @@ Every WireGuard handshake mixes in a preshared key that neither a quantum
 computer nor a classical break of elliptic curves recovers, so traffic recorded
 today stays secret. Two devices start their tunnel on a key derived from the
 [group secret](#log), carrying log sync alone until they have agreed a key of
-their own. In that sync, one encapsulates a secret to the other's ML-KEM-768
-key, the other to an ML-KEM-768 key drawn for this exchange alone and then
-forgotten; once both confirm the pair key, they reset the session onto it and
-pass user traffic. That key is renewed with every change to the members, and a
+their own. In that sync, one seals a secret to the other's recipient key and
+draws an ML-KEM-1024 and a FrodoKEM-976 key for this exchange alone, then
+forgotten; the other encapsulates a secret to each. The pair key takes all
+three, so it holds as long as either KEM does. Once both confirm it, they
+reset the session onto it and pass user traffic. That key is renewed with every change to the members, and a
 device stolen later gives away its current and previous key alone.
 
 ## What juist takes from Tailscale {#tailscale}
@@ -161,7 +162,7 @@ three ways:
 
 Each change, such as "admit nas", is a record. It contains the hash of the
 record before it, and it counts only once enough admins have signed it with
-their [ML-DSA-44](https://doi.org/10.6028/NIST.FIPS.204) keys, which a
+their [ML-DSA-87](https://doi.org/10.6028/NIST.FIPS.204) keys, which a
 quantum computer cannot forge either. Every device checks each signature
 itself, from the network's first record or from a checkpoint that a quorum
 of admins signed.
@@ -177,8 +178,8 @@ alarm that an admin has to resolve.
 
 Every change to the members replaces the network's group secret. The new
 secret is sealed to each member with
-[HPKE](https://www.rfc-editor.org/rfc/rfc9180), using X25519 together with
-[ML-KEM-768](https://doi.org/10.6028/NIST.FIPS.203), so a removed device
+[HPKE](https://www.rfc-editor.org/rfc/rfc9180), using
+[ML-KEM-1024](https://doi.org/10.6028/NIST.FIPS.203) together with P-384, so a removed device
 cannot read anything protected with it.
 
 ## Finding devices without a server {#discovery}
@@ -197,7 +198,7 @@ protects what they publish:
 
 An invite works before the new device holds any secret. Both sides run
 [SPAKE2](https://www.rfc-editor.org/rfc/rfc9382), a key exchange based on a
-short password, and then agree a key with ML-KEM-768. The code or link
+short password, and then agree a key with ML-KEM-1024. The code or link
 cannot be guessed offline, and a device that places itself in between is
 revealed by the four words both sides compare.
 
@@ -237,6 +238,7 @@ Other standards
 - [FIPS 203, ML-KEM](https://doi.org/10.6028/NIST.FIPS.203)
 - [RFC 9382, SPAKE2](https://www.rfc-editor.org/rfc/rfc9382)
 - [FIPS 204, ML-DSA](https://doi.org/10.6028/NIST.FIPS.204)
+- [FrodoKEM](https://frodokem.org/)
 - [BEP 44, storing data in the BitTorrent DHT](https://www.bittorrent.org/beps/bep_0044.html)
 
 The design in full, with the reasons for each decision, is in the
