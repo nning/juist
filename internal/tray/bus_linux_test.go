@@ -292,13 +292,14 @@ func TestTrayOnTheBus(t *testing.T) {
 		_, s := menuOf(item)
 		return s, strings.Contains(s, "  [x] None\n  [ ] fb\n  [ ] srv (not serving) (off)\n")
 	})
-	for _, want := range []string{"This device: laptop\n", "100.70.0.1\n", "Devices: 3 others, 1 without a tunnel\n  fb — direct\n"} {
+	for _, want := range []string{"This device: laptop\n", "100.70.0.1\n", "Devices: 3 others, 1 without a tunnel\n  fb\n  srv\n"} {
 		if !strings.Contains(m, want) {
 			t.Errorf("the menu lacks %q:\n%s", want, m)
 		}
 	}
 	entries, _ := menuOf(item)
-	fbEntry, _ := sniprobe.Lookup(entries, "fb")
+	exitEntry, _ := sniprobe.Lookup(entries, "Exit node: none")
+	fbEntry, _ := sniprobe.Lookup(exitEntry.Children, "fb")
 	if err := item.Click(fbEntry.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -350,7 +351,7 @@ func TestTrayOnTheBus(t *testing.T) {
 		return s, strings.Contains(s, "Read-only: root manages this device")
 	})
 	if !strings.Contains(m, "Exit node: member 1 (off)\n") || !strings.Contains(m, "Devices: 3 others (off)\n") ||
-		strings.Contains(m, "None") || strings.Contains(m, "direct") {
+		strings.Contains(m, "None") || strings.Contains(m, "  fb\n") {
 		t.Errorf("a reader's menu:\n%s", m)
 	}
 

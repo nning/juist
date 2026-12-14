@@ -321,7 +321,7 @@ withdrawn, and returning to direct traffic after `off`. Core 11 014 lines,
 audit scope 36 069, measured after it with `make tcb`.
 
 An Android app that joins a network as a member from anywhere, reaches the
-others and sends its internet through an exit node, with none of the roles. It comes before the audit, so that M38 covers the app's key
+others and sends its internet through an exit node, with none of the roles. It comes before the audit, so that M39 covers the app's key
 custody and its in-process API; the full app is M26.
 
 - **Joining.** The invite's link scanned as a QR code, which `juist invite`
@@ -728,7 +728,7 @@ put juist at 65 % of the phone's battery use by the afternoon (2026-10-12):
 too much to leave it on, which is what a VPN is for. The core runs on a
 phone at a laptop's pace, and some of what it does costs more there. Before
 the names on Android (M23), which are of little use on an app that cannot
-stay on, and before the audit, so that M38 covers what changes.
+stay on, and before the audit, so that M39 covers what changes.
 
 **Done** on 2026-10-21, reviewed (M21 reviews 1 to 3, the second in
 thirteen rounds, each round's fixes attacked again), validated by a real
@@ -835,7 +835,7 @@ named by hand. Both ends meet at the device's own relay instead: it sends
 every peer whose home it cannot reach there, and members keep a connection
 to it, so that one relay named on 443, the ingress's by itself, is enough.
 Relays forwarding for one another is the alternative should that fall short.
-Before the audit, so that M38 covers it, and not started before M21 is
+Before the audit, so that M39 covers it, and not started before M21 is
 validated and the refactoring
 ([temp/20261019-refactoring.md](temp/20261019-refactoring.md)) is done.
 
@@ -866,7 +866,7 @@ The Android app resolved none of the network's names: with a DNS server set,
 for an exit node, which then answered them all. A name for members alone
 (M16) was out of the phone's reach, and a published name resolved to the
 ingress, not the tunnel. Taken from the full app (M26), and before the audit,
-so that M38 covers a resolver that sees every lookup the phone makes.
+so that M39 covers a resolver that sees every lookup the phone makes.
 
 **Done** on 2026-10-24, reviewed (M23 reviews 1 to 3, the third attacking
 the fixes of the first two again), validated in the Android 16 emulator by
@@ -948,7 +948,7 @@ tried by hand, as the emulator's resolver answers no TLS and every TTL as
 ## M24 — Boundaries on a host
 
 What one network's daemon, the LAN and a local user can reach on a host
-running juist, closed before the audit, so that M38 covers it.
+running juist, closed before the audit, so that M39 covers it.
 
 **Done** on 2026-10-31, reviewed (M24 reviews 1 and 2, the second
 attacking the first's fix and the boundary between instances again),
@@ -1047,7 +1047,7 @@ reached it both ways, and its package was removed cleanly:
 Discovery multicast across the overlay: mDNS, SSDP, WS-Discovery, LLMNR,
 LAN games. The overlay counts as one link for them. Multicast routing,
 streaming and broadcast are out of scope; broadcast has no address to go to
-while every overlay address is a host prefix. Before the audit, so that M38
+while every overlay address is a host prefix. Before the audit, so that M39
 covers the unwrapping, which parses what members send.
 
 **Done** on 2026-10-31, reviewed (M25 reviews 1 to 5, the second and the
@@ -1207,7 +1207,7 @@ filter, and no phone meets a FreeBSD member.
 
 The full Android app, on M10's, once M10's exit criteria are met: M6b's
 subnet routes through `VpnService` routes and M13's HTTPS alone, released
-as the app is now. Before the audit, so that M38 covers the routes a phone
+as the app is now. Before the audit, so that M39 covers the routes a phone
 takes.
 
 A real phone's day on mobile data, where M21's and M23's ran on Wi-Fi,
@@ -1328,7 +1328,7 @@ A network whose every member is an Android phone, created, invited to,
 governed and kept fresh from the app, whose members reach each other without
 a VPS: a family's phones, and a peer-to-peer chat between them. A relay
 member stays the answer that always works; this plan makes it unnecessary
-where the networks the phones are on allow it. Before the audit, so that M38
+where the networks the phones are on allow it. Before the audit, so that M39
 covers admin keys on a phone. A phone as exit node or as relay is not
 planned.
 
@@ -1429,7 +1429,7 @@ only way to need none.
    deadline; devices not yet told still send there, which the CLI warns of
    and an approval says.
 
-The chat is M40's, whose store holds a message for a phone that is off on
+The chat is M41's, whose store holds a message for a phone that is off on
 the members that are on.
 
 - **Exit criteria:** (1) in `mobile`'s tests, a phone's core founds a
@@ -1545,7 +1545,7 @@ privileged run"), `make android-smoke` in the emulator, and by hand on the
 supervised phone (Android 15) on 2026-11-25: a sound through an exit node,
 on LTE, and after the screen was off a long time, and a sound and a daily
 limit on Wi-Fi with juist's names on and off. Family Link's lock and the
-relay's keepalive moved to M42. Core 8 095 lines, audit scope 29 397,
+relay's keepalive moved to M43. Core 8 095 lines, audit scope 29 397,
 measured after it (2026-11-25).
 
 What the app does on a phone Google's Family Link supervises, beside M26's
@@ -1574,7 +1574,7 @@ user's choice Fedora with GNOME alone, passed by hand on 2026-11-20. Core
 
 An icon in the desktop's status bar, as Tailscale's on Linux (`tailscale
 systray`): the state at a glance, and what a laptop's user changes on the
-move without a terminal. Before the audit, so that M38 covers what it asks
+move without a terminal. Before the audit, so that M39 covers what it asks
 of the control socket.
 
 - **The icon** shows connected, an exit node in use, or a warning of `juist
@@ -2024,7 +2024,7 @@ Perl and the signer lives in the tools module.
 
 ## M37 — More than one lattice
 
-Planned on 2026-12-03, after M36 and before the audit, so that M38 covers
+Planned on 2026-12-03, after M36 and before the audit, so that M39 covers
 it. Under M35's assumption everything juist keeps from outsiders rests on
 module lattices of degree 256: ML-KEM-768 for pair keys, enrollment and the
 group secret, whose X25519 half then adds nothing, and ML-DSA-44 for every
@@ -2203,17 +2203,89 @@ on FreeBSD with local_unbound and no DHCP the earlier resolvers must be
 written into `/etc/resolv.conf.bak`; dev builds of 28 from before the
 time of writing cannot read a record carrying one.
 
-## M38 — An audit by a second model → v1
+## M38 — What each device runs
+
+Planned on 2026-12-14, before the audit, so that M39 covers it. M37's
+cut-over showed what an admin cannot learn: when a device was last heard,
+which juist it runs, and which keys it uses. `juist devices` says how each
+device is reached and the newest schema its juist implements, and "heard
+5h ago" only of a device found down, from its announcement's clock and
+lost with juistd's restart.
+
+- **Decided:**
+  - **`juist devices NAME` shows one device**, this one included, a line
+    for each thing it knows: its addresses, how juistd reaches it and by
+    which relay, when it was last heard, the juist it runs and its
+    platform, the schema its juist implements, the algorithms its keys
+    and its pair key use, and, at schema 27, whether it announced its new
+    keys. Its roles, names and routes as the list says them. What juistd
+    does not know is `unknown`. NAME is resolved as `juist remove` resolves
+    it; a network of that name keeps its meaning, as today.
+  - **Last heard** is the newest of the tunnel's last handshake and the
+    member's announcement, in local time and as an age. juistd keeps it
+    per member in a file of its state directory, owner-only, so that it
+    survives a restart; a member removed from the log is dropped from it.
+  - **The version is asked, not announced.** An announcement carries no
+    version, and a new field in it is refused by every older build.
+    juistd asks each member it reaches for its version and platform, at
+    most once an hour and again a few minutes after it restarts, which
+    its new disco key says, by a new frame on log sync's port, sent to
+    the member's overlay address, so that the tunnel says who answers. A build without it closes the
+    connection; that member's version stays `unknown`, and nothing
+    retries before the hour. The answer is the version Go stamps into the
+    binary and `GOOS/GOARCH`, nothing else, and is kept with last heard.
+  - **The algorithms follow the network's schema**, as the log keeps them:
+    signatures by ML-DSA-44 below 28 and ML-DSA-87 from it, recipient keys
+    X25519 with ML-KEM-768 or MLKEM1024-P384, the group secret's suite.
+    The pair key with each member is the one thing of its own: its
+    generation, and which KEMs made it, from the pair key store.
+  - **Operators alone** read the details: a new control command, as
+    `juist log`'s are; any other local user sees what `juist devices`
+    shows them today. The direct endpoint, which status keeps from them,
+    is shown to the operator only.
+- **Not in it:** a device's version in the list, which stays narrow; the
+  Android app's and the desktop app's views; anything acting on a version.
+- **Constraints:** no schema, record or announcement changes. The frame is
+  answered only under the epoch's gossip key, by a member; a member can
+  name any version for itself, which the threat model accepts, since
+  nothing acts on it.
+- **Exit criteria:** (1) `juist devices NAME` shows each line for a peer
+  and for this device, tested through the in-process app; (2) a member on
+  a build without the frame shows `unknown`, and its log sync goes on as
+  before; (3) last heard and the version survive juistd's restart; (4)
+  the handbook, English and German, says it; (5) `make check`, and `make
+  ci-vm` with the lab, pass.
+
+**Done on 2026-12-14.** `juist devices DEVICE` shows one device, this one
+too: its addresses, how juistd reaches it, when it was last heard, the
+juist and platform it runs, its schema, the algorithms of the network's
+schema and its pair key. juistd keeps last heard and the version in
+`devices.cbor`, asking each member it reaches through the tunnel by a new
+frame on log sync's port, hourly and again a few minutes after it
+restarts, which its new disco key says; a build without the frame stays
+`unknown`. The Android app's library says its version, which `make
+android-core` stamps. No schema, record or announcement changed; the core
+stays at 8 867 lines, the audit scope measuring 31 399. Reviewed in one
+round and two follow-ups: the first 1 high (a question every 5 minutes on
+each renewal) and 4 medium, the first follow-up 2 medium in its fixes
+(the change after juistd's restart missed, a sharing member still asked
+every 5 minutes), the second nothing above minor. Validated by `make
+ci-vm` at M38, its stages one at a time, and `make android-idle`,
+whose budget without a relay M37 had already passed. The limits said: a
+device gone back to a juist without the frame keeps the version it said
+last; only a restart asks again before the hour.
+
+## M39 — An audit by a second model → v1
 
 Security audit of the audit scope by a model other than the one juist is
 developed with, from the code and the threat model rather than M34's notes;
 no human audit is planned. In the tiers of
 [06-verification.md](06-verification.md) §5, after M34's internal review:
 the trust layer and enrollment at its core, M32's models with them,
-plus what M6, M8, M9, M9e, M10, M11, M12, M13, M14, M15, M16, M17, M19, M21, M22, M23, M24, M25, M26, M27, M28, M29, M30, M31, M33, M35, M36 and M37 add to it — route consumption and its forwarding helper, the
+plus what M6, M8, M9, M9e, M10, M11, M12, M13, M14, M15, M16, M17, M19, M21, M22, M23, M24, M25, M26, M27, M28, M29, M30, M31, M33, M35, M36, M37 and M38 add to it — route consumption and its forwarding helper, the
 override record and the resolver, the published names, those for members alone, and the ingress, its QUIC Initial parser included, the
 disable record, the preshared-key exchange, the ML-DSA cut-over and
-enrollment's ML-KEM step, checkpoints and compaction, the Android app's key custody, in-process API, resolver and pacing, the ACL policy and its filter, the relay's DHT over HTTPS and its ACME certificate, the meeting at a relay on 443, a user per instance and FreeBSD's pf, macOS's root helper and resolver files, discovery's unwrapping and local delivery, the phone's subnet routes, several networks in one app, admin keys on a phone and the desktop app's use of the control socket, a waiting change's ID, the pair key's ephemeral share, the rule that keeps user traffic off the group key, the pair key's second KEM and the release's SLH-DSA signature — fix findings, mature fuzz corpus (consider
+enrollment's ML-KEM step, checkpoints and compaction, the Android app's key custody, in-process API, resolver and pacing, the ACL policy and its filter, the relay's DHT over HTTPS and its ACME certificate, the meeting at a relay on 443, a user per instance and FreeBSD's pf, macOS's root helper and resolver files, discovery's unwrapping and local delivery, the phone's subnet routes, several networks in one app, admin keys on a phone and the desktop app's use of the control socket, a waiting change's ID, the pair key's ephemeral share, the rule that keeps user traffic off the group key, the pair key's second KEM, the release's SLH-DSA signature and the frame that asks a member's version — fix findings, mature fuzz corpus (consider
 OSS-Fuzz), implementation-vs-threat-model review, documentation of the
 residual-weakness acceptances for operators, which the handbook's
 trade-offs carry ([14-website.md](14-website.md)). The model is
@@ -2223,12 +2295,12 @@ skeptics; it is given the code, the threat model and the models, never
 
 v1 is Linux and FreeBSD with M14's ACLs and M25's multicast, macOS as
 M29 leaves it, Linux's desktop app (M31), and the Android app as M26 to
-M28 and M30 leave it; packaging follows in M39.
+M28 and M30 leave it; packaging follows in M40.
 
 - **Exit criteria:** (1) audit complete, all high/medium findings fixed and
   regression-tested; (2) the acceptances documented for operators; v1.0 tag.
 
-## M39 — Packaging *(post-v1)*
+## M40 — Packaging *(post-v1)*
 
 Distro repositories (apt, dnf, pkg) and a port in FreeBSD's ports tree, which
 fetches a release, for the packages every release already carries, and the readiness check that keeps an admin from stranding members
@@ -2275,7 +2347,7 @@ rpm and FreeBSD's pkg, in a stable and a dev channel:
   NixOS, juist installs from the repository, joins a network, upgrades from
   the previous release in place and removes cleanly, saying what it leaves.
 
-## M40 — A store, and a messenger on it *(post-v1)*
+## M41 — A store, and a messenger on it *(post-v1)*
 
 Members leave each other data while the other is offline, with no server: a
 key-value store replicated among the members' own devices, and a messenger on
@@ -2367,7 +2439,7 @@ code.
   exchange messages and a file both ways; (5) a member writing past its
   quota is cut at a holder, and the others' writes still land.
 
-## M41 — OpenBSD *(post-v1)*
+## M42 — OpenBSD *(post-v1)*
 
 juistd on OpenBSD as M7 has it on FreeBSD: a root helper, the daemon as
 `juist`, DNS, exit nodes and subnet routers, an rc.d script and a package.
@@ -2429,7 +2501,7 @@ Open decisions:
   does. pf is the lead, being one mechanism for both.
 - **Signing the package:** `pkg_add` checks signify(1) signatures against the
   keys in `/etc/signify`, so either a key of juist's that the user installs
-  once, or unsigned packages until a port in the ports tree, as M39 plans for
+  once, or unsigned packages until a port in the ports tree, as M40 plans for
   FreeBSD.
 - **Which releases:** the current one alone, or both that OpenBSD supports.
 
@@ -2441,7 +2513,7 @@ Open decisions:
   (5) the package installs and removes cleanly, and builds to the same bytes
   on two builders.
 
-## M42 — Family Link's lock, and a resting phone's keepalive *(post-v1)*
+## M43 — Family Link's lock, and a resting phone's keepalive *(post-v1)*
 
 What M30 left of a phone as it is used: Family Link's lock, and what the
 relay's keepalive costs on mobile data.
@@ -2479,7 +2551,7 @@ relay's keepalive costs on mobile data.
   a resting phone its keepalive; where it does, a phone's day on LTE puts
   juist below 16 % and a member reaches the resting phone within a minute.
 
-## M43 — An exit node without root *(post-v1)*
+## M44 — An exit node without root *(post-v1)*
 
 A member that serves as exit node as any user, with no capability, no
 `/dev/net/tun` and no package: the release's static `juistd`, with `juist`
@@ -2547,7 +2619,7 @@ Open decisions:
 - **Bounds:** the numbers per peer and in total, and the UDP idle timeout
   (tailscaled: 2 minutes, 30 s for DNS).
 
-M38's audit precedes this, so the milestone's own review covers the
+M39's audit precedes this, so the milestone's own review covers the
 forwarder with an adversarial reviewer against weakness 7 and the
 privilege section of [02-threat-model.md](02-threat-model.md), which both
 gain the netstack exit with the code.
@@ -2564,7 +2636,7 @@ gain the netstack exit with the code.
   recorded in [12-validating.md](12-validating.md) and said on the
   exit-nodes page.
 
-## M44 — One DNS server for every member *(post-v1)*
+## M45 — One DNS server for every member *(post-v1)*
 
 The admins choose where every member's lookups go, such as 1.1.1.1 or a
 member running a filtering resolver, as Tailscale's global nameservers with
@@ -2627,13 +2699,13 @@ Open decisions:
   server reachable, a lookup fails within a second and the network's
   names still resolve.
 
-## M45 — Blocklists on a device *(post-v1)*
+## M46 — Blocklists on a device *(post-v1)*
 
 A device that blocks advertising, trackers and malware by name, as Blokada,
 RethinkDNS or NextDNS do, with lists that stay current on whatever network
 the device is on. On a phone M23's resolver sees every lookup already, so
 the lists apply there before a query is forwarded, to the network beneath,
-an exit node or M44's server alike.
+an exit node or M45's server alike.
 
 1. **Lists.** Categories a device turns on, at first "ads and trackers"
    and "malware and phishing", each one or two well-kept public lists in a
@@ -2661,7 +2733,7 @@ Constraints:
 
 - **A setting of the device, not of a network.** It holds in every
   network the device is in (M27) and is no record in any log: a list
-  chosen by a quorum for every member is M44's server's business, a
+  chosen by a quorum for every member is M45's server's business, a
   filtering resolver among the members.
 - **A list blocks, never redirects.** Addresses in a hosts-format list are
   ignored, so a hostile or broken list can deny names, never send a lookup
@@ -2688,7 +2760,7 @@ Open decisions:
 - **The answer:** NXDOMAIN, or `0.0.0.0` and `::`, which some apps give up
   on faster. The lead is NXDOMAIN.
 - **Hosts other than phones.** The lists apply wherever juistd takes every
-  name, with an exit node or M44's server; a laptop that takes every name
+  name, with an exit node or M45's server; a laptop that takes every name
   for the lists alone asks the host's resolvers as resolved would without
   juist's `~.`. The lead is the phone, and those hosts, first.
 
@@ -2759,7 +2831,7 @@ magicsock's.
 
 ## Later — Phones without a relay
 
-Not scheduled; moved out of M28 on 2026-11-08. M38's audit covers admin keys
+Not scheduled; moved out of M28 on 2026-11-08. M39's audit covers admin keys
 on a phone without what is here.
 
 1. **Governing from the app, the rest:** votes on changes carried to the

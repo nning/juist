@@ -92,6 +92,9 @@ func (n *Node) runSession(c net.Conn, so sessionOpts, ss *sessionSeal) error {
 		}
 		return err
 	}
+	if peer.Kind == kindAbout && !so.initiator {
+		return n.answerAbout(c, ss, &peer, &view)
+	}
 	if err := n.checkHello(&peer, &view); err != nil {
 		return err
 	}
@@ -173,6 +176,9 @@ func (n *Node) responderHello(c net.Conn, authed func(), ss *sessionSeal, view *
 		if peer, err = n.readSealed(c, ss); err != nil {
 			return frame{}, Unchanged, err
 		}
+		if peer.Kind == kindAbout {
+			return frame{}, Unchanged, errors.New("gossip: asked what juist runs in a catch-up")
+		}
 	} else {
 		if peer, err = n.openSealed(first, ss); err != nil {
 			return frame{}, Unchanged, err
@@ -181,6 +187,9 @@ func (n *Node) responderHello(c net.Conn, authed func(), ss *sessionSeal, view *
 		// or was recently one.
 		if err := n.authenticated(c, authed); err != nil {
 			return frame{}, Unchanged, err
+		}
+		if peer.Kind == kindAbout {
+			return peer, Unchanged, nil
 		}
 		if id, ok := n.claimed(&peer); ok && peer.Network == view.Network && n.checkHello(&peer, view) == nil {
 			changed = n.takeEndpoints(peer.Self, nil, nil)

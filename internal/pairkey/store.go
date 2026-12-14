@@ -241,6 +241,30 @@ func (s *Store) Generations() map[types.WGKey]uint64 {
 	return out
 }
 
+// A Use is the generation of a pair key in use with a peer and what made it,
+// without the key.
+type Use struct {
+	N         uint64
+	Ephemeral bool
+	KEMs      bool
+}
+
+// InUse is the generation in use with each peer, by its WireGuard key, as
+// [Store.Generation] says it.
+func (s *Store) InUse() map[types.WGKey]Use {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[types.WGKey]Use, len(s.pairs))
+	for k, p := range s.pairs {
+		g := &p.Cur
+		if p.Next != nil && !p.Flip {
+			g = p.Next
+		}
+		out[k] = Use{N: g.N, Ephemeral: g.Ephemeral, KEMs: g.KEMs}
+	}
+	return out
+}
+
 // Paired reports whether any pair holds a confirmed pair key.
 func (s *Store) Paired() bool {
 	s.mu.Lock()

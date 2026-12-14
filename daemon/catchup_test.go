@@ -82,6 +82,7 @@ func (m *mesh) startKept(t *testing.T, i int, dev *device, p *persisted, clock *
 		o.EndpointCachePath = p.cache
 		o.KeyringPath = statedir.KeyringPath(p.home)
 		o.PairsPath = statedir.PairsPath(p.home)
+		o.DevicesPath = statedir.DevicesPath(p.home)
 		o.Session = p.session
 		o.ListenPort = p.udp
 		o.Clock = clock.now

@@ -104,6 +104,7 @@ func TestCompletion(t *testing.T) {
 		{[]string{"invite", "--e"}, []string{"--expires"}, []string{"--yes"}},
 		{[]string{"remove", "--"}, []string{"--yes", "--home"}, []string{"-y"}},
 		{[]string{"grant", ""}, []string{"laptop"}, nil},
+		{[]string{"devices", ""}, []string{"laptop"}, nil},
 		{[]string{"grant", "laptop", ""}, []string{"relay", "voucher"}, nil},
 		{[]string{"admins", ""}, []string{"new", "vouchers"}, nil},
 		{[]string{"invite", "--port", ""}, nil, []string{"--port", "laptop"}},

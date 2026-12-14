@@ -49,9 +49,9 @@ Pointing at the icon shows the first lines of `juist status`.
 - **This device** and its addresses. A click copies the name or the address;
   copying needs `wl-copy` (from wl-clipboard) on Wayland, or `xclip` or
   `xsel` on X11.
-- **Devices**, those this device keeps a tunnel to, each with how the last
-  check reached it. A click copies its address. `juist devices` lists them
-  all.
+- **Devices**, those the last check reached, directly or relayed. A click
+  copies its address. `juist devices` lists them all, with how each is
+  reached.
 - **Exit node**: none, or one of the devices granted the role. One that does
   not serve is greyed out. Choosing one runs `juist exit use` as you, with
   its checks; what it warns of, or why it refuses, comes as a notification.

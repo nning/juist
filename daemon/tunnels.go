@@ -573,6 +573,7 @@ func (d *Daemon) refreshReach(ctx context.Context) {
 	slices.Sort(syncNewer)
 	slices.Sort(syncBroken)
 	home := relays[d.manager.HomeRelay()]
+	d.noteSeen(ctx, checks, now)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.reachGen == gen {

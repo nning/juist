@@ -141,6 +141,13 @@ var commands = map[ipc.Command]command{
 		}
 		return &ipc.Response{NewKeys: keys}, nil
 	}},
+	ipc.CmdDevices: {roleOperator, func(s *Service, _ *call) (*ipc.Response, error) {
+		m := s.Mesh()
+		if m == nil {
+			return nil, errNoNetwork
+		}
+		return &ipc.Response{Devices: m.Devices()}, nil
+	}},
 	ipc.CmdLog:    {roleOperator, (*Service).callLog},
 	ipc.CmdInform: {roleOperator, func(s *Service, c *call) (*ipc.Response, error) { return nil, s.inform(c.req.Records) }},
 	ipc.CmdCreate: {roleOperator, func(s *Service, c *call) (*ipc.Response, error) { return nil, s.create(c.req) }},

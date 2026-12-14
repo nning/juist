@@ -217,6 +217,10 @@ type Options struct {
 	// anyone. Empty keeps the cache in memory only.
 	EndpointCachePath string
 
+	// DevicesPath is where when each member was last heard and what it
+	// runs are kept across restarts; empty keeps them in memory alone.
+	DevicesPath string
+
 	// PairsPath is where the preshared keys this node holds with its peers
 	// are kept across restarts; empty keeps them in memory alone.
 	PairsPath string
@@ -463,6 +467,7 @@ type Daemon struct {
 	cancel    context.CancelFunc
 	closeOnce sync.Once
 	waits     waitSet
+	seen      seenStore
 
 	// reconcileMu serializes whole reconciles — state read through SetPeers —
 	// so two cannot install their peer sets in the opposite order to their
@@ -685,6 +690,7 @@ func New(opts Options) (*Daemon, error) {
 		everMember:     map[types.Identity]bool{},
 		peerBeacons:    map[types.Identity]peerBeacon{},
 		cachePath:      opts.EndpointCachePath,
+		seen:           seenStore{path: opts.DevicesPath},
 		relayPort:      opts.RelayPort,
 		portFallback:   opts.PortFallback,
 		noRelay:        opts.DisableRelay,
@@ -881,6 +887,7 @@ func New(opts Options) (*Daemon, error) {
 		Dial:         d.gossipDial(opts.GossipDial),
 		OverlayAddrs: d.overlayGossipAddrs,
 		OverlayOnly:  d.overlayOnly,
+		About:        ownAbout(),
 		Overlay:      d.ula,
 		OnOwn:        d.ownEchoed,
 		OnRecords:    d.relayRecords,
@@ -952,6 +959,7 @@ func New(opts Options) (*Daemon, error) {
 	// fresh its state was. The keys first, so nothing is held unchecked.
 	d.setSigning(state)
 	d.loadEndpointCache(d.cachePath)
+	d.seen.load(d.logf)
 	d.leases.load(d.logf)
 	d.loadWaiting()
 
@@ -1698,6 +1706,7 @@ func (d *Daemon) Close() error {
 		d.closeDNS()
 		err = d.manager.Close()
 		d.waits.wait()
+		d.saveSeen()
 	})
 	return err
 }

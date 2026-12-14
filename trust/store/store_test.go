@@ -2,6 +2,7 @@ package store
 
 import (
 	"crypto/sha256"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -739,5 +740,49 @@ func TestACompletedBatchLeavesNoJournal(t *testing.T) {
 	n.addNode("alpha")
 	if _, err := os.Stat(filepath.Join(n.dir, batchFile)); !os.IsNotExist(err) {
 		t.Fatalf("a completed batch left its journal: %v", err)
+	}
+}
+
+// oldCheckpoint files a checkpoint of the network's state at schema 22, as a
+// store compacted before MinSchema rose keeps below its anchor.
+func (n *network) oldCheckpoint() types.Hash {
+	n.t.Helper()
+	cp, err := n.auth.Builder().Checkpoint()
+	if err != nil {
+		n.t.Fatalf("Checkpoint: %v", err)
+	}
+	cp.State.Schema = 22
+	h := cp.Hash()
+	body, err := cp.Encode()
+	if err != nil {
+		n.t.Fatalf("encoding: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(n.dir, recordsDir, h.String()+recordExt), body, 0o600); err != nil {
+		n.t.Fatalf("writing the old checkpoint: %v", err)
+	}
+	return h
+}
+
+func TestACheckpointBelowMinSchemaBelowTheAnchorIsSkipped(t *testing.T) {
+	n := newNetwork(t)
+	n.addNode("alpha")
+	old := n.oldCheckpoint()
+	n.reopen()
+	if _, err := n.store.AUM(old); !errors.Is(err, log.ErrNotFound) {
+		t.Fatalf("the old checkpoint reads as %v, want not found", err)
+	}
+	if _, err := log.Open(n.store); err != nil {
+		t.Fatalf("the log does not open: %v", err)
+	}
+}
+
+func TestAnAnchorBelowMinSchemaRefusesToOpen(t *testing.T) {
+	n := newNetwork(t)
+	old := n.oldCheckpoint()
+	if err := os.WriteFile(filepath.Join(n.dir, anchorFile), []byte(old.String()+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(n.dir); !errors.Is(err, types.ErrBelowMinSchema) {
+		t.Fatalf("opening a store anchored below MinSchema: %v", err)
 	}
 }

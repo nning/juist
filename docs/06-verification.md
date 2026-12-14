@@ -121,7 +121,7 @@ convergence when an `exit` role is withdrawn across a mesh; chaos on gossip path
 
 - Internal review of the audit scope before the audit (M34,
   [15-security-review.md](15-security-review.md)).
-- Audit at M38 of the audit scope, by a model other than the one juist is
+- Audit at M39 of the audit scope, by a model other than the one juist is
   developed with: what [`audit-scope`](../audit-scope)
   places `core` or `in`, the code that decides who may do what, holds or derives a
   key, parses input from outside the membership, or runs as root. Every package
@@ -140,7 +140,7 @@ convergence when an `exit` role is withdrawn across a mesh; chaos on gossip path
   itself, in `models/`: enrollment, the pair key, catch-up, waiting
   changes, meeting an invite's host and replacing a log in ProVerif; the
   log's fork choice, epochs, holders, copies, compaction and freshness and
-  the pair key's exchange in TLA+ checked by TLC (`make models`); M38's
+  the pair key's exchange in TLA+ checked by TLC (`make models`); M39's
   audit checks them with the code.
 
 ## 6. Continuous regression metrics

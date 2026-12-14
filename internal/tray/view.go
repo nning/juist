@@ -308,7 +308,7 @@ func operatorWord(s *ipc.Status) string {
 }
 
 // devicesItem is juist status's Devices line, and for an operator the
-// devices themselves.
+// devices reachable now.
 func devicesItem(s *ipc.Status) item {
 	label := "no others"
 	if others := s.Members - 1 - s.Expired; others > 0 {
@@ -326,50 +326,22 @@ func devicesItem(s *ipc.Status) item {
 		reach[r.Identity] = r
 	}
 	for _, d := range byName(s.Devices) {
-		if d.Identity == s.Self {
-			continue
-		}
 		r, installed := reach[d.Identity]
-		silent := slices.Contains(s.Silent, d.Name)
-		if !installed && !silent && s.ReachChecked != 0 {
-			// No tunnel is wanted: the access policy keeps it apart, or it
-			// expired.
+		if d.Identity == s.Self || !installed || !reachable(r) {
 			continue
 		}
-		name := cmp.Or(d.Name, d.Identity.ShortString())
-		label := name + " — " + reachWord(r, installed, silent, s.ReachChecked == 0)
 		act := action{}
 		if addr := cmp.Or(d.V4, d.V6); addr != "" {
 			act = action{kind: actCopy, arg: addr}
 		}
-		it.sub = append(it.sub, item{label: clip(label), act: act})
+		it.sub = append(it.sub, item{label: clip(cmp.Or(d.Name, d.Identity.ShortString())), act: act})
 	}
 	return it
 }
 
-func reachWord(r ipc.PeerReach, installed, silent, unchecked bool) string {
-	switch {
-	case !installed && silent:
-		return "not heard from"
-	case !installed && unchecked:
-		return "not checked yet"
-	case !installed:
-		return "not connected"
-	case !r.Live && r.Absent:
-		return "offline"
-	case !r.Live:
-		return "no answer"
-	case r.Outdated:
-		return "outdated"
-	case r.Unpaired:
-		return "no pair key"
-	case r.Direct:
-		return "direct"
-	case r.Relay != "":
-		return "relayed by " + r.Relay
-	}
-	return "relayed"
-}
+// reachable says whether the last check found a tunnel, direct or relayed,
+// that carries the user's traffic.
+func reachable(r ipc.PeerReach) bool { return r.Live && !r.Unpaired }
 
 // exitItem is the exit node in use, and for an operator the choice.
 func exitItem(n int, s *ipc.Status) item {

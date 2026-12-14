@@ -56,7 +56,7 @@ type Dir struct {
 	anchor   *types.Hash
 	floor    uint64
 
-	schemaFloor types.SchemaVersion
+	schemaFloor uint64
 }
 
 var _ log.Storage = (*Dir)(nil)
@@ -95,11 +95,10 @@ func Open(path string) (*Dir, error) {
 	if err := d.loadAnchor(); err != nil {
 		return nil, err
 	}
-	schemaFloor, err := d.loadNumber(schemaFile, 16, "a schema version")
-	if err != nil {
+	var err error
+	if d.schemaFloor, err = d.loadNumber(schemaFile, 16, "a schema version"); err != nil {
 		return nil, err
 	}
-	d.schemaFloor = types.SchemaVersion(schemaFloor)
 	if d.floor, err = d.loadNumber(floorFile, 64, "an epoch number"); err != nil {
 		return nil, err
 	}
@@ -154,6 +153,10 @@ func (d *Dir) loadIndex() error {
 				filepath.Join(d.records, e.Name()), err)
 		}
 		aum, err := d.readRecord(want)
+		if errors.Is(err, types.ErrBelowMinSchema) {
+			// A checkpoint compaction kept below the anchor; loadAnchor refuses it as the anchor.
+			continue
+		}
 		if err != nil {
 			return err
 		}
@@ -421,6 +424,9 @@ func (d *Dir) loadAnchor() error {
 		return fmt.Errorf("store: %s does not hold a record hash: %w", name, err)
 	}
 	if _, known := d.parents[h]; !known {
+		if _, err := d.readRecord(h); errors.Is(err, types.ErrBelowMinSchema) {
+			return err
+		}
 		return fmt.Errorf(
 			"store: %s names record %v, which is not in %s; the log is incomplete. "+
 				"Recover it from another member; do not delete state to start over",
@@ -468,31 +474,27 @@ func (d *Dir) loadNumber(file string, bits int, what string) (uint64, error) {
 
 func (d *Dir) EpochFloor() (uint64, error) { return d.floor, nil }
 
-func (d *Dir) SchemaFloor() (types.SchemaVersion, error) { return d.schemaFloor, nil }
+func (d *Dir) SchemaFloor() (types.SchemaVersion, error) {
+	return types.SchemaVersion(d.schemaFloor), nil
+}
 
 // SetSchemaFloor raises the schema floor and fsyncs, so it survives a crash.
 func (d *Dir) SetSchemaFloor(v types.SchemaVersion) error {
-	if v <= d.schemaFloor {
-		return nil
-	}
-	name := filepath.Join(d.path, schemaFile)
-	if err := writeFileSync(name, []byte(strconv.FormatUint(uint64(v), 10)+"\n")); err != nil {
-		return err
-	}
-	d.schemaFloor = v
-	return nil
+	return d.raise(schemaFile, &d.schemaFloor, uint64(v))
 }
 
 // SetEpochFloor raises the epoch floor and fsyncs, so it survives a crash.
-func (d *Dir) SetEpochFloor(epoch uint64) error {
-	if epoch <= d.floor {
+func (d *Dir) SetEpochFloor(epoch uint64) error { return d.raise(floorFile, &d.floor, epoch) }
+
+// raise raises floor to v and writes it to file.
+func (d *Dir) raise(file string, floor *uint64, v uint64) error {
+	if v <= *floor {
 		return nil
 	}
-	name := filepath.Join(d.path, floorFile)
-	if err := writeFileSync(name, []byte(strconv.FormatUint(epoch, 10)+"\n")); err != nil {
+	if err := writeFileSync(filepath.Join(d.path, file), []byte(strconv.FormatUint(v, 10)+"\n")); err != nil {
 		return err
 	}
-	d.floor = epoch
+	*floor = v
 	return nil
 }
 

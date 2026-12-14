@@ -70,9 +70,9 @@ Show this device's network and how many devices it reaches, for every network if
 
 Say what needs attention on this device, and which devices it does not reach, for every network if the device is in several.
 
-### `juist devices [NETWORK]`
+### `juist devices [NETWORK] [DEVICE]`
 
-List the network's devices and how juistd last reached each. SCHEMA is the newest schema a device's juist implements, yellow if older than this one's. On a device in several networks, it lists each network unless NETWORK names one.
+List the network's devices and how juistd last reached each. SCHEMA is the newest schema a device's juist implements, yellow if older than this one's. On a device in several networks, it lists each network unless NETWORK names one. With DEVICE, show that one: when it was last heard, the juist it runs and the algorithms its keys use.
 
 - `-a, --all`: list the devices the access policy keeps apart too
 - `-6, --ipv6`: show IPv6 addresses

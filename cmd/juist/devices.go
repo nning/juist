@@ -10,21 +10,36 @@ import (
 
 	"github.com/nning/juist/internal/policy"
 	"github.com/nning/juist/ipc"
+	"github.com/nning/juist/trust/log"
 	"github.com/nning/juist/types"
 )
 
 func cmdDevices(a *app, args []string) error {
-	s := spec{name: "juist devices", about: `
+	s := spec{name: "juist devices", args: "[DEVICE]", max: 1, about: `
 List the network's devices and how juistd last reached each. SCHEMA is the
 newest schema a device's juist implements, yellow if older than this one's.
 On a device in several networks, it lists each network unless NETWORK names
-one.`}
+one. With DEVICE, show that one: when it was last heard, the juist it runs
+and the algorithms its keys use.`}
 	fs := newFlags(s.name)
 	long := fs.Bool("keys", false, "show identity keys")
 	v6 := fs.Bool("ipv6", false, "show IPv6 addresses")
 	all := fs.Bool("all", false, "list the devices the access policy keeps apart too")
-	if _, err := a.parse(s, fs, args); err != nil {
+	pos, err := a.parse(s, fs, args)
+	if err != nil {
 		return err
+	}
+	if len(pos) == 1 {
+		options := []struct {
+			name string
+			set  bool
+		}{{"--keys", *long}, {"--ipv6", *v6}, {"--all", *all}}
+		for _, o := range options {
+			if o.set {
+				return a.usageErr("%s cannot be used with DEVICE", o.name)
+			}
+		}
+		return a.showDevice(pos[0])
 	}
 	if listed, err := a.forEachNetwork(func() error { return a.listDevices(*long, *v6, *all) }); listed {
 		return err
@@ -46,13 +61,7 @@ func (a *app) listDevices(long, v6, all bool) error {
 	// A keystore with the log and no device, as an admin machine's, lists
 	// the network as it is.
 	if hasDevice && !state.IsMember(self) {
-		// What the log says of the others is the old network's business.
-		a.warn("not in %q any more", state.Network())
-		reset := "juist reset"
-		if a.instance != nil && (a.instance.n > 0 || len(a.networkInstances()) > 1) {
-			reset += " " + a.instance.name()
-		}
-		a.hint("rejoin with a new invite, or start over: %s", reset)
+		a.removedHere(state)
 		return nil
 	}
 
@@ -82,6 +91,17 @@ func (a *app) listDevices(long, v6, all bool) error {
 		a.alarm("%v", alarm)
 	}
 	return nil
+}
+
+// removedHere says this device is no longer in state's network; what the
+// log says of the others is the old network's business.
+func (a *app) removedHere(state *log.State) {
+	a.warn("not in %q any more", state.Network())
+	reset := "juist reset"
+	if a.instance != nil && (a.instance.n > 0 || len(a.networkInstances()) > 1) {
+		reset += " " + a.instance.name()
+	}
+	a.hint("rejoin with a new invite, or start over: %s", reset)
 }
 
 // printDevices prints the device table, ROLES last and wrapped where the

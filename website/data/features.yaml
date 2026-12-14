@@ -26,6 +26,9 @@
 - doc: docs/install
   en: {title: macOS, text: "A Mac with macOS 13 or newer installs juist with the same one line, from the signed release, and runs it under launchd, its names through macOS's own resolver."}
   de: {title: macOS, text: "Ein Mac ab macOS 13 installiert juist mit derselben Zeile aus dem signierten Release und führt es unter launchd aus, seine Namen über den Resolver von macOS."}
+- doc: docs/status
+  en: {title: What each device runs, text: "For each device, when it was last heard, the version of juist it runs, its platform, and the algorithms its keys and its pair key use."}
+  de: {title: Was jedes Gerät ausführt, text: "Zu jedem Gerät, wann es zuletzt zu hören war, welche juist-Version es auf welcher Plattform ausführt und welche Verfahren seine Schlüssel und sein Paarschlüssel nutzen."}
 - doc: docs/admins
   en: {title: Admins and quorum, text: "Every change needs k of n admins. If it needs more approvals, it is passed on to the other admins' devices."}
   de: {title: Admins und Quorum, text: "Jede Änderung braucht k von n Admins. Fehlen Stimmen, landet sie auf den Geräten der übrigen Admins."}

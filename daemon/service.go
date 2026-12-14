@@ -962,6 +962,7 @@ func (s *Service) meshOptionsLocked(o *Options) error {
 	}
 	o.Session = s.session
 	o.EndpointCachePath = statedir.EndpointCachePath(s.opts.Home)
+	o.DevicesPath = statedir.DevicesPath(s.opts.Home)
 	o.LeasePath = statedir.LeasePath(s.opts.Home)
 	o.WaitingPath = statedir.WaitingPath(s.opts.Home)
 	o.Moved = s.moved

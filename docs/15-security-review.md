@@ -1,11 +1,11 @@
 # 15 — The security review before the audit
 
 An internal review of the whole audit scope against
-[02-threat-model.md](02-threat-model.md), before M38's audit by a second model, so
+[02-threat-model.md](02-threat-model.md), before M39's audit by a second model, so
 that it goes to what a reader cannot find. It answers, for every
 defense the threat model claims, where the code enforces it and which test
 fails without it. It attests nothing: a review by a model, like one by a
-person, misses things, and M38's audit stays.
+person, misses things, and M39's audit stays.
 
 ## 1. Scope and tiers
 
@@ -147,7 +147,7 @@ Two sessions over the whole, with the inventory and every finding in view:
   defense the row claims that no code enforces; for each residual
   weakness, is it still bounded as described; and is there a weakness the
   list lacks.
-- **The operator's reading** of the residual weaknesses, which M38 owes:
+- **The operator's reading** of the residual weaknesses, which M39 owes:
   drafted from the threat model, checked against the findings.
 
 The closing commit records in [12-validating.md](12-validating.md), as the
@@ -158,5 +158,5 @@ and what did not run.
 ## 7. Open
 
 - Whether the inventory joins [06-verification.md](06-verification.md)
-  once the findings it points at are fixed, as the map M38's audit
+  once the findings it points at are fixed, as the map M39's audit
   starts from.

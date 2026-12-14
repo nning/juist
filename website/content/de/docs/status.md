@@ -194,6 +194,52 @@ nur dieses Gerät und die Mitglieder, zu denen es einen Tunnel hat, und endet mi
 `juist devices --keys` seinen Identitätsschlüssel. Auch
 [`juist remove`]({{< relref "docs/remove" >}}) akzeptiert diesen Schlüssel.
 
+## Ein Gerät
+
+`juist devices GERÄT` zeigt ein Gerät, auch dieses, über seinen Namen,
+seine Adresse oder seinen Schlüssel:
+
+```console
+$ juist devices nas
+nas
+  Addresses     198.18.36.2  fd5a:dc80:3641:657f:932f:eace:c783:974b
+  Reached       direct, 203.0.113.7:41641
+  Last heard    2026-12-14 16:02 (4m ago)
+  juist         v0.38.0, linux/arm64
+  Schema        28
+  Signing       ML-DSA-87
+  Recipient     MLKEM1024-P384
+  Group key     MLKEM1024-P384/HKDF-SHA256/ChaCha20-Poly1305
+  Pair key      generation 12, of ML-KEM-1024, FrodoKEM-976 and MLKEM1024-P384
+  Roles         voucher, names, publishes 3 names
+```
+
+- `Reached` ist das `REACHED` der Tabelle, dazu die Adresse, zu der ein
+  direkter Tunnel geht, oder das Gerät, dessen Relay ihn trägt.
+- `Last heard` ist das Neuere von letztem Handshake des Tunnels und der
+  Ankündigung des Geräts. juistd merkt es sich, so ist es bekannt, während
+  das Gerät offline ist, und nach einem Neustart von juistd.
+- `juist` ist die Version und Plattform, die das Gerät nennt. juistd fragt
+  jedes Gerät, das es erreicht, durch den Tunnel, einmal in der Stunde und
+  wenige Minuten nach dessen Neustart wieder. `unknown` heißt: noch nicht gefragt, oder ein
+  juist, das älter als diese Funktion ist; ein Gerät, das zu so einem juist
+  zurückgekehrt ist, behält die Version, die es zuletzt genannt hat.
+- `Signing`, `Recipient` und `Group key` sind die Verfahren des Schemas des
+  Netzes, für jedes Gerät dieselben: die Signaturen, die Schlüssel, an die
+  Geheimnisse versiegelt werden, und die Suite des Gruppengeheimnisses.
+  `Pair key` gehört dem Gerät allein: welche Generation des
+  [Paarschlüssels]({{< relref "docs/security" >}}) sein Tunnel nutzt und
+  woraus sie gemacht ist; `none, the group key`, solange es keinen gibt,
+  `none` zu einem juist, das keine Paarschlüssel ankündigt, und `unknown`, wo
+  kein Tunnel besteht oder die beiden keine Epoche gemeinsam haben.
+- Auf Schema 27 sagt `New keys`, ob das Gerät die Schlüssel angekündigt
+  hat, die der [Wechsel auf Schema 28]({{< relref "docs/updating" >}})
+  braucht.
+
+`Last heard`, `juist` und `Pair key` kommen von juistd und fehlen, solange es
+nicht läuft. Ein Gerät, das die Zugriffsregeln fernhalten, wird ebenso
+gezeigt.
+
 `juist status -d` (`--devices`) zeigt den Status und nach einer Leerzeile die
 Gerätetabelle, wie `juist status` und `juist devices` nacheinander.
 

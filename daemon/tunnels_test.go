@@ -62,8 +62,8 @@ func TestACheckCallsAPeerNamingNoEpochOutdated(t *testing.T) {
 	f.mgr.mu.Lock()
 	f.mgr.answers = answers
 	f.mgr.mu.Unlock()
-	now := time.Now()
-	f.d.clock = func() time.Time { return now }
+	clock := &fakeClock{now: time.Now()}
+	f.d.clock = clock.Now
 	outdated := func() []string {
 		f.d.refreshReach(t.Context())
 		st := f.d.Status()
@@ -81,7 +81,7 @@ func TestACheckCallsAPeerNamingNoEpochOutdated(t *testing.T) {
 	if got := outdated(); len(got) != 0 {
 		t.Fatalf("outdated at once: %v", got)
 	}
-	now = now.Add(outdatedAfter)
+	clock.Set(clock.Now().Add(outdatedAfter))
 	if got := outdated(); !slices.Equal(got, []string{behind.record.Name}) {
 		t.Fatalf("outdated after %v: %v", outdatedAfter, got)
 	}
@@ -121,8 +121,8 @@ func TestACheckCallsAPeerOnTheGroupKeyUnpaired(t *testing.T) {
 	f.mgr.mu.Unlock()
 	f.d.gossip.Sync(t.Context(), []types.Identity{failing.record.Identity})
 
-	now := time.Now()
-	f.d.clock = func() time.Time { return now }
+	clock := &fakeClock{now: time.Now()}
+	f.d.clock = clock.Now
 	unpaired := func() []string {
 		f.d.refreshReach(t.Context())
 		st := f.d.Status()
@@ -140,7 +140,7 @@ func TestACheckCallsAPeerOnTheGroupKeyUnpaired(t *testing.T) {
 	if got := unpaired(); len(got) != 0 {
 		t.Fatalf("unpaired at once: %v", got)
 	}
-	now = now.Add(outdatedAfter)
+	clock.Set(clock.Now().Add(outdatedAfter))
 	if got := unpaired(); !slices.Equal(got, []string{group.record.Name}) {
 		t.Fatalf("unpaired after %v: %v", outdatedAfter, got)
 	}
@@ -190,10 +190,10 @@ func TestASyncThatConnectsNowhereIsBlamedOnAFirewall(t *testing.T) {
 	f.mgr.answers = answers
 	f.mgr.mu.Unlock()
 	f.d.gossip.Sync(t.Context(), []types.Identity{pq.record.Identity, behind.record.Identity})
-	now := time.Now()
-	f.d.clock = func() time.Time { return now }
+	clock := &fakeClock{now: time.Now()}
+	f.d.clock = clock.Now
 	f.d.refreshReach(t.Context())
-	now = now.Add(outdatedAfter)
+	clock.Set(clock.Now().Add(outdatedAfter))
 	f.d.refreshReach(t.Context())
 	st := f.d.Status()
 	want := []string{pq.record.Name, behind.record.Name}
@@ -571,10 +571,10 @@ func TestALiveMemberHeldByAHintIsNoOlderBuild(t *testing.T) {
 	f.mgr.mu.Lock()
 	f.mgr.answers = answers
 	f.mgr.mu.Unlock()
-	now := time.Now()
-	f.d.clock = func() time.Time { return now }
+	clock := &fakeClock{now: time.Now()}
+	f.d.clock = clock.Now
 	f.d.refreshReach(t.Context())
-	now = now.Add(outdatedAfter)
+	clock.Set(clock.Now().Add(outdatedAfter))
 	f.d.refreshReach(t.Context())
 	if st := f.d.Status(); len(st.Reach) != 1 || !st.Reach[0].Live || len(st.OlderBuild) != 0 || len(st.Outdated) != 0 {
 		t.Fatalf("reach %+v, older build %v, outdated %v", st.Reach, st.OlderBuild, st.Outdated)

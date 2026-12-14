@@ -160,6 +160,9 @@ type Options struct {
 	// that the member speaks; nothing else in a session does.
 	OverlayOnly bool
 
+	// About is what this node answers a member asking what juist it runs.
+	About About
+
 	// Overlay is the network's overlay IPv6 prefix, each address of which
 	// one member holds alone; the zero Prefix for none.
 	Overlay netip.Prefix

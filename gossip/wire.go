@@ -73,6 +73,10 @@ const (
 	// kindRecords answers a hello with the records and announcements the
 	// peer turned out to be missing.
 	kindRecords frameKind = 2
+
+	// kindAbout asks a member what juist it runs, and answers with it; see
+	// [Node.AskAbout]. A build before it closes the connection.
+	kindAbout frameKind = 3
 )
 
 func (k frameKind) String() string {
@@ -83,6 +87,8 @@ func (k frameKind) String() string {
 		return "hello"
 	case kindRecords:
 		return "records"
+	case kindAbout:
+		return "about"
 	default:
 		return fmt.Sprintf("kind?<%d>", uint8(k))
 	}
@@ -149,6 +155,9 @@ type frame struct {
 	// of each node in place of its announcements, address keys and leases,
 	// which the records frame answering it carries where newer.
 	Seen []Seen `cbor:"14,keyasint,omitempty"`
+
+	// About is the sender's juist, in an about frame that answers.
+	About *About `cbor:"15,keyasint,omitempty"`
 }
 
 // A Seen is what a hello's sender holds of one node: the sequence numbers of
@@ -175,8 +184,13 @@ const MaxWaitingPerFrame = 64
 func (f *frame) validate() error {
 	switch f.Kind {
 	case kindHello, kindRecords:
+	case kindAbout:
+		return f.validateAbout()
 	default:
 		return fmt.Errorf("gossip: frame has %v", f.Kind)
+	}
+	if f.About != nil {
+		return errors.New("gossip: what juist a node runs travels in an about frame alone")
 	}
 	if f.Network.IsZero() {
 		return errors.New("gossip: frame names no network")

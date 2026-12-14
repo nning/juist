@@ -61,7 +61,7 @@ func tray(t *testing.T, fb, lx *vm) {
 	icon := func() string { return strings.TrimSpace(lx.run(t, desk("/tmp/probe tray icon"))) }
 	connected := icon()
 	lx.eventually(t, "the exit nodes granted", time.Minute, desk("/tmp/probe tray menu"), has("  [x] None\n  [ ] fb\n"))
-	lx.run(t, desk("/tmp/probe tray click fb"))
+	lx.run(t, desk(`/tmp/probe tray click "Exit node: none" fb`))
 	lx.eventually(t, "the icon saying so", time.Minute, desk("/tmp/probe tray title"), has("juist: connected, exit node fb"))
 	exiting := icon()
 	if exiting == connected {

@@ -189,7 +189,7 @@ func (a *app) positional(command string, pos []string) []string {
 		if len(pos) == 0 {
 			return a.deviceNames()
 		}
-	case "juist remove":
+	case "juist remove", "juist devices":
 		if len(pos) == 0 {
 			return a.deviceNames()
 		}

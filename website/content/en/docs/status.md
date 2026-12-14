@@ -190,6 +190,49 @@ lists only this device and the members it has a tunnel with, and ends with
 adds its identity key, which [`juist remove`]({{< relref "docs/remove" >}})
 also accepts.
 
+## One device
+
+`juist devices DEVICE` shows one device, this one too, by its name, its
+address or its key:
+
+```console
+$ juist devices nas
+nas
+  Addresses     198.18.36.2  fd5a:dc80:3641:657f:932f:eace:c783:974b
+  Reached       direct, 203.0.113.7:41641
+  Last heard    2026-12-14 16:02 (4m ago)
+  juist         v0.38.0, linux/arm64
+  Schema        28
+  Signing       ML-DSA-87
+  Recipient     MLKEM1024-P384
+  Group key     MLKEM1024-P384/HKDF-SHA256/ChaCha20-Poly1305
+  Pair key      generation 12, of ML-KEM-1024, FrodoKEM-976 and MLKEM1024-P384
+  Roles         voucher, names, publishes 3 names
+```
+
+- `Reached` is the `REACHED` of the table, with the address a direct tunnel
+  goes to or the device whose relay carries it.
+- `Last heard` is the newest of the tunnel's last handshake and the device's
+  announcement. juistd keeps it, so it is known while the device is offline
+  and after juistd restarts.
+- `juist` is the version and platform the device says it runs. juistd asks
+  every device it reaches through the tunnel, once an hour and again a few
+  minutes after it restarts. `unknown` is a device not asked yet, or one whose juist is older
+  than this feature; one that went back to such a juist keeps the version it
+  said last.
+- `Signing`, `Recipient` and `Group key` are the algorithms of the network's
+  schema, the same for every device: the signatures, the keys secrets are
+  sealed to, and the group secret's suite. `Pair key` is the device's own:
+  which generation of the [pair key]({{< relref "docs/security" >}}) its tunnel
+  uses, and of what it is made; `none, the group key` before there is one,
+  `none` towards a juist that announces no pair keys, and `unknown` where
+  there is no tunnel or the two hold no epoch in common.
+- At schema 27, `New keys` says whether the device has announced the keys the
+  [switch to schema 28]({{< relref "docs/updating" >}}) needs.
+
+`Last heard`, `juist` and `Pair key` come from juistd and are left out while
+it does not run. A device the access policy keeps apart is shown as well.
+
 `juist status -d` (`--devices`) prints the status and, after an empty line,
 the device table, as `juist status` and `juist devices` one after the other.
 

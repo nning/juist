@@ -38,7 +38,7 @@ GO_PKG_DIRS = $(shell $(GO) list -f '{{.Dir}}' ./...)
 BUILDDIR ?= build
 CMDS     ?= juist juistd
 
-# Platforms v1 commits to (docs/05-roadmap.md M38). Building for each catches
+# Platforms v1 commits to (docs/05-roadmap.md M39). Building for each catches
 # build-tag rot in the embedded Tailscale stack.
 CROSS_PLATFORMS ?= linux/amd64 linux/arm64 freebsd/amd64 android/arm64
 # Platforms that build but do not ship yet: macOS, until M29, and 32-bit
@@ -430,7 +430,9 @@ android-core: ## Bind the core in ./mobile into an AAR for the Android app
 	@mkdir -p $(BUILDDIR)/tools $(BUILDDIR)/android/assets
 	$(GO) build -o $(BUILDDIR)/tools/ golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
 	PATH="$(abspath $(BUILDDIR)/tools):$$PATH" CGO_ENABLED=1 $(BUILDDIR)/tools/gomobile bind -target $(ANDROID_TARGET) \
-		-androidapi $(ANDROID_API) -javapkg io.juist -trimpath -ldflags="-s -w -buildid=" -o $(ANDROID_AAR) ./mobile
+		-androidapi $(ANDROID_API) -javapkg io.juist -trimpath \
+		-ldflags="-s -w -buildid= -X github.com/nning/juist/daemon.stampedVersion=$$(sh packaging/version.sh go)" \
+		-o $(ANDROID_AAR) ./mobile
 	@cat THIRD_PARTY_LICENSES "$$($(GO) list -m -f '{{.Dir}}' golang.org/x/mobile)/LICENSE" \
 		android/THIRD_PARTY_NOTICES > $(BUILDDIR)/android/assets/licenses.txt
 

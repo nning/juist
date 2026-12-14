@@ -115,25 +115,30 @@ func previousRelease(t *testing.T, fb, lx *vm) {
 	} else if len(lost) > 0 {
 		t.Logf("lost alone across the bump at %s, as the lab's network does: %s", bump, strings.Join(lost, ", "))
 	}
-	// Raised to this build's schema, past which the previous release stops:
-	// first to the new keys' schema, then the cut-over, which fb's admin key
-	// signs too.
-	lx.eventually(t, "raising the schema once fb's juistd says it implements it", 2*time.Minute,
-		env+"juist log upgrade --yes", ok)
-	lx.eventually(t, "proposing the cut-over once fb has announced its new keys", 2*time.Minute,
-		"cd /tmp && "+env+"juist log upgrade --yes", has("pending"))
-	rec, err := base64.StdEncoding.DecodeString(strings.TrimSpace(lx.run(t, "base64 -w0 /tmp/cut-over.rec")))
-	if err != nil {
-		t.Fatal(err)
+	// A previous release at this build's schema leaves nothing to raise.
+	if behind.MatchString(lx.run(t, "juist status")) {
+		// Raised to this build's schema, past which the previous release stops:
+		// first to the new keys' schema, then the cut-over, which fb's admin key
+		// signs too.
+		lx.eventually(t, "raising the schema once fb's juistd says it implements it", 2*time.Minute,
+			env+"juist log upgrade --yes", ok)
+		lx.eventually(t, "proposing the cut-over once fb has announced its new keys", 2*time.Minute,
+			"cd /tmp && "+env+"juist log upgrade --yes", has("pending"))
+		rec, err := base64.StdEncoding.DecodeString(strings.TrimSpace(lx.run(t, "base64 -w0 /tmp/cut-over.rec")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		local := filepath.Join(t.TempDir(), "cut-over.rec")
+		if err := os.WriteFile(local, rec, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		fb.put(t, local, "/tmp/cut-over.rec", 0o600)
+		fb.eventually(t, "approving the cut-over", 2*time.Minute,
+			env+"juist approve --yes /tmp/cut-over.rec >/dev/null 2>&1; "+env+"juist log upgrade --yes", has("unchanged"))
+		lx.eventually(t, "holding the cut-over", 2*time.Minute, env+"juist log upgrade --yes", has("unchanged"))
+	} else {
+		t.Log("the previous release is at this build's schema: nothing to raise")
 	}
-	local := filepath.Join(t.TempDir(), "cut-over.rec")
-	if err := os.WriteFile(local, rec, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	fb.put(t, local, "/tmp/cut-over.rec", 0o600)
-	fb.eventually(t, "approving the cut-over", 2*time.Minute,
-		env+"juist approve --yes /tmp/cut-over.rec >/dev/null 2>&1; "+env+"juist log upgrade --yes", has("unchanged"))
-	lx.eventually(t, "holding the cut-over", 2*time.Minute, env+"juist log upgrade --yes", has("unchanged"))
 	lx.eventually(t, "reaching fb past the upgrade", time.Minute, "ping -c1 -W2 "+fb4, ok)
 	fb.eventually(t, "reaching lx past the upgrade", time.Minute, "ping -c1 -t2 "+lx4, ok)
 	if out := fb.run(t, "juist health"); strings.Contains(out, "schema") {
@@ -144,6 +149,9 @@ func previousRelease(t *testing.T, fb, lx *vm) {
 		v.eventually(t, "in no network", 2*time.Minute, "juist status", has("no network"))
 	}
 }
+
+// behind is juist status's Schema line where this juist knows a newer one.
+var behind = regexp.MustCompile(`(?m)^\s*Schema\s+\d+[^\n]*\(\d+\)`)
 
 // verboseDropIn has Debian's juistd log verbosely, the previous release's too.
 const verboseDropIn = "/etc/systemd/system/juistd.service.d/verbose.conf"

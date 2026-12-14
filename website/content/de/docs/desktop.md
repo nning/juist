@@ -50,9 +50,9 @@ Zeigst du auf das Symbol, siehst du die ersten Zeilen von `juist status`.
 - **This device** und seine Adressen. Ein Klick kopiert den Namen oder die
   Adresse; dafür braucht es `wl-copy` (aus wl-clipboard) unter Wayland oder
   `xclip` oder `xsel` unter X11.
-- **Devices**, die Geräte, zu denen dieses einen Tunnel hält, jedes damit,
-  wie die letzte Prüfung es erreicht hat. Ein Klick kopiert seine Adresse.
-  `juist devices` listet alle.
+- **Devices**, die Geräte, die die letzte Prüfung erreicht hat, direkt oder
+  über ein Relay. Ein Klick kopiert seine Adresse. `juist devices` listet
+  alle, mit der Art, wie jedes erreicht wird.
 - **Exit node**: keiner, oder eines der Geräte mit der Rolle. Eines, das
   nicht dient, ist ausgegraut. Die Wahl führt `juist exit use` als du aus,
   mit seinen Prüfungen; wovor es warnt oder warum es ablehnt, kommt als

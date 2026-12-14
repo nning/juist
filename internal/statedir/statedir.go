@@ -32,7 +32,7 @@ const (
 // and the node keys, for a reset of a home no daemon runs from.
 var StateFiles = []string{EndpointCacheFile, KeyringFile, PairsFile, LeaseFile, RelayCertFile, OperatorFile, WaitingFile, ExitFile, ServeFile,
 	SubnetsFile, SubnetServeFile, NamesFile, DNSOffFile, PublishServeFile, PublishToFile, HTTPSOnlyFile, ProxyFile, RelayNameFile,
-	RelayCertsDir, MulticastOffFile, GroupsFile, PortMapOffFile}
+	RelayCertsDir, MulticastOffFile, GroupsFile, PortMapOffFile, DevicesFile}
 
 // ExitFile holds the exit node this device's owner chose, or "off"; without
 // it none was chosen. ServeFile, where it exists, is the operator's word that
@@ -96,6 +96,12 @@ func RelayCertPath(home string) string { return filepath.Join(home, RelayCertFil
 
 // EndpointCacheFile is the cache's name inside the state directory.
 const EndpointCacheFile = "endpoints.cbor"
+
+// DevicesFile holds when each member was last heard and what it runs.
+const DevicesFile = "devices.cbor"
+
+// DevicesPath is DevicesFile in home.
+func DevicesPath(home string) string { return filepath.Join(home, DevicesFile) }
 
 // EndpointCachePath returns where a home directory keeps the cache.
 func EndpointCachePath(home string) string { return filepath.Join(home, EndpointCacheFile) }

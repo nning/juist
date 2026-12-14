@@ -610,7 +610,7 @@ the reason.
 
 | Claim | Where it is checked | Privileged |
 |---|---|---|
-| the item appears on a bar's D-Bus, its menu lists the exit nodes granted, choosing one runs `juist exit use`, and the icon says so | `internal/tray`: `TestTrayOnTheBus`; the lab's `tray` | `make interop` for the route |
+| the item appears on a bar's D-Bus, its menu lists the devices reached, directly or relayed, and the exit nodes granted, choosing one runs `juist exit use`, and the icon says so | `internal/tray`: `TestTrayOnTheBus`, `TestDevicesListsOnlyTheReachable`; the lab's `tray` | `make interop` for the route |
 | another user than the operator gets the state, no devices and no switches | `internal/tray`: `TestReaderGetsNoMembersAndNoSwitches`, `TestTrayOnTheBus`; the lab's `tray` | no |
 | juistd stopping turns the icon off, starting it brings the state back | `internal/tray`: `TestWatcherFollowsJuistd`, `TestTrayOnTheBus`; the lab's `tray` | no |
 | the icon is grey where status has no tunnel, and each alarm, and no warning, is a notification | `internal/tray`: `TestNoTunnelIsNotConnected`, `TestNews`, `TestTrayOnTheBus` | no |
@@ -667,7 +667,7 @@ clear how old the evidence is.
   limit arrived, juist's names on and off. The user then sent a sound
   through Family Link that arrived through an exit node, on LTE, and
   after the screen was off a long time (by hand, 2026-11-25). Not
-  tried: Family Link's lock (M42).
+  tried: Family Link's lock (M43).
 
 - **M30 in the emulator, 2026-11-17**, the app with the resume job at
   this commit: in the AVD `juistgms` (Android 13, Google APIs) the app's
@@ -716,6 +716,19 @@ clear how old the evidence is.
   install, `steamos-update` to 20261023.100 (SteamOS 3.9.5, systemd 261)
   kept the extension merged, juistd started at boot, its node ID, network
   and addresses, the `juist` user and `juist0` in the trusted zone.
+- **`make ci-vm`, 2026-12-14, at M38** (M38's three review rounds and
+  the lab's fix for a previous release at this schema, before M38 done):
+  every stage passed, one at a time, `-stages check` 17m24s (`make
+  test-race` 14m47s), `vm` 2m51s, `lab` 30m26s, `build` 13m57s, and `make
+  android-smoke` beside them, the AAR saying
+  `v0.33.0-dev.0.20261214200243-M38` rather than `(devel)`. Four
+  whole runs before failed, none on a change of M38's: three times the VM
+  closed its SSH session mid-test at a host load of 9 to 10 with the lab
+  beside it, the Fedora guest's `systemd-oomd` the suspect (`JUIST_CI_MEM=
+  8192` did not cure it), and once the lab waited for a cut-over that
+  M37's network, now the previous release, no longer needs, which M38
+  fixes. The host's disk ran full before them (0 bytes on homeserver's
+  root, 7 GB freed from the package builder's Go cache).
 - **`make ci-vm`, 2026-12-14, at M37** (M37's closing round, its
   follow-up and Go 1.27.5, before M37 done): every stage passed in 59m2s
   (`20261214-000303-M37`, `make test-race` 25m46s, the lab's runs
@@ -1115,6 +1128,14 @@ clear how old the evidence is.
 - **The app by hand, 2026-10-05**, in an Android 16 emulator: the VPN turned
   off and on three times within seconds ends on, log sync leaves from the
   overlay address, and the kept epoch secrets are sealed.
+- **An idle phone beside ten members, 2026-12-14, M38 done**, `make
+  android-idle` at M38: without a relay 20 344 datagrams and segments
+  an hour, past the budget of 20 000, 42 radio wakes; with one 12 489, 58
+  wakes, 46 without the relay's keepalives. M37 done (M37) measured
+  20 182 and 39 wakes without a relay the same evening, already past the
+  budget: M38's question costs about 160 an hour and 3 wakes, within the
+  emulator's spread. The budget stays until the user decides it or the
+  cost is cut.
 - **An idle phone beside ten members, 2026-10-24, M23 review 3**, `make
   android-idle` at M23, one member restarting every 3 minutes. With `a`
   relaying: 7 261 datagrams and segments an hour, the members' data planes
@@ -1559,7 +1580,7 @@ gh run view <id> --log-failed | sed 's/.*make test-os-plumbing\t//'
   `JUIST_PUBLIC_TESTS=1 go test -run PublicDHT -v ./internal/rendezvous`.
 - **Upgrades across more than one release.** `make interop` runs the previous
   release beside this build; nothing older. The readiness check that would
-  stop an admin stranding members is M39's
+  stop an admin stranding members is M40's
   ([08-trust-layer-notes.md](08-trust-layer-notes.md)).
 - **The freshness TTL on a real clock.** The tests move a fake one. On real
   devices, stopping every admin device for longer than the TTL is what shows the

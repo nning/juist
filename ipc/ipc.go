@@ -152,6 +152,10 @@ const (
 	// CmdNewKeys asks, at [types.SchemaNewKeys], for the members' new keys
 	// their announcements endorse, answered in [Response.NewKeys].
 	CmdNewKeys Command = 26
+
+	// CmdDevices asks what juistd knows of each member beyond the status,
+	// this device included, answered in [Response.Devices].
+	CmdDevices Command = 27
 )
 
 func (c Command) String() string {
@@ -602,6 +606,38 @@ type Response struct {
 	// TakenIn answers [CmdLog] beside Records: when this device took each
 	// in, in Unix seconds, 0 where it cannot tell.
 	TakenIn []int64 `cbor:"16,keyasint,omitempty"`
+
+	// Devices answers [CmdDevices].
+	Devices []DeviceDetail `cbor:"17,keyasint,omitempty"`
+}
+
+// A DeviceDetail is what juistd knows of one member beyond the status.
+type DeviceDetail struct {
+	Identity types.Identity `cbor:"1,keyasint"`
+
+	// Heard is when the member was last heard, in Unix seconds: its tunnel's
+	// last handshake or its announcement, whichever is newer; zero if never.
+	Heard int64 `cbor:"2,keyasint,omitempty"`
+
+	// Version and Platform are what the member said it runs, as
+	// "linux/amd64"; empty where it has not said. Asked is when it was last
+	// asked, in Unix seconds.
+	Version  string `cbor:"3,keyasint,omitempty"`
+	Platform string `cbor:"4,keyasint,omitempty"`
+	Asked    int64  `cbor:"5,keyasint,omitempty"`
+
+	// Endpoint is the address the tunnel reaches the member at directly.
+	Endpoint string `cbor:"6,keyasint,omitempty"`
+
+	// Pair is the generation of the pair key the tunnel to the member is
+	// given, zero for none; Ephemeral and KEMs say what made it. Group is
+	// whether it is given the group key instead, and Installed whether
+	// there is a tunnel to it whose key this device can name.
+	Pair      uint64 `cbor:"7,keyasint,omitempty"`
+	Ephemeral bool   `cbor:"8,keyasint,omitempty"`
+	KEMs      bool   `cbor:"9,keyasint,omitempty"`
+	Installed bool   `cbor:"10,keyasint,omitempty"`
+	Group     bool   `cbor:"11,keyasint,omitempty"`
 }
 
 // A Ping is an echo's round trip in microseconds, or why none came back.
@@ -749,6 +785,7 @@ var requestShapes = map[Command]requestShape{
 	CmdLog:     {name: "log", takes: fOrphans},
 	CmdSelf:    {name: "self"},
 	CmdNewKeys: {name: "new-keys"},
+	CmdDevices: {name: "devices"},
 	CmdUnstage: {name: "unstage"},
 	CmdRotate:  {name: "rotate", takes: fIdentity},
 	CmdReset:   {name: "reset", takes: fForce},

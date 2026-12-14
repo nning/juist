@@ -84,7 +84,7 @@ func TestOperatorGetsTheMenuWhole(t *testing.T) {
 	if devs.label != "Devices: 3 others, 1 without a tunnel" {
 		t.Errorf("devices item %q", devs.label)
 	}
-	if got, want := labels(devs.sub), []string{"fb — direct", "phone — offline", "srv — relayed by fb"}; !slices.Equal(got, want) {
+	if got, want := labels(devs.sub), []string{"fb", "srv"}; !slices.Equal(got, want) {
 		t.Errorf("devices %q, want %q", got, want)
 	}
 	if devs.sub[0].act != (action{kind: actCopy, arg: "100.70.0.2"}) {
@@ -120,6 +120,27 @@ func TestOperatorGetsTheMenuWhole(t *testing.T) {
 
 func equalItem(a, b item) bool {
 	return a.label == b.label && a.checkbox == b.checkbox && a.checked == b.checked && a.act == b.act && len(a.sub) == len(b.sub)
+}
+
+func TestDevicesListsOnlyTheReachable(t *testing.T) {
+	s := operated()
+	old, nopair, mute, quiet := types.Identity{5}, types.Identity{6}, types.Identity{7}, types.Identity{8}
+	s.Devices = append(s.Devices,
+		ipc.Device{Identity: old, Name: "old", V4: "100.70.0.5"},
+		ipc.Device{Identity: nopair, Name: "nopair", V4: "100.70.0.6"},
+		ipc.Device{Identity: mute, Name: "mute", V4: "100.70.0.7"},
+		ipc.Device{Identity: quiet, Name: "quiet", V4: "100.70.0.8"},
+	)
+	s.Reach = append(s.Reach,
+		ipc.PeerReach{Identity: old, Live: true, Direct: true, Outdated: true},
+		ipc.PeerReach{Identity: nopair, Live: true, Direct: true, Unpaired: true},
+		ipc.PeerReach{Identity: mute},
+	)
+	s.Silent = []string{"quiet"}
+	devs, _ := find(render([]network{{st: s}}).menu, "Devices: ")
+	if got, want := labels(devs.sub), []string{"fb", "old", "srv"}; !slices.Equal(got, want) {
+		t.Errorf("devices %q, want %q", got, want)
+	}
 }
 
 func TestExitInUseShowsInIconTitleAndChoice(t *testing.T) {

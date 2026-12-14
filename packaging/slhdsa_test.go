@@ -308,3 +308,18 @@ func TestTheReleaseCarriesTheInstallScript(t *testing.T) {
 		t.Error("make release-ci does not compare CI's install.sh")
 	}
 }
+
+// The Android app's library is bound outside the repository's module, which
+// Go stamps "(devel)", so make android-core stamps the version juistd says;
+// -X names a variable that is gone without a word.
+func TestTheAndroidLibrarySaysItsVersion(t *testing.T) {
+	mk := mustRead(t, "../Makefile")
+	_, recipe, _ := strings.Cut(mk, "\nandroid-core:")
+	recipe, _, _ = strings.Cut(recipe, "\n\n")
+	if !strings.Contains(recipe, "-X github.com/nning/juist/daemon.stampedVersion=$$(sh packaging/version.sh go)") {
+		t.Error("make android-core does not stamp juistd's version")
+	}
+	if !strings.Contains(mustRead(t, "../daemon/seen.go"), "\nvar stampedVersion string\n") {
+		t.Error("daemon has no stampedVersion for make android-core to set")
+	}
+}

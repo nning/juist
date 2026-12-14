@@ -212,7 +212,9 @@ with it is in `07-embedding-notes.md`, "Sharing a host with tailscaled".
 A done milestone, and a commit that raises `types.CurrentSchema`, is followed
 by a new Android app: `make android` and `make android-check` at that commit,
 and the release APKs, signed by the release key, published on this
-repository as a pre-release tagged `android-schema<N>-<short commit>`. An
+repository as a pre-release tagged `android-schema<N>-<short commit>`
+and the arm64 one added to the dev F-Droid repository
+(`private/pkg/README.md`, "A beta by hand"), neither asked first. An
 app on an older schema stops following any network upgraded past it.
 
 ## CLI

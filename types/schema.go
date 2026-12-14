@@ -30,4 +30,7 @@ const SchemaMLDSA87 SchemaVersion = 28
 // MinSchema is the lowest schema this build reads.
 const MinSchema SchemaVersion = 25
 
+// ErrBelowMinSchema is a state older than [MinSchema].
+var ErrBelowMinSchema = fmt.Errorf("this juist reads %v and later", MinSchema)
+
 func (v SchemaVersion) String() string { return fmt.Sprintf("schema %d", uint16(v)) }

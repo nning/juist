@@ -126,7 +126,7 @@ func (s *Snapshot) Encode() []byte { return mustEncode(s) }
 func (s *Snapshot) StaticValidate(genesis bool) error {
 	switch {
 	case s.Schema < MinSchema:
-		return fmt.Errorf("the state is at %v; this juist reads %v and later", s.Schema, MinSchema)
+		return fmt.Errorf("the state is at %v; %w", s.Schema, ErrBelowMinSchema)
 	case s.PublicDERP != nil && *s.PublicDERP == (PublicDERP{}):
 		return errors.New("a public DERP setting naming none is written as none")
 	case genesis && s.GenesisHash != nil:
