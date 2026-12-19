@@ -77,14 +77,14 @@ func (a *app) submit(auth *log.Authority, c *change) (applied bool, err error) {
 	needs := approvalsNeeded(st, auth.State().Admins(), &c.aum)
 	switch {
 	case carried:
-		a.printf("pending %s: needs %s; another admin runs, on an admin device or with the file:\n", path, needs)
+		a.printf("pending %s: needs %s; another admin runs, on a voucher or with the file:\n", path, needs)
 		a.commands("juist approve", "juist approve "+filepath.Base(path))
 	default:
 		a.printf("pending %s: needs %s; another admin runs:\n", path, needs)
 		a.command("juist approve %s", filepath.Base(path))
 	}
 	if len(unread) > 0 && liveStatus(a.node) != nil {
-		a.hint("%s cannot read it on an admin device yet; send them the file", strings.Join(unread, " or "))
+		a.hint("%s cannot read it on a voucher yet; send them the file", strings.Join(unread, " or "))
 	}
 	return false, nil
 }
@@ -285,10 +285,10 @@ func (a *app) partIn(aum *types.AUM, auth *log.Authority) (part, signed bool, er
 }
 
 // votedAlready reports whether the admin holding id has cast their vote on
-// aum with other keys: another signature by this key would add nothing.
+// aum with other keys, and aum does not need this key's own signature too.
 func votedAlready(state *log.State, aum *types.AUM, id types.Identity) bool {
 	k, ok := state.Admin(id)
-	if !ok || k.Holder == "" {
+	if !ok || k.Holder == "" || slices.Contains(state.SignatureStatus(aum).Unsigned, id) {
 		return false
 	}
 	signed := 0

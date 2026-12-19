@@ -253,6 +253,40 @@ func TestAnAnnouncementBeforeTheKeysIsNumberedLikeAHint(t *testing.T) {
 	}
 }
 
+// An announcement the former keys verified stays as a hint when they change,
+// however far ahead it is numbered, and yields to the author's next one,
+// though numbered lower: its clock may have been set back.
+func TestAVerifiedAnnouncementNumberedAheadOutlivesItsKeys(t *testing.T) {
+	member, _ := types.GenerateIdentity()
+	id := member.Public()
+	now := time.Unix(1_000_000, 0)
+	ahead := uint64(now.Add(43 * time.Minute).Unix())
+	c := NewCache()
+	c.SetClock(func() time.Time { return now })
+	c.SetSigningKeys(map[types.Identity]types.SigningKey{id: member.SigningKey44()})
+	old := Endpoint{Identity: id, Disco: DiscoKey{9}, Addrs: []netip.AddrPort{netip.MustParseAddrPort("192.0.2.1:41641")},
+		GossipPort: 41641, Seq: ahead, Schema: types.CurrentSchema}
+	if err := old.SignPQ(member, types.SchemaNewKeys); err != nil {
+		t.Fatal(err)
+	}
+	if !c.Add(old) || c.IsHint(id) {
+		t.Fatal("the announcement was not held as verified")
+	}
+
+	c.SetSigningKeys(map[types.Identity]types.SigningKey{id: member.SigningKey87()})
+	if e, ok := c.Get(id); !ok || !e.HintAlone() || e.Addrs[0] != old.Addrs[0] {
+		t.Fatalf("held %+v, %v; want the announcement as a hint", e, ok)
+	}
+
+	next := pqEndpoint(t, member, uint64(now.Unix()), "192.0.2.2:41641")
+	if !c.Add(next) {
+		t.Fatal("the author's next announcement was refused")
+	}
+	if e, _ := c.Get(id); e.HintAlone() || e.Addrs[0] != next.Addrs[0] {
+		t.Fatalf("dialed at %v, where the older announcement says", e.Addrs)
+	}
+}
+
 // Once the log names signing keys an address key is held only signed by
 // ML-DSA: a forged one would have members open its owner's addresses under a
 // key of the forger's.

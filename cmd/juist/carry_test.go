@@ -162,7 +162,7 @@ func TestAChangeWaitsOnTheOtherAdminDevice(t *testing.T) {
 	t.Parallel()
 	alice, bob := twoAdmins(t)
 	mustContain(t, alice.mustRun("network", "rename", "office"), "needs 1 more vote, from bob",
-		"on an admin device or with the file", "juist approve\n")
+		"on a voucher or with the file", "juist approve\n")
 	eventually(t, "the rename waits on bob's device", func() bool {
 		out, _ := bob.run("health")
 		return strings.Contains(out, "1 change waits for your vote: renames the network \"home\" to \"office\", "+
@@ -191,10 +191,26 @@ func TestAChangeWaitsOnTheOtherAdminDevice(t *testing.T) {
 		out, _ := alice.run("network")
 		return strings.Contains(out, "office")
 	})
-	mustContain(t, bob.mustRun("approve"), "no change waits for your vote")
+	out = bob.mustRun("approve")
+	mustContain(t, out, "no change waits here for your vote")
+	if strings.Contains(out, "not a voucher") {
+		t.Fatalf("a voucher is said not to be one:\n%s", out)
+	}
 	if out := alice.mustRun("status"); strings.Contains(out, "waits for your vote") {
 		t.Fatalf("the applied change still waits:\n%s", out)
 	}
+}
+
+// An admin's device that is no voucher is handed no waiting change, and says
+// so rather than that none waits.
+func TestApproveSaysWhereNoChangeArrives(t *testing.T) {
+	t.Parallel()
+	alice, bob := newDaemonDevice(t, nil), newDaemonDevice(t, nil)
+	key := regexp.MustCompile(`juist admins add bob (nid:\S+)`).FindStringSubmatch(bob.mustRun("admins", "new", "bob"))[1]
+	alice.mustRun("create", "home", "--device", "a", "--admin-name", "alice", "--admin", "bob="+key)
+	joinDaemon(t, alice, bob, "b")
+	mustContain(t, bob.mustRun("approve"), "no change waits here for your vote",
+		"hint: this device is not a voucher, so other admins' changes do not reach it; use the file: juist approve FILE")
 }
 
 // An invite that waits for the other admin goes on once they approve on
@@ -520,7 +536,7 @@ func TestAnAdmissionRenewedWhileAskedIsApproved(t *testing.T) {
 		a := bob.cli.app(&out, "y\n")
 		a.in = &renewalReader{t: t, d: bob, reply: strings.NewReader("y\n")}
 		err := a.main([]string{"--home", bob.home, "--socket", bob.sock, "approve"})
-		if strings.Contains(out.String(), "no change waits for your vote") {
+		if strings.Contains(out.String(), "no change waits here for your vote") {
 			return false
 		}
 		if err != nil || !strings.Contains(out.String(), "applied") {

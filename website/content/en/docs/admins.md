@@ -124,7 +124,7 @@ vouchers:
 ```console {device="laptop"}
 $ juist remove phone
 remove phone (198.18.36.4  fd77:9359:d9fb:bcb6:5fc:cc5c:f45d:c475) from "home"? [y/N] y
-pending remove-phone.rec: needs 1 more vote, from bob on nas; another admin runs, on an admin device or with the file:
+pending remove-phone.rec: needs 1 more vote, from bob on nas; another admin runs, on a voucher or with the file:
   juist approve
   juist approve remove-phone.rec
 ```
@@ -149,6 +149,15 @@ the change has enough votes, it takes effect everywhere.
 For waiting changes to reach an admin's devices, each admin runs
 `juist admins receive` once; whoever creates a network has done so already.
 It is a change like any other.
+
+Only vouchers are handed the changes of other admins. On a device without the
+voucher role, approve with the file:
+
+```console {device="desktop"}
+$ juist approve
+no change waits here for your vote
+hint: this device is not a voucher, so other admins' changes do not reach it; use the file: juist approve FILE
+```
 
 ## Change files
 
@@ -227,7 +236,8 @@ needs, each with their own devices ([Keys]({{< relref "docs/keys" >}}#backing-up
 | `juist: not every device has announced its new keys: phone` | bring the devices it names online, or remove them, then run it again ([Updating]({{< relref "docs/updating" >}}#schema-28-two-steps)) |
 | `juist: raising schema 27 to schema 28 needs every admin key` | run `juist log upgrade` yourself; every admin key approves it |
 | `pending cut-over.rec: needs the key's own signature: bob` | bob approves it on a device in the network; the move to schema 28 needs every admin key |
-| `hint: bob cannot read it on an admin device yet; send them the file` | send bob the `.rec` file; he runs `juist approve FILE` |
+| `hint: bob cannot read it on a voucher yet; send them the file` | send bob the `.rec` file; he runs `juist approve FILE` |
+| `hint: this device is not a voucher, so other admins' changes do not reach it; …` | copy the `.rec` file here and run `juist approve FILE`, or approve on a voucher that has your admin key |
 | `juist: no admin key of this network in …` | run the command where an admin's key is |
 | `juist: run as alice, without sudo: …` | run it again without sudo |
 | `….rec: outdated by a later change` | whoever started the change makes it again |

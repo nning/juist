@@ -249,8 +249,7 @@ func (a *app) approveWaiting() error {
 		return err
 	}
 	if len(mine) == 0 {
-		a.printf("no change waits for your vote\n")
-		return nil
+		return a.nothingWaits(auth)
 	}
 	for i := range mine {
 		w := &mine[i]
@@ -267,6 +266,24 @@ func (a *app) approveWaiting() error {
 		if err := a.approveOne(auth, w); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// nothingWaits says that no change waits here, and where this device is not
+// handed other admins' changes, that too.
+func (a *app) nothingWaits(auth *log.Authority) error {
+	a.printf("no change waits here for your vote\n")
+	files, err := a.adminKeyFiles()
+	if err != nil || len(files) == 0 {
+		return err
+	}
+	self, ok, err := a.selfID()
+	if err != nil || !ok {
+		return err
+	}
+	if n, member := auth.State().Node(self); member && !n.HasRole(types.RoleAdmin) {
+		a.hint("this device is not a voucher, so other admins' changes do not reach it; use the file: juist approve FILE")
 	}
 	return nil
 }

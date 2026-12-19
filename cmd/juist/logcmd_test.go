@@ -172,6 +172,23 @@ func TestLogUpgradeCutOverIsApprovedByTheOtherAdminKeys(t *testing.T) {
 	}
 }
 
+// A person's second key signs the cut-over too, though one key is enough for
+// their vote.
+func TestLogUpgradeCutOverIsApprovedByTheSameAdminsOtherKey(t *testing.T) {
+	t.Parallel()
+	laptop := olderNetwork(t, types.SchemaNewKeys)
+	person := keyPerson(daemonLog(t, laptop).State().Admins()[0])
+	desktop, key := adminKeyOf(t, person)
+	mustContain(t, laptop.mustRun("admins", "add", person, key), "2 keys, 1 signing")
+	mustContain(t, laptop.mustRun("log", "upgrade", "--yes"), "the key's own signature: "+person)
+	copyTree(t, filepath.Join(desktop.home, "admins"), filepath.Join(laptop.home, "admins"))
+	mustContain(t, laptop.mustRun("health"), "1 change waits for your vote")
+	mustContain(t, laptop.mustRun("approve", "--yes", filepath.Join(workDir(t), "cut-over.rec")), "applied")
+	if got := daemonLog(t, laptop).State().Schema(); got != types.SchemaMLDSA87 {
+		t.Fatalf("after the other key approved the cut-over: %v", got)
+	}
+}
+
 // Where this keystore's vote is not enough, --when-ready proposes nothing, so
 // that a timer leaves no change behind on each run.
 func TestLogUpgradeWhenReadyProposesNothing(t *testing.T) {

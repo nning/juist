@@ -88,15 +88,18 @@ func (c *Cache) SetMembership(members, former []types.Identity) {
 // SetSigningKeys gives the cache the members' signing keys. An announcement
 // is held as a hint unless its ML-DSA signature verifies against its
 // author's key, and an address key is refused unless it does; before the
-// keys are given, nothing is held to them.
+// keys are given, nothing is held to them. One the former keys verified stays
+// as a hint however far ahead it is numbered, or a member whose clock ran
+// ahead would lose every tunnel at the cut-over.
 func (c *Cache) SetSigningKeys(keys map[types.Identity]types.SigningKey) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	verified := c.signing != nil
 	c.signing = keys
 	for id, e := range c.by {
 		if c.hintLocked(&e) {
 			delete(c.by, id)
-			if h, held := c.hints[id]; (!held || h.Seq < e.Seq) && !c.tooFarAheadLocked(&e) {
+			if h, held := c.hints[id]; (!held || h.Seq < e.Seq) && (verified || !c.tooFarAheadLocked(&e)) {
 				c.hints[id] = e.Hint()
 			}
 		}
@@ -223,7 +226,7 @@ func (c *Cache) Added(e Endpoint) Change {
 			return Unchanged
 		}
 		c.by[e.Identity] = *e.Clone()
-		if h, held := c.hints[e.Identity]; held && h.Seq <= e.Seq {
+		if h, held := c.hints[e.Identity]; held && (h.Seq <= e.Seq || c.tooFarAheadLocked(&h)) {
 			delete(c.hints, e.Identity)
 		}
 	}

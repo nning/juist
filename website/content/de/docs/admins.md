@@ -133,7 +133,7 @@ anstößt:
 ```console {device="laptop"}
 $ juist remove phone
 remove phone (198.18.36.4  fd77:9359:d9fb:bcb6:5fc:cc5c:f45d:c475) from "home"? [y/N] y
-pending remove-phone.rec: needs 1 more vote, from bob on nas; another admin runs, on an admin device or with the file:
+pending remove-phone.rec: needs 1 more vote, from bob on nas; another admin runs, on a voucher or with the file:
   juist approve
   juist approve remove-phone.rec
 ```
@@ -159,6 +159,15 @@ Damit wartende Änderungen die Geräte eines Admins erreichen, führt jeder
 Admin einmal `juist admins receive` aus. Wer ein Netz gegründet hat, hat das
 bereits getan. `juist admins receive` ist selbst eine Änderung und wird wie
 jede andere bestätigt.
+
+Nur Voucher bekommen die Änderungen anderer Admins. Auf einem Gerät ohne die
+Voucher-Rolle bestätigst du mit der Datei:
+
+```console {device="desktop"}
+$ juist approve
+no change waits here for your vote
+hint: this device is not a voucher, so other admins' changes do not reach it; use the file: juist approve FILE
+```
 
 ## Änderungsdateien
 
@@ -241,7 +250,8 @@ braucht, jeden mit eigenen Geräten
 | `juist: not every device has announced its new keys: phone` | Bring die genannten Geräte online oder entferne sie, dann führe den Befehl erneut aus ([Aktualisieren]({{< relref "docs/updating" >}}#schema-28-zwei-schritte)). |
 | `juist: raising schema 27 to schema 28 needs every admin key` | Führe `juist log upgrade` selbst aus; jeder Admin-Schlüssel bestätigt es. |
 | `pending cut-over.rec: needs the key's own signature: bob` | bob bestätigt es auf einem Gerät im Netz; der Schritt auf Schema 28 braucht jeden Admin-Schlüssel. |
-| `hint: bob cannot read it on an admin device yet; send them the file` | Schick bob die `.rec`-Datei, er ruft damit `juist approve FILE` auf. |
+| `hint: bob cannot read it on a voucher yet; send them the file` | Schick bob die `.rec`-Datei, er ruft damit `juist approve FILE` auf. |
+| `hint: this device is not a voucher, so other admins' changes do not reach it; …` | Kopiere die `.rec`-Datei hierher und führe `juist approve FILE` aus, oder bestätige auf einem Voucher, auf dem dein Admin-Schlüssel liegt. |
 | `juist: no admin key of this network in …` | Führe den Befehl dort aus, wo der Schlüssel eines Admins liegt. |
 | `juist: run as alice, without sudo: …` | Führe den Befehl noch einmal ohne sudo aus. |
 | `….rec: outdated by a later change` | Wer die Änderung angestoßen hat, muss sie neu erstellen. |
