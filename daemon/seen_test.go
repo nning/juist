@@ -340,6 +340,63 @@ func TestARestartAfterOursIsAsked(t *testing.T) {
 	})
 }
 
+// A run numbers its announcements past the previous run's, which the
+// members still hold and nobody can echo back to it while they dial its
+// former disco key.
+func TestARestartNumbersPastThePreviousRun(t *testing.T) {
+	m, kept, clock := startSeen(t)
+	a, b := m.nodes[0], m.nodes[1]
+	ahead := uint64(clock.now().Unix()) + 30
+	b.d.mu.Lock()
+	b.d.session.passSeq(ahead)
+	b.d.announced, b.d.signed = nil, nil
+	b.d.mu.Unlock()
+	b.d.MarkDirty()
+	waitFor(t, time.Minute, "a to hold b's announcement numbered ahead", func() bool {
+		ep, ok := a.d.endpoints.Get(b.id())
+		return ok && ep.Seq > ahead
+	})
+	before, _ := a.d.endpoints.Get(b.id())
+	b.halt()
+	session, err := NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept[1].session = session
+	m.nodes[1] = m.startKept(t, 1, m.nw.devices[1], kept[1], clock)
+	b = m.nodes[1]
+	waitFor(t, time.Minute, "a to hear b's restart", func() bool {
+		ep, _ := a.d.endpoints.Get(b.id())
+		return ep.Disco != before.Disco
+	})
+}
+
+// The last announcement number outlives the run, as no device of its own,
+// and one past the clock by more than carriedSeqAhead is not carried on.
+func TestTheLastAnnouncementNumberIsKeptAsNoDevice(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "devices.cbor")
+	now := time.Now()
+	for _, tc := range []struct {
+		ahead time.Duration
+		want  bool
+	}{{30 * time.Second, true}, {2 * carriedSeqAhead, false}} {
+		s := &seenStore{path: path}
+		s.load(t.Logf)
+		s.member(types.Identity{1})
+		seq := uint64(now.Add(tc.ahead).Unix())
+		s.noteAnnounced(seq)
+		s.save(now, t.Logf)
+		next := &seenStore{path: path}
+		next.load(t.Logf)
+		if got := next.carried(now); (got == seq) != tc.want || !tc.want && got != 0 {
+			t.Errorf("%v ahead: carried %d, want %v", tc.ahead, got, tc.want)
+		}
+		if len(next.byID) != 1 || next.byID[types.Identity{}] != nil {
+			t.Errorf("%v ahead: the number was read as a device: %v", tc.ahead, next.byID)
+		}
+	}
+}
+
 // A question asked while only a hint is held keeps no disco key, which a
 // hint's may be forged, so the announcement after it is no restart.
 func TestAHintsDiscoKeyIsNotKeptAsAsked(t *testing.T) {

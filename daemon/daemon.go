@@ -766,6 +766,10 @@ func New(opts Options) (*Daemon, error) {
 		}
 	}
 	d.discoPrivate, d.discoPublic = d.session.discoPrivate, d.session.discoPublic
+	// Before anything announces: peers refuse a number not past the
+	// previous run's.
+	d.seen.load(d.logf)
+	d.session.passSeq(d.seen.carried(d.now()))
 
 	var undo cleanup
 	defer undo.run()
@@ -959,7 +963,6 @@ func New(opts Options) (*Daemon, error) {
 	// fresh its state was. The keys first, so nothing is held unchecked.
 	d.setSigning(state)
 	d.loadEndpointCache(d.cachePath)
-	d.seen.load(d.logf)
 	d.leases.load(d.logf)
 	d.loadWaiting()
 

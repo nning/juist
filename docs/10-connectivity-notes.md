@@ -183,7 +183,10 @@ cut off. The rules:
 - A running device signs its announcement again every 5 minutes, and for each
   DHT publication, though nothing changed. The sequence number is the signer's
   clock, so a signature made after a peer's tunnel went down is the one sign
-  that the peer runs; an old record found again proves nothing. A renewal that
+  that the peer runs; an old record found again proves nothing. A new run
+  numbers past the previous run's last, which `devices.cbor` keeps, unless
+  that is more than a minute past the clock: peers refuse a number they
+  passed, and nobody echoes it back while they dial the former disco key. A renewal that
   says nothing new is kept but not acted on: no reconcile, no push, and the
   endpoint cache is rewritten for it hourly.
 - The status blames the way to a peer — a blocked UDP port, a missing relay —

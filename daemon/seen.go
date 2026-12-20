@@ -32,6 +32,10 @@ const (
 
 	// saveSeenEvery is how often what changed is written out.
 	saveSeenEvery = 5 * time.Minute
+
+	// carriedSeqAhead bounds how far past the clock a previous run's last
+	// announcement number is carried on; past it, that run's clock was ahead.
+	carriedSeqAhead = time.Minute
 )
 
 // A seenMember is what juistd keeps of a member for juist devices NAME.
@@ -45,6 +49,9 @@ type seenMember struct {
 	// whether that question went unanswered for a dial or a timeout.
 	AskedDisco gossip.DiscoKey `cbor:"7,keyasint,omitempty"`
 	Failed     bool            `cbor:"8,keyasint,omitempty"`
+	// Announced is this device's last announcement number, kept under the
+	// zero identity, which builds without it drop as no member's.
+	Announced uint64 `cbor:"10,keyasint,omitempty"`
 }
 
 // due reports whether m is to be asked at now, its announcement ep held
@@ -66,6 +73,9 @@ type seenStore struct {
 	saved  time.Time
 	dirty  bool
 	asking map[types.Identity]bool
+	// announced is this device's last announcement number, a previous
+	// run's once loaded.
+	announced uint64
 }
 
 var seenFileMode = func() cbor.DecMode {
@@ -96,7 +106,27 @@ func (s *seenStore) load(logf func(string, ...any)) {
 		return
 	}
 	for i := range held {
+		if held[i].ID.IsZero() {
+			s.announced = held[i].Announced
+			continue
+		}
 		s.byID[held[i].ID] = &held[i]
+	}
+}
+
+// carried is the previous run's last announcement number where a new run
+// is to number past it: not past the clock by more than carriedSeqAhead.
+func (s *seenStore) carried(now time.Time) uint64 {
+	if s.announced > uint64(now.Add(carriedSeqAhead).Unix()) {
+		return 0
+	}
+	return s.announced
+}
+
+// noteAnnounced keeps seq as the last announcement number; under mu.
+func (s *seenStore) noteAnnounced(seq uint64) {
+	if seq > s.announced {
+		s.announced, s.dirty = seq, true
 	}
 }
 
@@ -106,9 +136,12 @@ func (s *seenStore) save(now time.Time, logf func(string, ...any)) {
 	if s.path == "" {
 		return
 	}
-	out := make([]seenMember, 0, len(s.byID))
+	out := make([]seenMember, 0, len(s.byID)+1)
 	for _, m := range s.byID {
 		out = append(out, *m)
+	}
+	if s.announced > 0 {
+		out = append(out, seenMember{Announced: s.announced})
 	}
 	slices.SortFunc(out, func(a, b seenMember) int { return a.ID.Compare(b.ID) })
 	b, err := cbor.Marshal(out)
@@ -157,6 +190,7 @@ func (d *Daemon) noteSeen(ctx context.Context, checks []tunnelCheck, now time.Ti
 	s := &d.seen
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.noteAnnounced(d.session.lastSeq())
 	if err == nil {
 		for id := range s.byID {
 			if !state.IsMember(id) {
@@ -198,6 +232,7 @@ func (d *Daemon) saveSeen() {
 	s := &d.seen
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.noteAnnounced(d.session.lastSeq())
 	if s.dirty {
 		s.save(d.now(), d.logf)
 	}

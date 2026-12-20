@@ -133,6 +133,13 @@ func (s *Session) nextSeq(now time.Time) uint64 {
 	return s.seq
 }
 
+// lastSeq is the last announcement number this session gave or passed.
+func (s *Session) lastSeq() uint64 {
+	s.seqMu.Lock()
+	defer s.seqMu.Unlock()
+	return s.seq
+}
+
 // passSeq makes the next announcement number exceed seq.
 func (s *Session) passSeq(seq uint64) {
 	s.seqMu.Lock()
