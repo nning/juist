@@ -81,7 +81,8 @@ type relayState struct {
 // without UDP, as once the name it announced is gone, and after that until
 // it announces another: a name proven stays so until its server says
 // otherwise, and an announcement found unsigned, as at a relay's rendezvous,
-// names no relay. The name's server must say it is the member, as for any
+// names no relay. With no signed announcement of it held, it is taken by
+// that name alone. The name's server must say it is the member, as for any
 // name.
 func (d *Daemon) relaySet(network types.Hash, nodes []types.NodeRecord,
 	held map[types.Identity]gossip.Endpoint, ingress nameClaim) []conn.Relay {
@@ -97,18 +98,20 @@ func (d *Daemon) relaySet(network types.Hash, nodes []types.NodeRecord,
 		if !n.HasRole(types.RoleRelayCapable) {
 			continue
 		}
+		byRole := ingress.name != "" && ingress.by == n.Identity
+		var announced gossip.RelayInfo
+		var addrs []netip.AddrPort
 		ep, ok := held[n.Identity]
-		if !ok || ep.Relay == nil {
-			continue
+		switch {
+		case ok && ep.Relay != nil:
+			announced, addrs = *ep.Relay, ep.RelayAddrs()
+		case !byRole || n.Identity == d.self || ok && !ep.HintAlone():
+			continue // a signed announcement without a relay says it runs none
 		}
-		addrs := ep.RelayAddrs()
-		if len(addrs) == 0 && ep.Relay.Name == "" {
-			continue
-		}
-		candidates := []string{ep.Relay.Name}
-		if ingress.name != "" && ingress.by == n.Identity && ingress.name != ep.Relay.Name {
-			if was, over := d.nameProofs.passedOver(n.Identity); blind || over && was == ep.Relay.Name {
-				candidates = []string{ingress.name, ep.Relay.Name}
+		candidates := []string{announced.Name}
+		if byRole && ingress.name != announced.Name {
+			if was, over := d.nameProofs.passedOver(n.Identity); blind || over && was == announced.Name {
+				candidates = []string{ingress.name, announced.Name}
 			} else {
 				candidates = append(candidates, ingress.name)
 			}
@@ -121,7 +124,10 @@ func (d *Daemon) relaySet(network types.Hash, nodes []types.NodeRecord,
 			}
 		}
 		if ingress.by == n.Identity {
-			d.nameProofs.passOver(n.Identity, ep.Relay.Name, blind && name == ingress.name && name != ep.Relay.Name)
+			d.nameProofs.passOver(n.Identity, announced.Name, blind && name == ingress.name && name != announced.Name)
+		}
+		if len(addrs) == 0 && name == "" {
+			continue
 		}
 		if name != "" && slices.Contains(names, name) {
 			// A name is one relay's: two would be two regions on one
@@ -145,13 +151,17 @@ func (d *Daemon) relaySet(network types.Hash, nodes []types.NodeRecord,
 		taken[region] = n.Identity
 		r := conn.Relay{
 			Region:   region,
-			HostName: ep.Relay.HostName,
+			HostName: announced.HostName,
 			Addrs:    addrs,
-			STUNPort: ep.Relay.STUNPort,
+			STUNPort: announced.STUNPort,
 			Name:     name,
 			Own:      n.Identity == d.self,
 		}
-		copy(r.CertHash[:], ep.Relay.Cert)
+		copy(r.CertHash[:], announced.Cert)
+		if r.HostName == "" {
+			// Held by its role's name alone, with no signed announcement.
+			r.HostName = name
+		}
 		if len(r.Addrs) == 0 && r.Name == "" {
 			continue
 		}

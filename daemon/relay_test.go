@@ -848,6 +848,98 @@ func TestAHintAloneAddsNoRelayAndTakesNoName(t *testing.T) {
 	}
 }
 
+// The ingress is taken at its role's name where no signed announcement of it
+// is held, as after a key cut-over, so an HTTPS-only device finds a relay.
+func TestTheIngressIsTakenByItsRolesNameWithoutAnAnnouncement(t *testing.T) {
+	network := types.Hash{1}
+	addr := []netip.AddrPort{netip.MustParseAddrPort("192.0.2.1:41641")}
+	for _, hinted := range []bool{false, true} {
+		f := newReconcileFixture(t, 3)
+		ingress, other := f.nw.devices[1].record.Identity, f.nw.devices[2].record.Identity
+		f.d.askWhoami = func(_ context.Context, name string) ([32]byte, error) {
+			if name == "relay.pub.example.org" {
+				return ingress, nil
+			}
+			return [32]byte{}, errors.New("not served")
+		}
+		nodes := []types.NodeRecord{
+			{Identity: ingress, Roles: []types.Role{types.RoleRelayCapable, types.RoleIngress}},
+			{Identity: other, Roles: []types.Role{types.RoleRelayCapable}},
+		}
+		held := map[types.Identity]gossip.Endpoint{}
+		if hinted {
+			for _, dev := range f.nw.devices[1:] {
+				held[dev.record.Identity] = heldAs(t, dev, gossip.Endpoint{Addrs: addr}, true)
+			}
+		}
+		claim := nameClaim{"relay.pub.example.org", ingress}
+		if got := f.d.relaySet(network, nodes, held, claim); len(got) != 0 {
+			t.Fatalf("hinted %v: before the name is proven, relays %+v, want none", hinted, got)
+		}
+		f.d.proveDue(t.Context())
+		got := f.d.relaySet(network, nodes, held, claim)
+		if len(got) != 1 || got[0].Region != relayRegion(network, ingress) || got[0].Name != claim.name ||
+			got[0].HostName != claim.name || len(got[0].Addrs) != 0 {
+			t.Fatalf("hinted %v: relays %+v, want the ingress at its role's name alone", hinted, got)
+		}
+		if got := f.d.relaySet(network, nodes, held, nameClaim{}); len(got) != 0 {
+			t.Errorf("hinted %v: without the role's name, relays %+v, want none", hinted, got)
+		}
+	}
+}
+
+// The ingress is no relay, though its role's name is proven, where its signed
+// announcement names none, as once run with --no-relay, or where it is this
+// device and runs none.
+func TestTheIngressThatRunsNoRelayIsNotTakenByItsRolesName(t *testing.T) {
+	f := newReconcileFixture(t, 2)
+	network := types.Hash{1}
+	ingress := f.nw.devices[1]
+	id := ingress.record.Identity
+	f.d.askWhoami = func(context.Context, string) ([32]byte, error) { return id, nil }
+	roles := []types.Role{types.RoleRelayCapable, types.RoleIngress}
+	nodes := []types.NodeRecord{{Identity: id, Roles: roles}}
+	claim := nameClaim{"relay.pub.example.org", id}
+	held := map[types.Identity]gossip.Endpoint{}
+	f.d.relaySet(network, nodes, held, claim)
+	f.d.proveDue(t.Context())
+	if got := f.d.relaySet(network, nodes, held, claim); len(got) != 1 {
+		t.Fatalf("relays %+v, want the ingress by its proven name", got)
+	}
+
+	held[id] = heldAs(t, ingress, gossip.Endpoint{Addrs: []netip.AddrPort{netip.MustParseAddrPort("192.0.2.1:41641")}}, false)
+	if got := f.d.relaySet(network, nodes, held, claim); len(got) != 0 {
+		t.Errorf("relays %+v, though the ingress announced that it runs none", got)
+	}
+
+	f.d.relayName = claim.name
+	nodes[0].Identity, claim.by = f.d.self, f.d.self
+	if got := f.d.relaySet(network, nodes, nil, claim); len(got) != 0 {
+		t.Errorf("relays %+v on an ingress that runs none itself", got)
+	}
+}
+
+// heldAs is e as dev signs it and a cache holds it: as a hint, or verified.
+func heldAs(t *testing.T, dev *device, e gossip.Endpoint, hint bool) gossip.Endpoint {
+	t.Helper()
+	id := dev.record.Identity
+	e.Identity, e.Disco, e.GossipPort, e.Seq, e.Schema = id, gossip.DiscoKey{9}, 41641, 1, types.CurrentSchema
+	if err := e.SignPQ(dev.identity, types.CurrentSchema); err != nil {
+		t.Fatal(err)
+	}
+	if hint {
+		e = e.Hint()
+	}
+	c := gossip.NewCache()
+	c.SetSigningKeys(map[types.Identity]types.SigningKey{id: dev.identity.SigningKey87()})
+	c.Add(e)
+	got, ok := c.Get(id)
+	if !ok || got.HintAlone() != hint {
+		t.Fatalf("held %v, a hint alone %v, want %v", ok, got.HintAlone(), hint)
+	}
+	return got
+}
+
 // The ingress takes the name its role gives it where it announces none its
 // server proves, once the server at that name says it is the ingress; another
 // relay never takes it, and a proven name of its own comes first unless this

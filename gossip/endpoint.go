@@ -226,7 +226,7 @@ type Endpoint struct {
 
 // HintAlone reports whether [Cache.Get] returned e as a hint with no
 // announcement beside it: its disco key may be forged, and it names no
-// relay, epoch or pair store.
+// epoch or pair store, and no relay but one verified before the cut-over.
 func (e *Endpoint) HintAlone() bool { return e.hint }
 
 // SameAs reports whether two announcements say the same, whatever their

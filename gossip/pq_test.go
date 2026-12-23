@@ -287,6 +287,75 @@ func TestAVerifiedAnnouncementNumberedAheadOutlivesItsKeys(t *testing.T) {
 	}
 }
 
+// At the cut-over a member's verified relay stays beside the hint its
+// announcement becomes, whatever newer hints say, until it announces anew;
+// a later change of its key, or its removal, drops it.
+func TestAVerifiedRelayOutlivesTheCutOver(t *testing.T) {
+	member, _ := types.GenerateIdentity()
+	other, _ := types.GenerateIdentity()
+	id := member.Public()
+	key := func(k types.SigningKey) map[types.Identity]types.SigningKey {
+		return map[types.Identity]types.SigningKey{id: k}
+	}
+	relay := func(name string) *RelayInfo {
+		return &RelayInfo{Port: 443, Cert: make([]byte, RelayCertSize), HostName: "relay", Name: name}
+	}
+	announced := func(seq uint64, name string, v types.SchemaVersion) Endpoint {
+		e := Endpoint{Identity: id, Disco: DiscoKey{9}, Addrs: []netip.AddrPort{netip.MustParseAddrPort("192.0.2.1:41641")},
+			GossipPort: 41641, Seq: seq, Schema: types.CurrentSchema}
+		if name != "" {
+			e.Relay = relay(name)
+		}
+		if err := e.SignPQ(member, v); err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+	crossed := func() *Cache {
+		c := NewCache()
+		c.SetMembership([]types.Identity{id}, nil)
+		c.SetSigningKeys(key(member.SigningKey44()))
+		if !c.Add(announced(5, "relay.example.org", types.SchemaNewKeys)) {
+			t.Fatal("the announcement was refused")
+		}
+		c.SetSigningKeys(key(member.SigningKey87()))
+		return c
+	}
+	named := func(c *Cache) string {
+		e, _ := c.Get(id)
+		if e.Relay == nil {
+			return ""
+		}
+		return e.Relay.Name
+	}
+
+	c := crossed()
+	if e, _ := c.Get(id); !e.HintAlone() || named(c) != "relay.example.org" {
+		t.Fatalf("past the cut-over held %+v, want a hint with the relay", e)
+	}
+	forged := announced(6, "forged.example.org", types.CurrentSchema)
+	c.Add(forged.Hint())
+	if got := named(c); got != "relay.example.org" {
+		t.Fatalf("a newer hint left the relay named %q", got)
+	}
+	c.Add(announced(7, "", types.CurrentSchema))
+	if got := named(c); got != "" {
+		t.Fatalf("the member announced no relay, and %q is held", got)
+	}
+
+	c = crossed()
+	c.SetSigningKeys(key(other.SigningKey87()))
+	if got := named(c); got != "" {
+		t.Fatalf("the member's key changed again, and its relay %q stayed", got)
+	}
+	c = crossed()
+	c.Forget(id)
+	c.Add(forged.Hint())
+	if got := named(c); got != "" {
+		t.Fatalf("a forgotten member's relay %q stayed", got)
+	}
+}
+
 // Once the log names signing keys an address key is held only signed by
 // ML-DSA: a forged one would have members open its owner's addresses under a
 // key of the forger's.

@@ -44,13 +44,17 @@ type Cache struct {
 	// signing are the members' signing keys; nil before the log names them.
 	signing map[types.Identity]types.SigningKey
 
+	// crossed are the relays members held as hints alone since the cut-over
+	// ran, as their ML-DSA-44 keys verified them, until they announce anew.
+	crossed map[types.Identity]*RelayInfo
+
 	now func() time.Time
 }
 
 // NewCache returns an empty cache.
 func NewCache() *Cache {
 	return &Cache{by: map[types.Identity]Endpoint{}, hints: map[types.Identity]Endpoint{},
-		keys: map[types.Identity]AddrKey{}, now: time.Now}
+		keys: map[types.Identity]AddrKey{}, crossed: map[types.Identity]*RelayInfo{}, now: time.Now}
 }
 
 // SetClock replaces time.Now, which bounds a hint's number.
@@ -90,15 +94,25 @@ func (c *Cache) SetMembership(members, former []types.Identity) {
 // author's key, and an address key is refused unless it does; before the
 // keys are given, nothing is held to them. One the former keys verified stays
 // as a hint however far ahead it is numbered, or a member whose clock ran
-// ahead would lose every tunnel at the cut-over.
+// ahead would lose every tunnel at the cut-over. At the cut-over alone its
+// relay stays too: a device on HTTPS alone hears of the next announcement
+// only through a relay it knows by name.
 func (c *Cache) SetSigningKeys(keys map[types.Identity]types.SigningKey) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	verified := c.signing != nil
+	was, verified := c.signing, c.signing != nil
 	c.signing = keys
+	for id := range c.crossed {
+		if key, ok := keys[id]; !ok || key != was[id] {
+			delete(c.crossed, id)
+		}
+	}
 	for id, e := range c.by {
 		if c.hintLocked(&e) {
 			delete(c.by, id)
+			if key, old := keys[id], was[id]; !old.IsZero() && !old.Is87() && key.Is87() && e.Relay != nil {
+				c.crossed[id] = e.Relay
+			}
 			if h, held := c.hints[id]; (!held || h.Seq < e.Seq) && (verified || !c.tooFarAheadLocked(&e)) {
 				c.hints[id] = e.Hint()
 			}
@@ -130,7 +144,8 @@ func (c *Cache) tooFarAheadLocked(e *Endpoint) bool {
 // asHint is the hint e as read: where to dial its author, without what only
 // its author may say, its consent to serve as an exit, route subnets, answer
 // DNS, serve published names or share, its relay, its overlay IPv4, its
-// preshared key's epoch and store, and that it rests.
+// preshared key's epoch and store, and that it rests. [Cache.Get] adds the
+// relay kept across the cut-over.
 func asHint(e Endpoint) Endpoint {
 	h := *e.Clone()
 	h.MLDSA, h.MLDSA87, h.NewKeys = nil, nil, nil
@@ -226,6 +241,7 @@ func (c *Cache) Added(e Endpoint) Change {
 			return Unchanged
 		}
 		c.by[e.Identity] = *e.Clone()
+		delete(c.crossed, e.Identity)
 		if h, held := c.hints[e.Identity]; held && (h.Seq <= e.Seq || c.tooFarAheadLocked(&h)) {
 			delete(c.hints, e.Identity)
 		}
@@ -284,7 +300,7 @@ func (c *Cache) IsFormer(id types.Identity) bool {
 
 // Get returns the announcement held for a node, dialed where a newer hint
 // says ([Cache.Add]), or the hint alone ([Endpoint.HintAlone]) where no
-// announcement is held.
+// announcement is held, with the relay kept across the cut-over if any.
 func (c *Cache) Get(id types.Identity) (Endpoint, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -307,7 +323,11 @@ func (c *Cache) getLocked(id types.Identity) (Endpoint, bool) {
 	case full:
 		return *e.Clone(), true
 	case hint:
-		return asHint(h), true
+		out := asHint(h)
+		if relay := c.crossed[id]; relay != nil {
+			out.Relay = relay.Clone()
+		}
+		return out, true
 	}
 	return Endpoint{}, false
 }
@@ -374,6 +394,7 @@ func (c *Cache) Forget(id types.Identity) {
 	defer c.mu.Unlock()
 	delete(c.by, id)
 	delete(c.hints, id)
+	delete(c.crossed, id)
 }
 
 // Len reports how many announcements are held, hints aside.

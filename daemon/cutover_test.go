@@ -1,6 +1,9 @@
 package daemon
 
 import (
+	"context"
+	"net"
+	"slices"
 	"testing"
 	"time"
 
@@ -73,5 +76,80 @@ func TestAMemberWhoseClockRanAheadCrossesTheCutOver(t *testing.T) {
 	})
 	if !pingUntil(author, ahead.overlayV4(), 20*time.Second) {
 		t.Fatal("no tunnel to the member past the cut-over")
+	}
+}
+
+// A device on HTTPS alone keeps its relay by name across the cut-over: the
+// relay's next announcement reaches it through that relay alone.
+func TestARelayOn443OutlivesTheCutOver(t *testing.T) {
+	nw := newNetworkMutated(t, 2, func(nw *network) {
+		nw.schema = types.SchemaNewKeys
+		nw.devices[1].record.Roles = []types.Role{types.RoleRelayCapable}
+	})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newReconcileFixtureOn(t, nw, func(o *Options) { o.HTTPSOnly, o.TunName, o.GossipListener = true, "vpn0", ln })
+	relay := nw.devices[1]
+	f.d.askWhoami = func(context.Context, string) ([32]byte, error) { return relay.record.Identity, nil }
+	hybrid := relay.recipient.Hybrid()
+	cur, err := relay.recipient.Recipient(types.SchemaNewKeys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	endorsed, err := relay.identity.EndorseNewKeys(&hybrid, &cur)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := endpointFor(relay, 7001)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Seq, e.Relay = 2, testRelayInfo()
+	e.Relay.Name = testRelayName
+	e.NewKeys = &types.MemberKeys{Identity: relay.record.Identity, Signing: relay.identity.SigningKey87(),
+		Hybrid: hybrid, Endorsement: endorsed}
+	if err := e.SignPQ(relay.identity, types.SchemaNewKeys); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.d.Learn(e); err != nil {
+		t.Fatal(err)
+	}
+	named := func() bool {
+		if err := f.d.Reconcile(); err != nil {
+			t.Fatal(err)
+		}
+		return slices.Equal(f.d.httpsRelayNames(), []string{testRelayName})
+	}
+	named() // claims the name, which its server is then asked about
+	f.d.proveDue(t.Context())
+	if !named() {
+		t.Fatal("the relay is not held by its name")
+	}
+
+	keys, err := f.d.NewKeys()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err := f.auth.Builder().CutOver(keys, nw.sealer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipient, err := secrets.GenerateKeys()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := log.SignCutOver(&rec, nw.admin, recipient.Hybrid()); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.d.Inform([]types.AUM{rec}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.d.Status().Schema; got != types.SchemaMLDSA87 {
+		t.Fatalf("at %v past the cut-over", got)
+	}
+	if !named() {
+		t.Fatalf("past the cut-over the relays on 443 are %v, want %s", f.d.httpsRelayNames(), testRelayName)
 	}
 }

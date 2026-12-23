@@ -449,8 +449,10 @@ them by number.
      finding it down; it changes no answering tunnel's disco key, nor an
      announcement's relay, epoch or pair store, makes no member rest, adds no
      relay, relay name, route or consent, and yields any shared disco key to
-     an announcement. A device known by a hint alone exchanges no pair key
-     and routes nothing: without a held pair key it carries juist's own
+     an announcement. At the cut-over a member keeps the relay its last
+     announcement verified by ML-DSA-44 named, until its next one or until
+     this device's juistd or its mesh restarts. A device known by a hint alone exchanges
+     no pair key and routes nothing: without a held pair key it carries juist's own
      traffic alone on this device's newest group key, and with a confirmed
      pair key already held for the member's store it carries direct overlay
      traffic under that pair key. Disco encrypts and authenticates path

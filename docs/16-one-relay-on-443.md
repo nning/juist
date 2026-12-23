@@ -115,7 +115,8 @@ proxy.
   without a signature, as at a relay's rendezvous, names no relay, so a
   device whose every relay name moved learns no new one there. The ingress
   that relays is therefore taken at `relay.<domain>`, the name its role
-  gives it in the log, where it announces none proven, and first while the
+  gives it in the log, where it announces none proven or no signed
+  announcement of it is held, as after a key cut-over, and first while the
   device reaches no relay without UDP, and after that until the ingress
   announces another name, as a name once proven stays so until its server
   says otherwise; its server must say it is that member, as for

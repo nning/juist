@@ -336,7 +336,7 @@ func validateRelays(relays []Relay) error {
 			return fmt.Errorf("conn: two relays claim region %d", r.Region)
 		case r.HostName == "":
 			return fmt.Errorf("conn: relay region %d has no host name", r.Region)
-		case r.CertHash == [32]byte{}:
+		case r.CertHash == [32]byte{} && len(r.Addrs) > 0:
 			return fmt.Errorf("conn: relay region %d has no certificate hash, so nothing would authenticate it", r.Region)
 		case len(r.Addrs) == 0 && r.Name == "":
 			return fmt.Errorf("conn: relay region %d has no addresses", r.Region)

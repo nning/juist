@@ -96,6 +96,10 @@ func TestARelayNameIsADNSName(t *testing.T) {
 	if err := validateRelays([]Relay{r}); err != nil {
 		t.Errorf("a relay known by its name alone was refused: %v", err)
 	}
+	r.CertHash = [32]byte{}
+	if err := validateRelays([]Relay{r}); err != nil {
+		t.Errorf("a relay known by its name alone, with no pin, was refused: %v", err)
+	}
 }
 
 // What the engine sends towards a peer's address is UDP, and in HTTPS-only
